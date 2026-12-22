@@ -53,7 +53,10 @@ class ConsentListener {
 			}
 			case PROFILE -> profiles.delete(event.userId(), profile.id(), "profile.deleted_on_withdrawal");
 			case PHOTO -> {
-				// Фото стирает модуль media
+				// Сами фото стирает модуль media; анкета без фото в подборе не участвует
+				repository.changeStatus(profile.id(), List.of(ProfileStatus.SUBMITTED, ProfileStatus.APPROVED),
+						ProfileStatus.DRAFT, null, OffsetDateTime.now(clock));
+				events.publishEvent(new ProfileChanged(profile.id()));
 			}
 		}
 	}

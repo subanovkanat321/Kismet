@@ -30,6 +30,8 @@ public class TestWorld {
 
 	private StaffFixture.Staff inviter;
 
+	private Person chief;
+
 	TestWorld(MockMvcTester mvc, StaffFixture staff) {
 		this.mvc = mvc;
 		this.staff = staff;
@@ -88,7 +90,62 @@ public class TestWorld {
 		assertThat(person.browser().put("/api/v1/consents/RELIGION", null)).hasStatus(HttpStatus.NO_CONTENT);
 		assertThat(person.browser().put("/api/v1/profiles/" + profileId, fullProfileJson(sex))).hasStatusOk();
 		answerAll(person, profileId, answer);
+		assertThat(person.browser().put("/api/v1/consents/PHOTO", null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(person.browser().upload("/api/v1/profiles/" + profileId + "/photos", picture(640, 480)))
+			.hasStatus(HttpStatus.CREATED);
+		assertThat(person.browser().upload("/api/v1/profiles/" + profileId + "/photos?selfie=true", picture(480, 640)))
+			.hasStatus(HttpStatus.CREATED);
 		return person;
+	}
+
+	/** Номер своей анкеты человека. */
+	public long profileOf(Person person) {
+		return number(person.browser().get("/api/v1/profiles"), "id");
+	}
+
+	/** Участник, чья анкета отправлена на проверку. */
+	public Person submitted(Sex sex, int answer) {
+		var person = withFilledProfile(sex, answer);
+		assertThat(person.browser().post("/api/v1/profiles/" + profileOf(person) + "/submit", null)).hasStatusOk();
+		return person;
+	}
+
+	/** Участник с одобренной анкетой: участвует в подборе. */
+	public Person approved(Sex sex, int answer) {
+		var person = submitted(sex, answer);
+		if (chief == null) {
+			chief = manager(null);
+		}
+		assertThat(chief.browser().post("/api/admin/v1/reviews/" + profileOf(person) + "/approve", null))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		return person;
+	}
+
+	/** Главный менеджер, общий для теста. */
+	public Person chief() {
+		if (chief == null) {
+			chief = manager(null);
+		}
+		return chief;
+	}
+
+	/** Настоящая картинка JPEG нужного размера. */
+	public static byte[] picture(int width, int height) {
+		var image = new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB);
+		var g = image.createGraphics();
+		g.setColor(new java.awt.Color(180, 140, 110));
+		g.fillRect(0, 0, width, height);
+		g.setColor(java.awt.Color.DARK_GRAY);
+		g.fillOval(width / 4, height / 4, width / 2, height / 2);
+		g.dispose();
+		var out = new java.io.ByteArrayOutputStream();
+		try {
+			javax.imageio.ImageIO.write(image, "jpg", out);
+		}
+		catch (java.io.IOException e) {
+			throw new IllegalStateException(e);
+		}
+		return out.toByteArray();
 	}
 
 	/** Отвечает на все видимые вопросы; повторяет, пока появляются новые (зависимые) вопросы. */

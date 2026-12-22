@@ -53,6 +53,12 @@ class ClaimController {
 		claims.decline(token);
 	}
 
+	/** Анкеты от родственников, ждущие согласия человека. */
+	@GetMapping("/api/admin/v1/claims")
+	java.util.List<ProfileRepository.Queued> awaiting(@AuthenticationPrincipal CurrentUser manager) {
+		return claims.awaiting(manager);
+	}
+
 	/** Менеджер берёт ссылку и телефон, чтобы отправить её человеку. */
 	@PostMapping("/api/admin/v1/profiles/{id}/claim-link")
 	ClaimService.Link link(@AuthenticationPrincipal CurrentUser manager, @PathVariable long id) {

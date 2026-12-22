@@ -21,6 +21,11 @@ spring:
     events:
       # После перезапуска сразу дослать события, не обработанные до остановки
       republish-outstanding-events-on-restart: true
+  servlet:
+    multipart:
+      # Фото с телефона; больше — ответ 413. В базе хранится уменьшенная копия
+      max-file-size: 12MB
+      max-request-size: 13MB
   session:
     # Сколько живёт вход без действий
     timeout: 14d

@@ -8,6 +8,7 @@ import jakarta.servlet.http.Cookie;
 
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -46,6 +47,17 @@ public class TestClient {
 
 	public MvcTestResult delete(String uri, Object... vars) {
 		return send(HttpMethod.DELETE, null, uri, vars);
+	}
+
+	/** Загрузка файла, как из формы в браузере. */
+	public MvcTestResult upload(String uri, byte[] file) {
+		if (!cookies.containsKey("XSRF-TOKEN")) {
+			get("/api/v1/auth/me");
+		}
+		var request = mvc.post().uri(uri).multipart().file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", file));
+		request.cookie(cookies.values().toArray(Cookie[]::new));
+		request.header("X-XSRF-TOKEN", cookies.get("XSRF-TOKEN").getValue());
+		return request.exchange();
 	}
 
 	private MvcTestResult send(HttpMethod method, String json, String uri, Object... vars) {

@@ -52,6 +52,17 @@ public class Profiles {
 		});
 	}
 
+	/**
+	 * Анкета, если этот менеджер вправе с ней работать: менеджер ведёт анкеты своего пола,
+	 * главный менеджер — любые. Иначе пусто (вызывающий отвечает 404).
+	 */
+	public Optional<Summary> forManager(CurrentUser manager, long profileId) {
+		return profiles.findSummary(profileId)
+			.filter(profile -> manager.role().isStaff())
+			.filter(profile -> manager.managesSex() == null || profile.sex() == null
+					|| manager.managesSex() == profile.sex());
+	}
+
 	public Optional<Summary> summary(long profileId) {
 		return profiles.findSummary(profileId);
 	}

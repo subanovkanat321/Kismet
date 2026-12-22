@@ -117,9 +117,12 @@ class ProfileTests {
 			.bodyJson()
 			.extractingPath("$.errors[*].code")
 			.asArray()
-			.containsExactly("test.incomplete");
+			.containsExactlyInAnyOrder("test.incomplete", "photo.required", "selfie.required");
 
 		world.answerAll(person, id, 2);
+		browser.put("/api/v1/consents/PHOTO", null);
+		browser.upload("/api/v1/profiles/" + id + "/photos", TestWorld.picture(300, 200));
+		browser.upload("/api/v1/profiles/" + id + "/photos?selfie=true", TestWorld.picture(200, 300));
 		assertThat(browser.post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk()
 			.bodyJson()
 			.extractingPath("$.status")

@@ -223,6 +223,33 @@ public class ProfileRepository {
 				where id = :id and owner_user_id is null""").param("id", profileId).param("owner", ownerUserId).update() == 1;
 	}
 
+	/** Строка очереди менеджера. */
+	record Queued(long id, Sex sex, OffsetDateTime at) {
+	}
+
+	/** Анкеты на проверке, старые первыми. {@code sex == null} — обоих полов (главный менеджер). */
+	List<Queued> findSubmitted(Sex sex) {
+		return jdbc.sql("""
+				select id, sex, submitted_at from profiles
+				where status = 'SUBMITTED' and (cast(:sex as text) is null or sex = :sex) order by submitted_at""")
+			.param("sex", sex == null ? null : sex.name())
+			.query((rs, n) -> new Queued(rs.getLong(1), Sex.valueOf(rs.getString(2)),
+					rs.getObject(3, OffsetDateTime.class)))
+			.list();
+	}
+
+	/** Анкеты от родственников, которым ещё нужно отправить ссылку или дождаться ответа. */
+	List<Queued> findAwaitingClaim(Sex sex) {
+		return jdbc.sql("""
+				select id, sex, claim_expires_at from profiles
+				where owner_user_id is null and (cast(:sex as text) is null or sex is null or sex = :sex)
+				order by claim_expires_at""")
+			.param("sex", sex == null ? null : sex.name())
+			.query((rs, n) -> new Queued(rs.getLong(1), rs.getString(2) == null ? null : Sex.valueOf(rs.getString(2)),
+					rs.getObject(3, OffsetDateTime.class)))
+			.list();
+	}
+
 	List<Long> findExpiredClaims(OffsetDateTime now) {
 		return jdbc.sql("select id from profiles where owner_user_id is null and claim_expires_at <= :now")
 			.param("now", now)

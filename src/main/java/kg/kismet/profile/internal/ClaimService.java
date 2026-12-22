@@ -85,6 +85,10 @@ class ClaimService {
 				claim.expiresAt());
 	}
 
+	java.util.List<ProfileRepository.Queued> awaiting(CurrentUser manager) {
+		return repository.findAwaitingClaim(manager.managesSex());
+	}
+
 	Info info(String token) {
 		var claim = find(token);
 		return new Info(claim.profileId(), claim.expiresAt());
