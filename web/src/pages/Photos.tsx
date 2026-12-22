@@ -2,9 +2,14 @@ import { useCallback, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 import { api, ApiError, type PhotoItem } from '../api'
-import { ErrorText, useErrorText, useOnMount } from '../ui'
+import { ErrorText, useDateText, useErrorText, useOnMount } from '../ui'
 
 /** Фото анкеты и селфи для сверки. Загружает только сам человек. */
+interface Viewed {
+  viewerNumber: number | null
+  at: string
+}
+
 export default function Photos() {
   const { id } = useParams()
   const { t } = useTranslation()
@@ -13,10 +18,14 @@ export default function Photos() {
   const [busy, setBusy] = useState(false)
   const [needConsent, setNeedConsent] = useState(false)
   const [error, setError] = useState<string>()
+  const [views, setViews] = useState<Viewed[]>()
+  const dateText = useDateText()
 
   const load = useCallback(async () => {
     try {
       setItems(await api.get<PhotoItem[]>(`/api/v1/profiles/${id}/photos`))
+      // Список просмотров видит только сам человек; представителю сервер его не отдаёт
+      setViews(await api.get<Viewed[]>(`/api/v1/profiles/${id}/photo-views`).catch(() => undefined))
     } catch (e) {
       setError(errorText(e))
     }
@@ -103,6 +112,20 @@ export default function Photos() {
             {t('profile.giveConsent')}
           </button>
         </p>
+      )}
+      {views && (
+        <section>
+          <h3>{t('views.title')}</h3>
+          {views.length === 0 && <p className="note">{t('views.empty')}</p>}
+          <ul className="list">
+            {views.map((view) => (
+              <li key={`${view.viewerNumber}-${view.at}`}>
+                {view.viewerNumber ? t('views.participant', { id: view.viewerNumber }) : t('views.manager')}
+                <small>{dateText(view.at, true)}</small>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <ErrorText>{error}</ErrorText>
       <p>

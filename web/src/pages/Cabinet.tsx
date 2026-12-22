@@ -15,6 +15,7 @@ export default function Cabinet() {
     <>
       <h2>{t('cabinet.title')}</h2>
       <p>{me.role === 'REPRESENTATIVE' ? t('cabinet.representative') : t('cabinet.participant')}</p>
+      {me.role === 'PARTICIPANT' && <Sections />}
       <ProfileList representative={me.role === 'REPRESENTATIVE'} />
       <ConsentList />
       <PasswordForm />
@@ -22,6 +23,27 @@ export default function Cabinet() {
         {t('common.logout')}
       </button>
     </>
+  )
+}
+
+/** Переходы участника: кандидаты, пары, сообщения (с числом непрочитанных). */
+function Sections() {
+  const { t } = useTranslation()
+  const [unread, setUnread] = useState(0)
+
+  useOnMount(() => {
+    api
+      .get<{ unread: number }>('/api/v1/notifications')
+      .then((inbox) => setUnread(inbox.unread))
+      .catch(() => undefined)
+  })
+
+  return (
+    <nav className="sections">
+      <Link to="/candidates">{t('nav.candidates')}</Link>
+      <Link to="/pairs">{t('nav.pairs')}</Link>
+      <Link to="/inbox">{unread > 0 ? <strong>{t('nav.inboxUnread', { count: unread })}</strong> : t('nav.inbox')}</Link>
+    </nav>
   )
 }
 

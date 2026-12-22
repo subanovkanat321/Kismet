@@ -292,3 +292,56 @@ progress {
 .facts dd {
   margin: 0;
 }
+
+/* Этапы 4–6: кандидаты, пары, жалобы */
+.sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 1rem 0;
+  font-weight: 600;
+}
+
+.card {
+  border: 1px solid var(--line, #d9d4c8);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+
+.card h3 {
+  margin-top: 0;
+}
+
+.percent {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0.75rem 0 0.25rem;
+}
+
+.match h4,
+.report h4 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.match ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.match .warning {
+  border-left: 3px solid #b3261e;
+  padding-left: 0.75rem;
+}
+
+.report {
+  border-top: 1px solid var(--line, #d9d4c8);
+  margin-top: 0.75rem;
+  padding-top: 0.5rem;
+}
+
+.card small {
+  display: block;
+  margin-top: 0.5rem;
+}

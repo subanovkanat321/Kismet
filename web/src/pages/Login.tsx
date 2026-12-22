@@ -58,6 +58,9 @@ export default function Login() {
         {t('login.noAccount')} <Link to="/register">{t('home.register')}</Link>
       </p>
       <p className="note">{t('login.forgot')}</p>
+      <p>
+        <Link to="/reset">{t('reset.link')}</Link>
+      </p>
     </form>
   )
 }

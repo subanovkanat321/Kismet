@@ -18,6 +18,12 @@ interface Detail {
   fields: ProfileFields
 }
 
+interface TestCheck {
+  tooFast: boolean
+  sameAnswers: boolean
+  seconds: number
+}
+
 interface Awaiting {
   id: number
   sex: Sex | null
@@ -141,6 +147,7 @@ function ReviewDetail({ id, chief, onClose }: { id: number; chief: boolean; onCl
   const [detail, setDetail] = useState<Detail>()
   const [photos, setPhotos] = useState<PhotoItem[]>([])
   const [health, setHealth] = useState<string>()
+  const [check, setCheck] = useState<TestCheck>()
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string>()
 
@@ -153,6 +160,8 @@ function ReviewDetail({ id, chief, onClose }: { id: number; chief: boolean; onCl
         ])
         setDetail(profile)
         setPhotos(items)
+        // Подсказка, а не решение: тест пройден слишком быстро или ответы одинаковые
+        setCheck(await api.get<TestCheck>(`/api/admin/v1/profiles/${id}/test-check`).catch(() => undefined))
       } catch (e) {
         setError(errorText(e))
       }
@@ -202,6 +211,8 @@ function ReviewDetail({ id, chief, onClose }: { id: number; chief: boolean; onCl
           <figcaption>{t('review.selfie')}</figcaption>
         </figure>
       </div>
+      {check?.tooFast && <p className="error">{t('tools.testFast', { seconds: check.seconds })}</p>}
+      {check?.sameAnswers && <p className="error">{t('tools.testSame')}</p>}
       <dl className="facts">
         {fieldOrder.map((key) => (
           <div key={key}>

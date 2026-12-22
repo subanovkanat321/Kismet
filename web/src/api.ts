@@ -27,10 +27,22 @@ function csrfToken(): string | undefined {
     ?.slice('XSRF-TOKEN='.length)
 }
 
+/**
+ * Токен CSRF сервер кладёт в cookie при первом же ответе. Если его ещё нет (страница только
+ * открылась, а человек уже нажал кнопку), сначала получаем его лёгким запросом — иначе сервер
+ * отклонил бы отправку формы.
+ */
+async function ensureCsrfToken(): Promise<string | undefined> {
+  if (!csrfToken()) {
+    await fetch('/api/v1/auth/me', { credentials: 'same-origin' }).catch(() => undefined)
+  }
+  return csrfToken()
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const token = csrfToken()
+  const token = method === 'GET' ? undefined : await ensureCsrfToken()
   if (method !== 'GET' && token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
 
   let response: Response
@@ -62,7 +74,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 async function upload<T>(url: string, file: File): Promise<T> {
   const form = new FormData()
   form.append('file', file)
-  const token = csrfToken()
+  const token = await ensureCsrfToken()
   let response: Response
   try {
     response = await fetch(url, {
@@ -179,4 +191,81 @@ export interface PhotoItem {
   id: number
   selfie: boolean
   present: boolean
+}
+
+/** Тема карточки совпадения: вопрос теста, пункт анкеты или целый раздел. */
+export interface Topic {
+  section: string
+  questionId: number | null
+  item: string | null
+}
+
+export interface MatchCard {
+  percent: number
+  similar: Topic[]
+  different: Topic[]
+  talkAbout: Topic[]
+  redFlags: Topic[]
+}
+
+/** Что видно о кандидате: без имени, веса и фото. */
+export interface CandidateProfile {
+  number: number
+  sex: Sex
+  age: number
+  heightCm: number | null
+  region: string | null
+  birthRegion: string | null
+  education: string | null
+  workField: string | null
+  maritalStatus: string | null
+  children: string | null
+  languages: string[] | null
+  readyToMarry: string | null
+  futureLiving: string | null
+  topValues: string[] | null
+}
+
+/** После взаимного интереса: добавляются имя, вес, точное место, работа, рассказ о себе. */
+export interface PairedProfile {
+  general: CandidateProfile
+  name: string | null
+  weightKg: number | null
+  district: string | null
+  school: string | null
+  occupation: string | null
+  about: string | null
+}
+
+export interface CandidatesView {
+  state: 'READY' | 'WAITING' | 'NOT_APPROVED' | 'HIDDEN'
+  gate: { open: boolean; men: number; women: number; needed: number }
+  candidates: { profile: CandidateProfile; match: MatchCard }[]
+}
+
+export type PairStage = 'CALLING' | 'PAUSED' | 'ESCALATED' | 'INTRODUCED' | 'ENGAGED' | 'CLOSED'
+
+export interface PairView {
+  id: number
+  stage: PairStage
+  otherNumber: number
+  other: PairedProfile | null
+  photoIds: number[]
+  match: MatchCard | null
+  phone: string | null
+  companionPhone: string | null
+  askMet: boolean
+  myMetAnswer: 'YES' | 'NO' | 'NOT_YET' | null
+}
+
+export interface Penalty {
+  id: number
+  profileId: number
+  kind: 'WARNING' | 'RESTRICTION' | 'BAN'
+  reason: string
+  createdAt: string
+  until: string | null
+  appealUntil: string
+  appealText: string | null
+  appealStatus: 'PENDING' | 'UPHELD' | 'CANCELLED' | null
 }
