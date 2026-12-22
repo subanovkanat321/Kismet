@@ -1,0 +1,67 @@
+package kg.kismet.profile;
+
+import java.util.Optional;
+
+import org.springframework.stereotype.Service;
+
+import kg.kismet.profile.internal.ProfileRepository;
+import kg.kismet.shared.CurrentUser;
+import kg.kismet.shared.Sex;
+
+/** То, что другим модулям можно знать об анкетах. */
+@Service
+public class Profiles {
+
+	/** Что человек может делать с анкетой. */
+	public enum Access {
+
+		/** Своя анкета: всё. */
+		OWNER,
+		/** Родственник, человек ещё не принял анкету: общие поля и часть теста. */
+		REPRESENTATIVE_EDIT,
+		/** Родственник, человек анкету принял: только смотреть. */
+		REPRESENTATIVE_VIEW;
+
+		public boolean canEdit() {
+			return this != REPRESENTATIVE_VIEW;
+		}
+
+	}
+
+	/** Короткие сведения об анкете для других модулей. */
+	public record Summary(long id, Long ownerUserId, Long representativeUserId, ProfileStatus status, Sex sex,
+			boolean hidden) {
+	}
+
+	private final ProfileRepository profiles;
+
+	Profiles(ProfileRepository profiles) {
+		this.profiles = profiles;
+	}
+
+	/** Пусто — анкеты нет или она чужая. Вызывающий отвечает 404 в обоих случаях: чужие номера не подтверждаем. */
+	public Optional<Access> access(CurrentUser user, long profileId) {
+		return profiles.findSummary(profileId).flatMap(profile -> {
+			if (profile.ownerUserId() != null && profile.ownerUserId() == user.id()) {
+				return Optional.of(Access.OWNER);
+			}
+			if (profile.representativeUserId() != null && profile.representativeUserId() == user.id()) {
+				return Optional.of(profile.ownerUserId() == null ? Access.REPRESENTATIVE_EDIT : Access.REPRESENTATIVE_VIEW);
+			}
+			return Optional.empty();
+		});
+	}
+
+	public Optional<Summary> summary(long profileId) {
+		return profiles.findSummary(profileId);
+	}
+
+	public Optional<Summary> ofOwner(long userId) {
+		return profiles.findByOwner(userId);
+	}
+
+	public Optional<ProfileDraft> draft(long profileId) {
+		return profiles.findDraft(profileId);
+	}
+
+}

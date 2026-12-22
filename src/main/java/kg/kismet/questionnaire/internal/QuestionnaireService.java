@@ -1,0 +1,168 @@
+package kg.kismet.questionnaire.internal;
+
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import kg.kismet.consent.ConsentWithdrawn;
+import kg.kismet.consent.Consents;
+import kg.kismet.consent.Purpose;
+import kg.kismet.profile.ProfileDeleted;
+import kg.kismet.profile.ProfileStatus;
+import kg.kismet.profile.Profiles;
+import kg.kismet.profile.Profiles.Access;
+import kg.kismet.profile.SubmissionRequirement;
+import kg.kismet.questionnaire.Answer;
+import kg.kismet.questionnaire.AnswersChanged;
+import kg.kismet.questionnaire.Question;
+import kg.kismet.questionnaire.Section;
+import kg.kismet.shared.ApiProblem;
+import kg.kismet.shared.CurrentUser;
+
+@Service
+class QuestionnaireService implements SubmissionRequirement {
+
+	private final QuestionRepository repository;
+
+	private final Profiles profiles;
+
+	private final Consents consents;
+
+	private final ApplicationEventPublisher events;
+
+	private final Clock clock;
+
+	QuestionnaireService(QuestionRepository repository, Profiles profiles, Consents consents,
+			ApplicationEventPublisher events, Clock clock) {
+		this.repository = repository;
+		this.profiles = profiles;
+		this.consents = consents;
+		this.events = events;
+		this.clock = clock;
+	}
+
+	/** Вопрос вместе с ответом человека (если уже отвечал). */
+	record Item(Question question, Answer answer) {
+	}
+
+	/**
+	 * @param religionConsentNeeded вопросы о религии не показаны, потому что человек не дал на них согласия
+	 * @param ownerOnlyHidden часть вопросов не показана родственнику: на них отвечает только сам человек
+	 */
+	record Test(List<Item> items, int total, int answered, boolean religionConsentNeeded, boolean ownerOnlyHidden) {
+	}
+
+	Test test(CurrentUser user, long profileId) {
+		var access = access(user, profileId);
+		var answers = repository.findAnswers(profileId);
+		boolean owner = access == Access.OWNER;
+		boolean religion = owner && consents.has(user.id(), Purpose.RELIGION);
+		var items = visible(repository.findQuestions(true), answers, owner, religion).stream()
+			.map(question -> new Item(question, answers.get(question.id())))
+			.toList();
+		int answered = (int) items.stream().filter(item -> item.answer() != null).count();
+		return new Test(items, items.size(), answered, owner && !religion, !owner);
+	}
+
+	@Transactional
+	void answer(CurrentUser user, long profileId, long questionId, int value, Integer importance) {
+		var access = access(user, profileId);
+		if (!access.canEdit()) {
+			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
+		}
+		var summary = profiles.summary(profileId).orElseThrow();
+		if (summary.status() == ProfileStatus.SUBMITTED) {
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "profile.under_review");
+		}
+		boolean owner = access == Access.OWNER;
+		var questions = repository.findQuestions(true);
+		var answers = repository.findAnswers(profileId);
+		var question = visible(questions, answers, owner, owner && consents.has(user.id(), Purpose.RELIGION)).stream()
+			.filter(candidate -> candidate.id() == questionId)
+			.findFirst()
+			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "question.not_found"));
+		if (value < 1 || value > question.optionCount()) {
+			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "answer.invalid");
+		}
+		if (question.asksImportance() ? importance == null || !List.of(0, 1, 3).contains(importance)
+				: importance != null) {
+			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "answer.importance_invalid");
+		}
+		repository.saveAnswer(profileId, question, value, importance, OffsetDateTime.now(clock));
+		// Ответ мог скрыть зависимые вопросы (например, 5–7): их прежние ответы больше не нужны
+		answers.put(questionId, new Answer(questionId, value, importance));
+		var hidden = questions.stream()
+			.filter(dependent -> dependent.dependsOn() != null && dependent.dependsOn() == questionId)
+			.filter(dependent -> !dependent.dependsOnValues().contains(value))
+			.map(Question::id)
+			.toList();
+		repository.deleteAnswers(profileId, hidden);
+		if (summary.status() == ProfileStatus.APPROVED) {
+			events.publishEvent(new AnswersChanged(profileId));
+		}
+	}
+
+	/** Анкету нельзя отправить на проверку, пока человек не ответил на все свои вопросы. */
+	@Override
+	public Optional<String> missing(long profileId) {
+		var owner = profiles.summary(profileId).map(Profiles.Summary::ownerUserId).orElse(null);
+		if (owner == null) {
+			return Optional.of("test.incomplete");
+		}
+		if (!consents.has(owner, Purpose.RELIGION)) {
+			return Optional.of("consent.religion_required");
+		}
+		var answers = repository.findAnswers(profileId);
+		boolean complete = visible(repository.findQuestions(true), answers, true, true).stream()
+			.allMatch(question -> answers.containsKey(question.id()));
+		return complete ? Optional.empty() : Optional.of("test.incomplete");
+	}
+
+	/** Анкета удалена — ответы стираются в той же транзакции. */
+	@EventListener
+	void on(ProfileDeleted event) {
+		repository.deleteAllAnswers(event.profileId());
+	}
+
+	/** Согласие на вопросы о религии отозвано — ответы на них стираются сразу. */
+	@EventListener
+	void on(ConsentWithdrawn event) {
+		if (event.purpose() == Purpose.RELIGION) {
+			profiles.ofOwner(event.userId())
+				.ifPresent(profile -> repository.deleteSectionAnswers(profile.id(), Section.RELIGION));
+		}
+	}
+
+	/**
+	 * Какие вопросы видит человек. Чистая функция от вопросов и уже данных ответов:
+	 * зависимый вопрос показывается, только если на «родительский» дан нужный ответ.
+	 */
+	static List<Question> visible(List<Question> questions, Map<Long, Answer> answers, boolean owner,
+			boolean religionConsent) {
+		return questions.stream()
+			.filter(question -> owner || !question.section().ownerOnly())
+			.filter(question -> question.section() != Section.RELIGION || religionConsent)
+			.filter(question -> {
+				if (question.dependsOn() == null) {
+					return true;
+				}
+				var parent = answers.get(question.dependsOn());
+				return parent != null && question.dependsOnValues().contains(parent.value());
+			})
+			.toList();
+	}
+
+	private Access access(CurrentUser user, long profileId) {
+		return profiles.access(user, profileId)
+			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "profile.not_found"));
+	}
+
+}

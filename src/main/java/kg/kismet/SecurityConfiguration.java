@@ -40,6 +40,9 @@ class SecurityConfiguration {
 				.permitAll()
 				.requestMatchers(HttpMethod.GET, "/api/v1/auth/me", "/api/admin/v1/auth/me", "/api/v1/consents/texts")
 				.permitAll()
+				// Ссылка человеку, чью анкету начал родственник: входа у него ещё нет, право даёт сама ссылка
+				.requestMatchers("/api/v1/claims/*", "/api/v1/claims/*/accept", "/api/v1/claims/*/decline")
+				.permitAll()
 				// Менеджер с паролем, но без настроенного второго шага — только его настройка
 				.requestMatchers("/api/admin/v1/auth/totp", "/api/admin/v1/auth/totp/confirm")
 				.hasRole("TOTP_SETUP")

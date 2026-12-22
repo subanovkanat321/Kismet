@@ -1,0 +1,262 @@
+package kg.kismet.profile.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import kg.kismet.IntegrationTest;
+import kg.kismet.MutableClock;
+import kg.kismet.TestClient;
+import kg.kismet.TestWorld;
+import kg.kismet.shared.Sex;
+
+@IntegrationTest
+class ProfileTests {
+
+	@Autowired
+	TestWorld world;
+
+	@Autowired
+	ClaimService claims;
+
+	@Autowired
+	MutableClock clock;
+
+	@Autowired
+	JdbcClient jdbc;
+
+	@Test
+	void draftIsSavedAsYouGoAndValidated() {
+		var person = world.participant();
+		long id = world.newProfile(person);
+		var browser = person.browser();
+
+		// Вторая своя анкета не создаётся
+		assertThat(browser.post("/api/v1/profiles", null)).hasStatus(HttpStatus.CONFLICT);
+
+		// Половина полей — уже сохраняется
+		assertThat(browser.put("/api/v1/profiles/" + id, "{\"name\":\"Азамат\",\"heightCm\":172}")).hasStatusOk();
+		var saved = assertThat(browser.get("/api/v1/profiles/" + id)).hasStatusOk().bodyJson();
+		saved.extractingPath("$.fields.name").isEqualTo("Азамат");
+		saved.extractingPath("$.status").isEqualTo("DRAFT");
+		saved.extractingPath("$.access").isEqualTo("OWNER");
+
+		assertThat(browser.put("/api/v1/profiles/" + id, "{\"heightCm\":20,\"birthDate\":\"2015-01-01\"}"))
+			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.errors[*].field")
+			.asArray()
+			.containsExactlyInAnyOrder("heightCm", "birthDate");
+	}
+
+	@Test
+	void contactsInFreeTextAreHidden() {
+		var person = world.participant();
+		long id = world.newProfile(person);
+
+		assertThat(person.browser().put("/api/v1/profiles/" + id, "{\"about\":\"Звоните 0700 123 456 или @azamat_kg\"}"))
+			.hasStatusOk()
+			.bodyJson()
+			.extractingPath("$.fields.about")
+			.isEqualTo("Звоните *** или ***");
+	}
+
+	@Test
+	void healthAndReligionNeedTheirOwnConsentAndAreStoredEncrypted() {
+		var person = world.participant();
+		long id = world.newProfile(person);
+		var browser = person.browser();
+		var sensitive = "{\"healthNote\":\"Ношу очки\",\"partnerReligionLevels\":[\"FULLY_PRACTISING\"]}";
+
+		assertThat(browser.put("/api/v1/profiles/" + id, sensitive)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("consent.religion_required");
+		browser.put("/api/v1/consents/RELIGION", null);
+		assertThat(browser.put("/api/v1/profiles/" + id, sensitive)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("consent.health_required");
+		browser.put("/api/v1/consents/HEALTH", null);
+		assertThat(browser.put("/api/v1/profiles/" + id, sensitive)).hasStatusOk()
+			.bodyJson()
+			.extractingPath("$.fields.healthNote")
+			.isEqualTo("Ношу очки");
+
+		var stored = jdbc.sql("select health_sealed || partner_religion_sealed from profiles where id = :id")
+			.param("id", id)
+			.query(String.class)
+			.single();
+		assertThat(stored).doesNotContain("очки").doesNotContain("FULLY");
+
+		// Отзыв согласия стирает данные сразу
+		browser.delete("/api/v1/consents/HEALTH");
+		assertThat(browser.get("/api/v1/profiles/" + id)).bodyJson().extractingPath("$.fields.healthNote").isNull();
+	}
+
+	@Test
+	void submitNeedsFullProfileAndFinishedTest() {
+		var person = world.participant();
+		long id = world.newProfile(person);
+		var browser = person.browser();
+
+		assertThat(browser.post("/api/v1/profiles/" + id + "/submit", null)).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("profile.incomplete");
+
+		browser.put("/api/v1/consents/RELIGION", null);
+		assertThat(browser.put("/api/v1/profiles/" + id, TestWorld.fullProfileJson(Sex.MALE))).hasStatusOk();
+		// Анкета полная, тест не пройден
+		assertThat(browser.post("/api/v1/profiles/" + id + "/submit", null)).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.errors[*].code")
+			.asArray()
+			.containsExactly("test.incomplete");
+
+		world.answerAll(person, id, 2);
+		assertThat(browser.post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk()
+			.bodyJson()
+			.extractingPath("$.status")
+			.isEqualTo("SUBMITTED");
+		// Пока менеджер проверяет, менять нельзя; повторная отправка не проходит
+		assertThat(browser.put("/api/v1/profiles/" + id, TestWorld.fullProfileJson(Sex.MALE))).hasStatus(HttpStatus.CONFLICT);
+		assertThat(browser.post("/api/v1/profiles/" + id + "/submit", null)).hasStatus(HttpStatus.CONFLICT);
+	}
+
+	@Test
+	void foreignProfileLooksLikeMissing() {
+		var owner = world.participant();
+		long id = world.newProfile(owner);
+		var stranger = world.participant();
+
+		assertThat(stranger.browser().get("/api/v1/profiles/" + id)).hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(stranger.browser().put("/api/v1/profiles/" + id, "{\"name\":\"X\"}")).hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(stranger.browser().get("/api/v1/profiles/" + id + "/questions")).hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(stranger.browser().delete("/api/v1/profiles/" + id)).hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(world.browser().get("/api/v1/profiles/" + id)).hasStatus(HttpStatus.UNAUTHORIZED);
+	}
+
+	/** Родственник начинает анкету → менеджер отправляет ссылку → человек принимает → анкета его. */
+	@Test
+	void relativeStartsProfileAndPersonClaimsIt() {
+		var relative = world.representative();
+		var personPhone = TestClient.newPhone();
+		var created = relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + personPhone + "\"}");
+		assertThat(created).hasStatus(HttpStatus.CREATED).bodyJson().extractingPath("$.access").isEqualTo("REPRESENTATIVE_EDIT");
+		long id = TestWorld.number(created, "id");
+
+		// Общие поля — можно; здоровье и религия — нет; вопросы о характере не показаны
+		assertThat(relative.browser().put("/api/v1/profiles/" + id, "{\"name\":\"Нурайым\",\"sex\":\"FEMALE\"}")).hasStatusOk();
+		assertThat(relative.browser().put("/api/v1/profiles/" + id, "{\"healthNote\":\"x\"}")).hasStatus(HttpStatus.FORBIDDEN);
+		var test = assertThat(relative.browser().get("/api/v1/profiles/" + id + "/questions")).hasStatusOk().bodyJson();
+		test.extractingPath("$.ownerOnlyHidden").isEqualTo(true);
+		test.extractingPath("$.items[*].question.section").asArray().containsOnly("FAMILY", "LIVING", "DAILY");
+		assertThat(relative.browser().put("/api/v1/profiles/" + id + "/answers/10", "{\"value\":2,\"importance\":1}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(relative.browser().put("/api/v1/profiles/" + id + "/answers/20", "{\"value\":2}"))
+			.hasStatus(HttpStatus.NOT_FOUND);
+		// Опубликовать анкету родственник не может
+		assertThat(relative.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatus(HttpStatus.FORBIDDEN);
+
+		// Ссылку берёт менеджер девушек; менеджер парней — нет
+		assertThat(world.manager(Sex.MALE).browser().post("/api/admin/v1/profiles/" + id + "/claim-link", null))
+			.hasStatus(HttpStatus.FORBIDDEN);
+		var link = world.manager(Sex.FEMALE).browser().post("/api/admin/v1/profiles/" + id + "/claim-link", null);
+		assertThat(link).hasStatusOk().bodyJson().extractingPath("$.phone").isEqualTo(personPhone);
+		var token = TestWorld.text(link, "path").substring("/claim/".length());
+
+		var person = world.browser();
+		assertThat(person.get("/api/v1/claims/" + token)).hasStatusOk().bodyJson().extractingPath("$.profileNumber").isEqualTo((int) id);
+		assertThat(person.get("/api/v1/claims/wrong-token")).hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(person.post("/api/v1/claims/" + token + "/accept",
+				"{\"password\":\"my-own-password\",\"adult\":true,\"notMarried\":true,\"consents\":[\"PROFILE\"]}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		// Человек вошёл и видит анкету как свою, с ответом родственника
+		assertThat(person.get("/api/v1/profiles")).hasStatusOk().bodyJson().extractingPath("$[0].access").isEqualTo("OWNER");
+		assertThat(person.get("/api/v1/profiles/" + id + "/questions")).bodyJson()
+			.extractingPath("$.items[?(@.question.id==10)].answer.value")
+			.asArray()
+			.containsExactly(2);
+		// Ссылка одноразовая; родственник теперь только смотрит
+		assertThat(world.browser().get("/api/v1/claims/" + token)).hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(relative.browser().get("/api/v1/profiles/" + id)).bodyJson().extractingPath("$.access").isEqualTo("REPRESENTATIVE_VIEW");
+		assertThat(relative.browser().put("/api/v1/profiles/" + id, "{\"name\":\"Другая\"}")).hasStatus(HttpStatus.FORBIDDEN);
+		// Телефон из анкеты убран: он теперь только в аккаунте
+		assertThat(jdbc.sql("select owner_phone_sealed is null and claim_token_hash is null from profiles where id = :id")
+			.param("id", id)
+			.query(Boolean.class)
+			.single()).isTrue();
+		assertThat(world.browser().post("/api/v1/auth/login",
+				"{\"phone\":\"" + personPhone + "\",\"password\":\"my-own-password\"}"))
+			.hasStatusOk();
+	}
+
+	@Test
+	void declinedOrExpiredClaimDeletesProfileWithAnswers() {
+		var relative = world.representative();
+		long declined = TestWorld.number(
+				relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"), "id");
+		long expired = TestWorld.number(
+				relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"), "id");
+		relative.browser().put("/api/v1/profiles/" + expired + "/answers/11", "{\"value\":1,\"importance\":3}");
+		var chief = world.manager(null);
+		var token = TestWorld.text(chief.browser().post("/api/admin/v1/profiles/" + declined + "/claim-link", null), "path")
+			.substring("/claim/".length());
+
+		assertThat(world.browser().post("/api/v1/claims/" + token + "/decline", null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(relative.browser().get("/api/v1/profiles/" + declined)).hasStatus(HttpStatus.NOT_FOUND);
+
+		clock.advance(Duration.ofDays(13));
+		claims.deleteExpired();
+		assertThat(relative.browser().get("/api/v1/profiles/" + expired)).hasStatusOk();
+
+		clock.advance(Duration.ofDays(1).plusMinutes(1));
+		claims.deleteExpired();
+		assertThat(relative.browser().get("/api/v1/profiles/" + expired)).hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(jdbc.sql("select count(*) from answers where profile_id = :id").param("id", expired).query(Long.class).single())
+			.isZero();
+	}
+
+	@Test
+	void relativeCannotUsePhoneOfExistingUserOrOpenTooManyProfiles() {
+		var relative = world.representative();
+		var existing = world.participant();
+
+		assertThat(relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + existing.phone() + "\"}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("phone.taken");
+		for (int i = 0; i < ProfileService.MAX_RELATIVES; i++) {
+			assertThat(relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"))
+				.hasStatus(HttpStatus.CREATED);
+		}
+		assertThat(relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("profile.too_many");
+	}
+
+	@Test
+	void withdrawingProfileConsentDeletesProfileAtOnce() {
+		var person = world.withFilledProfile(Sex.FEMALE, 2);
+		long id = TestWorld.number(person.browser().get("/api/v1/profiles"), "id");
+
+		assertThat(person.browser().delete("/api/v1/consents/PROFILE")).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(person.browser().get("/api/v1/profiles")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(0);
+		assertThat(jdbc.sql("select (select count(*) from profiles where id = :id) + (select count(*) from answers where profile_id = :id)")
+			.param("id", id)
+			.query(Long.class)
+			.single()).isZero();
+	}
+
+}

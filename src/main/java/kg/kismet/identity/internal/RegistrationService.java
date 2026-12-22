@@ -24,7 +24,7 @@ import kg.kismet.shared.Role;
 import kg.kismet.shared.Sex;
 
 @Service
-class RegistrationService {
+public class RegistrationService {
 
 	private final UserRepository users;
 
@@ -77,6 +77,19 @@ class RegistrationService {
 		audit.record(id, "user.registered", "user", id);
 		events.publishEvent(new UserRegistered(id, role));
 		return new CurrentUser(id, role, null);
+	}
+
+	/** Аккаунт человека, принявшего анкету, которую начал родственник. */
+	@Transactional
+	public CurrentUser registerOwner(PhoneNumber phone, String password, Collection<Purpose> purposes) {
+		if (!purposes.contains(Purpose.PROFILE)) {
+			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "consent.required");
+		}
+		long id = insert(Role.PARTICIPANT, phone, password, null, OffsetDateTime.now(clock));
+		consents.give(id, purposes);
+		audit.record(id, "user.registered", "user", id);
+		events.publishEvent(new UserRegistered(id, Role.PARTICIPANT));
+		return new CurrentUser(id, Role.PARTICIPANT, null);
 	}
 
 	/** Менеджера создаёт главный менеджер (или запуск приложения — первого главного). */

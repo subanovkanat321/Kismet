@@ -57,7 +57,7 @@ public class UserRepository {
 			.single();
 	}
 
-	Optional<UserRow> findByPhoneIndex(byte[] phoneIndex) {
+	public Optional<UserRow> findByPhoneIndex(byte[] phoneIndex) {
 		return jdbc.sql("select " + COLUMNS + " from users where phone_index = :index")
 			.param("index", phoneIndex)
 			.query(UserRepository::row)

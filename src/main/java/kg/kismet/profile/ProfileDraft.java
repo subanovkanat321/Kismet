@@ -1,0 +1,25 @@
+package kg.kismet.profile;
+
+import java.time.LocalDate;
+import java.util.Set;
+
+import kg.kismet.shared.Sex;
+
+/**
+ * Поля анкеты (29 по ТЗ; фото — отдельно, в модуле media). Любое поле может быть пустым:
+ * анкета сохраняется по ходу заполнения, полнота проверяется только при отправке на проверку.
+ */
+public record ProfileDraft(String name, Sex sex, LocalDate birthDate, Integer heightCm, Integer weightKg,
+		Region region, String district, Region birthRegion, Education education, String school, WorkField workField,
+		String occupation, Set<Language> languages, MaritalStatus maritalStatus, Children children,
+		ReadyToMarry readyToMarry, FutureLiving futureLiving, Set<LifeValue> topValues, OwnMeans ownMeans,
+		PartnerMeans partnerMeans, Integer partnerAgeFrom, Integer partnerAgeTo, Set<MaritalStatus> partnerMarital,
+		Boolean partnerWithChildren, Set<ReligionLevel> partnerReligionLevels, Set<Region> partnerRegions, String about,
+		String healthNote) {
+
+	public static ProfileDraft empty() {
+		return new ProfileDraft(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null, null);
+	}
+
+}

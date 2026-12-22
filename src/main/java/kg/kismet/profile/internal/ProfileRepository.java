@@ -1,0 +1,312 @@
+package kg.kismet.profile.internal;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import kg.kismet.profile.Children;
+import kg.kismet.profile.Education;
+import kg.kismet.profile.FutureLiving;
+import kg.kismet.profile.Language;
+import kg.kismet.profile.LifeValue;
+import kg.kismet.profile.MaritalStatus;
+import kg.kismet.profile.OwnMeans;
+import kg.kismet.profile.PartnerMeans;
+import kg.kismet.profile.ProfileDraft;
+import kg.kismet.profile.ProfileStatus;
+import kg.kismet.profile.Profiles.Summary;
+import kg.kismet.profile.ReadyToMarry;
+import kg.kismet.profile.Region;
+import kg.kismet.profile.ReligionLevel;
+import kg.kismet.profile.WorkField;
+import kg.kismet.shared.DataProtection;
+import kg.kismet.shared.Sex;
+
+@Repository
+public class ProfileRepository {
+
+	/** Служебные сведения об анкете для её владельца. */
+	record Meta(long id, ProfileStatus status, String returnReason, boolean hidden, boolean claimed,
+			OffsetDateTime claimExpiresAt) {
+	}
+
+	private static final String SUMMARY = "id, owner_user_id, representative_user_id, status, sex, hidden";
+
+	private final JdbcClient jdbc;
+
+	private final DataProtection protection;
+
+	ProfileRepository(JdbcClient jdbc, DataProtection protection) {
+		this.jdbc = jdbc;
+		this.protection = protection;
+	}
+
+	long insertOwn(long ownerUserId, OffsetDateTime now) {
+		return jdbc.sql("insert into profiles (owner_user_id, created_at) values (:owner, :now) returning id")
+			.param("owner", ownerUserId)
+			.param("now", now)
+			.query(Long.class)
+			.single();
+	}
+
+	long insertForRelative(long representativeUserId, String phoneSealed, byte[] phoneIndex, OffsetDateTime now,
+			OffsetDateTime claimExpiresAt) {
+		return jdbc.sql("""
+				insert into profiles (representative_user_id, owner_phone_sealed, owner_phone_index, created_at, claim_expires_at)
+				values (:rep, :sealed, :index, :now, :expires) returning id""")
+			.param("rep", representativeUserId)
+			.param("sealed", phoneSealed)
+			.param("index", phoneIndex)
+			.param("now", now)
+			.param("expires", claimExpiresAt)
+			.query(Long.class)
+			.single();
+	}
+
+	public Optional<Summary> findSummary(long id) {
+		return jdbc.sql("select " + SUMMARY + " from profiles where id = :id").param("id", id).query(ProfileRepository::summary).optional();
+	}
+
+	public Optional<Summary> findByOwner(long userId) {
+		return jdbc.sql("select " + SUMMARY + " from profiles where owner_user_id = :user")
+			.param("user", userId)
+			.query(ProfileRepository::summary)
+			.optional();
+	}
+
+	List<Summary> findByRepresentative(long userId) {
+		return jdbc.sql("select " + SUMMARY + " from profiles where representative_user_id = :user order by id")
+			.param("user", userId)
+			.query(ProfileRepository::summary)
+			.list();
+	}
+
+	Optional<Meta> findMeta(long id) {
+		return jdbc.sql("select id, status, return_reason, hidden, owner_user_id is not null, claim_expires_at from profiles where id = :id")
+			.param("id", id)
+			.query((rs, n) -> new Meta(rs.getLong(1), ProfileStatus.valueOf(rs.getString(2)), rs.getString(3),
+					rs.getBoolean(4), rs.getBoolean(5), rs.getObject(6, OffsetDateTime.class)))
+			.optional();
+	}
+
+	public Optional<ProfileDraft> findDraft(long id) {
+		return jdbc.sql("select * from profiles where id = :id").param("id", id).query(this::draft).optional();
+	}
+
+	void saveDraft(long id, ProfileDraft d) {
+		jdbc.sql("""
+				update profiles set name = :name, sex = :sex, birth_date = :birthDate, height_cm = :height, weight_kg = :weight,
+				    region = :region, district = :district, birth_region = :birthRegion, education = :education, school = :school,
+				    work_field = :workField, occupation = :occupation, languages = cast(:languages as text[]),
+				    marital_status = :marital, children = :children, ready_to_marry = :ready, future_living = :future,
+				    top_values = cast(:topValues as text[]), own_means = :ownMeans, partner_means = :partnerMeans,
+				    partner_age_from = :ageFrom, partner_age_to = :ageTo, partner_marital = cast(:partnerMarital as text[]),
+				    partner_with_children = :withChildren, partner_religion_sealed = :religion,
+				    partner_regions = cast(:partnerRegions as text[]), about = :about, health_sealed = :health
+				where id = :id""")
+			.param("id", id)
+			.param("name", d.name())
+			.param("sex", name(d.sex()))
+			.param("birthDate", d.birthDate())
+			.param("height", d.heightCm())
+			.param("weight", d.weightKg())
+			.param("region", name(d.region()))
+			.param("district", d.district())
+			.param("birthRegion", name(d.birthRegion()))
+			.param("education", name(d.education()))
+			.param("school", d.school())
+			.param("workField", name(d.workField()))
+			.param("occupation", d.occupation())
+			.param("languages", array(d.languages()))
+			.param("marital", name(d.maritalStatus()))
+			.param("children", name(d.children()))
+			.param("ready", name(d.readyToMarry()))
+			.param("future", name(d.futureLiving()))
+			.param("topValues", array(d.topValues()))
+			.param("ownMeans", name(d.ownMeans()))
+			.param("partnerMeans", name(d.partnerMeans()))
+			.param("ageFrom", d.partnerAgeFrom())
+			.param("ageTo", d.partnerAgeTo())
+			.param("partnerMarital", array(d.partnerMarital()))
+			.param("withChildren", d.partnerWithChildren())
+			.param("religion", d.partnerReligionLevels() == null ? null
+					: protection.seal(array(d.partnerReligionLevels()), religionContext(id)))
+			.param("partnerRegions", array(d.partnerRegions()))
+			.param("about", d.about())
+			.param("health", d.healthNote() == null || d.healthNote().isBlank() ? null
+					: protection.seal(d.healthNote(), healthContext(id)))
+			.update();
+	}
+
+	/** Меняет статус, только если он сейчас один из ожидаемых: два одновременных запроса не пройдут оба. */
+	boolean changeStatus(long id, Collection<ProfileStatus> from, ProfileStatus to, String returnReason,
+			OffsetDateTime now) {
+		return jdbc.sql("""
+				update profiles set status = :to, return_reason = :reason,
+				    submitted_at = case when :to = 'SUBMITTED' then :now else submitted_at end,
+				    approved_at = case when :to = 'APPROVED' then :now else approved_at end
+				where id = :id and status = any(cast(:from as text[]))""")
+			.param("id", id)
+			.param("to", to.name())
+			.param("reason", returnReason)
+			.param("now", now)
+			.param("from", array(from))
+			.update() == 1;
+	}
+
+	void setHidden(long id, boolean hidden) {
+		jdbc.sql("update profiles set hidden = :hidden where id = :id").param("id", id).param("hidden", hidden).update();
+	}
+
+	void clearHealth(long ownerUserId) {
+		jdbc.sql("update profiles set health_sealed = null where owner_user_id = :user").param("user", ownerUserId).update();
+	}
+
+	void clearPartnerReligion(long ownerUserId) {
+		jdbc.sql("update profiles set partner_religion_sealed = null where owner_user_id = :user")
+			.param("user", ownerUserId)
+			.update();
+	}
+
+	// --- анкета родственника
+
+	record Claim(long profileId, String ownerPhoneSealed, OffsetDateTime expiresAt) {
+	}
+
+	boolean phoneInUse(byte[] phoneIndex) {
+		return jdbc.sql("select exists(select 1 from profiles where owner_phone_index = :index)")
+			.param("index", phoneIndex)
+			.query(Boolean.class)
+			.single();
+	}
+
+	Optional<Claim> findUnclaimed(long profileId) {
+		return jdbc.sql("select id, owner_phone_sealed, claim_expires_at from profiles where id = :id and owner_user_id is null")
+			.param("id", profileId)
+			.query(ProfileRepository::claim)
+			.optional();
+	}
+
+	void setClaimToken(long profileId, byte[] tokenHash) {
+		jdbc.sql("update profiles set claim_token_hash = :hash where id = :id and owner_user_id is null")
+			.param("id", profileId)
+			.param("hash", tokenHash)
+			.update();
+	}
+
+	Optional<Claim> findByClaimToken(byte[] tokenHash, OffsetDateTime now) {
+		return jdbc.sql("""
+				select id, owner_phone_sealed, claim_expires_at from profiles
+				where claim_token_hash = :hash and owner_user_id is null and claim_expires_at > :now""")
+			.param("hash", tokenHash)
+			.param("now", now)
+			.query(ProfileRepository::claim)
+			.optional();
+	}
+
+	/** Человек принял анкету: она становится его, ссылка и копия телефона больше не нужны. */
+	boolean claim(long profileId, long ownerUserId) {
+		return jdbc.sql("""
+				update profiles set owner_user_id = :owner, claim_token_hash = null, claim_expires_at = null,
+				    owner_phone_sealed = null, owner_phone_index = null
+				where id = :id and owner_user_id is null""").param("id", profileId).param("owner", ownerUserId).update() == 1;
+	}
+
+	List<Long> findExpiredClaims(OffsetDateTime now) {
+		return jdbc.sql("select id from profiles where owner_user_id is null and claim_expires_at <= :now")
+			.param("now", now)
+			.query(Long.class)
+			.list();
+	}
+
+	boolean delete(long profileId) {
+		return jdbc.sql("delete from profiles where id = :id").param("id", profileId).update() == 1;
+	}
+
+	static String phoneContext() {
+		return "profiles.owner_phone";
+	}
+
+	private static String healthContext(long id) {
+		return "profiles.health:" + id;
+	}
+
+	private static String religionContext(long id) {
+		return "profiles.partner_religion:" + id;
+	}
+
+	private static Summary summary(ResultSet rs, int n) throws SQLException {
+		var sex = rs.getString("sex");
+		return new Summary(rs.getLong("id"), (Long) rs.getObject("owner_user_id"),
+				(Long) rs.getObject("representative_user_id"), ProfileStatus.valueOf(rs.getString("status")),
+				sex == null ? null : Sex.valueOf(sex), rs.getBoolean("hidden"));
+	}
+
+	private static Claim claim(ResultSet rs, int n) throws SQLException {
+		return new Claim(rs.getLong(1), rs.getString(2), rs.getObject(3, OffsetDateTime.class));
+	}
+
+	private ProfileDraft draft(ResultSet rs, int n) throws SQLException {
+		long id = rs.getLong("id");
+		var religion = rs.getString("partner_religion_sealed");
+		var health = rs.getString("health_sealed");
+		return new ProfileDraft(rs.getString("name"), one(Sex.class, rs.getString("sex")),
+				rs.getObject("birth_date", LocalDate.class), (Integer) rs.getObject("height_cm"),
+				(Integer) rs.getObject("weight_kg"), one(Region.class, rs.getString("region")), rs.getString("district"),
+				one(Region.class, rs.getString("birth_region")), one(Education.class, rs.getString("education")),
+				rs.getString("school"), one(WorkField.class, rs.getString("work_field")), rs.getString("occupation"),
+				many(Language.class, rs, "languages"), one(MaritalStatus.class, rs.getString("marital_status")),
+				one(Children.class, rs.getString("children")), one(ReadyToMarry.class, rs.getString("ready_to_marry")),
+				one(FutureLiving.class, rs.getString("future_living")), many(LifeValue.class, rs, "top_values"),
+				one(OwnMeans.class, rs.getString("own_means")), one(PartnerMeans.class, rs.getString("partner_means")),
+				(Integer) rs.getObject("partner_age_from"), (Integer) rs.getObject("partner_age_to"),
+				many(MaritalStatus.class, rs, "partner_marital"), (Boolean) rs.getObject("partner_with_children"),
+				religion == null ? null : parse(ReligionLevel.class, protection.open(religion, religionContext(id))),
+				many(Region.class, rs, "partner_regions"), rs.getString("about"),
+				health == null ? null : protection.open(health, healthContext(id)));
+	}
+
+	private static String name(Enum<?> value) {
+		return value == null ? null : value.name();
+	}
+
+	/** Множество значений как текст массива Postgres: {A,B}. Имена перечислений — только буквы и «_». */
+	private static String array(Collection<? extends Enum<?>> values) {
+		return values == null ? null
+				: values.stream().map(Enum::name).sorted().collect(Collectors.joining(",", "{", "}"));
+	}
+
+	private static <E extends Enum<E>> E one(Class<E> type, String value) {
+		return value == null ? null : Enum.valueOf(type, value);
+	}
+
+	private static <E extends Enum<E>> Set<E> many(Class<E> type, ResultSet rs, String column) throws SQLException {
+		var array = rs.getArray(column);
+		if (array == null) {
+			return null;
+		}
+		return Arrays.stream((String[]) array.getArray())
+			.map(value -> Enum.valueOf(type, value))
+			.collect(Collectors.toCollection(() -> EnumSet.noneOf(type)));
+	}
+
+	private static <E extends Enum<E>> Set<E> parse(Class<E> type, String text) {
+		var body = text.substring(1, text.length() - 1);
+		return body.isEmpty() ? EnumSet.noneOf(type)
+				: Arrays.stream(body.split(","))
+					.map(value -> Enum.valueOf(type, value))
+					.collect(Collectors.toCollection(() -> EnumSet.noneOf(type)));
+	}
+
+}

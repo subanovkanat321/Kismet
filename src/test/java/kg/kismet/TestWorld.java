@@ -1,0 +1,152 @@
+package kg.kismet;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.UnsupportedEncodingException;
+import java.util.regex.Pattern;
+
+import org.springframework.boot.test.context.TestComponent;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+import kg.kismet.identity.internal.StaffFixture;
+import kg.kismet.shared.Role;
+import kg.kismet.shared.Sex;
+
+/** Для тестов: быстро создаёт людей — менеджера, участника, участника с полной анкетой. */
+@TestComponent
+public class TestWorld {
+
+	public static final String PASSWORD = "correct-horse-1";
+
+	/** Человек в тесте: его «браузер», номер аккаунта и телефон. */
+	public record Person(TestClient browser, long userId, String phone) {
+	}
+
+	private final MockMvcTester mvc;
+
+	private final StaffFixture staff;
+
+	private StaffFixture.Staff inviter;
+
+	TestWorld(MockMvcTester mvc, StaffFixture staff) {
+		this.mvc = mvc;
+		this.staff = staff;
+	}
+
+	public TestClient browser() {
+		return new TestClient(mvc);
+	}
+
+	/** Менеджер, уже вошедший в панель. {@code sex == null} — главный менеджер. */
+	public Person manager(Sex sex) {
+		var phone = TestClient.newPhone();
+		var created = staff.create(sex == null ? Role.CHIEF_MANAGER : Role.MANAGER, sex, phone, PASSWORD);
+		var browser = browser();
+		assertThat(browser.post("/api/admin/v1/auth/login", """
+				{"phone":"%s","password":"%s","code":"%s"}""".formatted(phone, PASSWORD, staff.totpCode(created))))
+			.hasStatusOk();
+		return new Person(browser, created.id(), phone);
+	}
+
+	public Person participant() {
+		return register(false);
+	}
+
+	public Person representative() {
+		return register(true);
+	}
+
+	private Person register(boolean forRelative) {
+		if (inviter == null) {
+			inviter = staff.create(Role.MANAGER, Sex.FEMALE, TestClient.newPhone(), PASSWORD);
+		}
+		var phone = TestClient.newPhone();
+		var browser = browser();
+		var result = browser.post("/api/v1/auth/register", """
+				{"inviteCode":"%s","phone":"%s","password":"%s","forRelative":%s,"adult":true,"notMarried":true,"consents":["PROFILE"]}"""
+			.formatted(staff.invite(inviter.id()), phone, PASSWORD, forRelative));
+		assertThat(result).hasStatus(HttpStatus.CREATED);
+		return new Person(browser, number(result, "id"), phone);
+	}
+
+	/** Создаёт человеку пустую анкету и возвращает её номер. */
+	public long newProfile(Person person) {
+		var result = person.browser().post("/api/v1/profiles", null);
+		assertThat(result).hasStatus(HttpStatus.CREATED);
+		return number(result, "id");
+	}
+
+	/**
+	 * Участник с заполненной анкетой и пройденным тестом (на все вопросы ответ {@code answer}),
+	 * ещё не отправленной на проверку.
+	 */
+	public Person withFilledProfile(Sex sex, int answer) {
+		var person = participant();
+		long profileId = newProfile(person);
+		assertThat(person.browser().put("/api/v1/consents/RELIGION", null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(person.browser().put("/api/v1/profiles/" + profileId, fullProfileJson(sex))).hasStatusOk();
+		answerAll(person, profileId, answer);
+		return person;
+	}
+
+	/** Отвечает на все видимые вопросы; повторяет, пока появляются новые (зависимые) вопросы. */
+	public void answerAll(Person person, long profileId, int answer) {
+		for (int round = 0; round < 3; round++) {
+			var body = body(person.browser().get("/api/v1/profiles/" + profileId + "/questions"));
+			var matcher = Pattern.compile("\\{\"question\":\\{\"id\":(\\d+),\"section\":\"\\w+\",\"kind\":\"(\\w+)\".*?\"asksImportance\":(true|false).*?\"answer\":(null|\\{)")
+				.matcher(body);
+			boolean answeredSomething = false;
+			while (matcher.find()) {
+				if (!matcher.group(4).equals("null")) {
+					continue;
+				}
+				var json = "{\"value\":%d%s}".formatted(Math.min(answer, matcher.group(2).equals("SCALE5") ? 5 : 3),
+						matcher.group(3).equals("true") ? ",\"importance\":1" : "");
+				assertThat(person.browser().put("/api/v1/profiles/" + profileId + "/answers/" + matcher.group(1), json))
+					.hasStatus(HttpStatus.NO_CONTENT);
+				answeredSomething = true;
+			}
+			if (!answeredSomething) {
+				return;
+			}
+		}
+	}
+
+	public static String fullProfileJson(Sex sex) {
+		return """
+				{"name":"%s","sex":"%s","birthDate":"1998-05-20","heightCm":172,"weightKg":68,
+				 "region":"BISHKEK","district":"Свердловский район","birthRegion":"NARYN","education":"HIGHER",
+				 "school":"КНУ","workField":"IT","occupation":"Инженер","languages":["KYRGYZ","RUSSIAN"],
+				 "maritalStatus":"NEVER_MARRIED","children":"NONE","readyToMarry":"IN_6_MONTHS","futureLiving":"CITY",
+				 "topValues":["FAMILY","RELIGION","EDUCATION"],"ownMeans":"INCOME_NO_HOME","partnerMeans":"NOT_IMPORTANT",
+				 "partnerAgeFrom":20,"partnerAgeTo":35,"partnerMarital":["NEVER_MARRIED","DIVORCED"],
+				 "partnerWithChildren":false,"partnerReligionLevels":["BELIEVER_NOT_PRACTISING","PARTLY_PRACTISING","FULLY_PRACTISING"],
+				 "partnerRegions":[],"about":"Спокойный человек, люблю горы.","healthNote":null}"""
+			.formatted(sex == Sex.MALE ? "Азамат" : "Айжана", sex);
+	}
+
+	public static String body(MvcTestResult result) {
+		try {
+			return result.getResponse().getContentAsString();
+		}
+		catch (UnsupportedEncodingException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** Число из верхнего уровня JSON-ответа: {@code "id":123}. */
+	public static long number(MvcTestResult result, String field) {
+		var matcher = Pattern.compile("\"" + field + "\":(\\d+)").matcher(body(result));
+		assertThat(matcher.find()).as("поле %s в ответе %s", field, body(result)).isTrue();
+		return Long.parseLong(matcher.group(1));
+	}
+
+	public static String text(MvcTestResult result, String field) {
+		var matcher = Pattern.compile("\"" + field + "\":\"([^\"]*)\"").matcher(body(result));
+		assertThat(matcher.find()).as("поле %s в ответе %s", field, body(result)).isTrue();
+		return matcher.group(1);
+	}
+
+}

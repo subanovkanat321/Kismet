@@ -31,7 +31,7 @@ public class Sessions {
 		this.jdbc = jdbc;
 	}
 
-	void open(CurrentUser user, HttpServletRequest request, HttpServletResponse response) {
+	public void open(CurrentUser user, HttpServletRequest request, HttpServletResponse response) {
 		open(user, List.of(user.role().name()), request, response);
 	}
 
