@@ -1,5 +1,9 @@
 package kg.kismet.profile;
 
+import java.time.LocalDate;
+import java.time.Period;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -61,6 +65,35 @@ public class Profiles {
 			.filter(profile -> manager.role().isStaff())
 			.filter(profile -> manager.managesSex() == null || profile.sex() == null
 					|| manager.managesSex() == profile.sex());
+	}
+
+	/** Одобренные и не скрытые анкеты этого пола — те, кого можно предлагать. */
+	public List<Long> approvedVisible(Sex sex) {
+		return profiles.findApprovedVisible(sex);
+	}
+
+	/** Сколько одобренных анкет каждого пола. */
+	public Map<Sex, Integer> approvedCounts() {
+		return profiles.countApproved();
+	}
+
+	/** Анкета глазами кандидата. */
+	public Optional<PublicProfile.Candidate> candidateView(long profileId, LocalDate today) {
+		return profiles.findDraft(profileId).filter(draft -> draft.birthDate() != null).map(d -> candidate(profileId, d, today));
+	}
+
+	/** Анкета глазами человека, с которым взаимный интерес. Вызывающий сам проверяет, что пара есть. */
+	public Optional<PublicProfile.Paired> pairedView(long profileId, LocalDate today) {
+		return profiles.findDraft(profileId)
+			.filter(draft -> draft.birthDate() != null)
+			.map(d -> new PublicProfile.Paired(candidate(profileId, d, today), d.name(), d.weightKg(), d.district(),
+					d.school(), d.occupation(), d.about()));
+	}
+
+	private static PublicProfile.Candidate candidate(long profileId, ProfileDraft d, LocalDate today) {
+		return new PublicProfile.Candidate(profileId, d.sex(), Period.between(d.birthDate(), today).getYears(),
+				d.heightCm(), d.region(), d.birthRegion(), d.education(), d.workField(), d.maritalStatus(), d.children(),
+				d.languages(), d.readyToMarry(), d.futureLiving(), d.topValues());
 	}
 
 	public Optional<Summary> summary(long profileId) {

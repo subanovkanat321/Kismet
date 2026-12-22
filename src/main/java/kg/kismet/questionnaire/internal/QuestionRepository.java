@@ -46,7 +46,8 @@ public class QuestionRepository {
 						Question.Kind.valueOf(rs.getString("kind")), rs.getString("text_ru"), rs.getString("text_ky"),
 						rs.getBoolean("asks_importance"), rs.getBoolean("ordinal"), (Long) rs.getObject("depends_on"),
 						values == null ? Set.of() : Arrays.stream((Integer[]) values.getArray()).collect(Collectors.toSet()),
-						rs.getInt("position"), rs.getBoolean("active"), options.getOrDefault(id, List.of()));
+						rs.getInt("position"), rs.getBoolean("active"), options.getOrDefault(id, List.of()),
+						(Integer) rs.getObject("neutral_value"), rs.getBoolean("skill"), rs.getBoolean("core"));
 			})
 			.list();
 	}

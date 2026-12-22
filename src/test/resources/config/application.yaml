@@ -3,3 +3,5 @@ kismet:
   crypto:
     data-key: dGVzdC1kYXRhLWtleS0zMi1ieXRlcy1sb25nLTAwMDA=
     index-key: dGVzdC1pbmRleC1rZXktMzItYnl0ZXMtbG9uZy0wMDA=
+
+kismet.matching.min-profiles-per-sex: 1

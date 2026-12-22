@@ -223,6 +223,23 @@ public class ProfileRepository {
 				where id = :id and owner_user_id is null""").param("id", profileId).param("owner", ownerUserId).update() == 1;
 	}
 
+	public List<Long> findApprovedVisible(Sex sex) {
+		return jdbc.sql("select id from profiles where status = 'APPROVED' and not hidden and sex = :sex order by id")
+			.param("sex", sex.name())
+			.query(Long.class)
+			.list();
+	}
+
+	public java.util.Map<Sex, Integer> countApproved() {
+		var counts = new java.util.EnumMap<Sex, Integer>(Sex.class);
+		counts.put(Sex.MALE, 0);
+		counts.put(Sex.FEMALE, 0);
+		jdbc.sql("select sex, count(*) from profiles where status = 'APPROVED' group by sex")
+			.query((rs, n) -> counts.put(Sex.valueOf(rs.getString(1)), rs.getInt(2)))
+			.list();
+		return counts;
+	}
+
 	/** Строка очереди менеджера. */
 	record Queued(long id, Sex sex, OffsetDateTime at) {
 	}

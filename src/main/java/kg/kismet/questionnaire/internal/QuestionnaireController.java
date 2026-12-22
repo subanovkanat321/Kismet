@@ -97,7 +97,7 @@ class QuestionnaireController {
 			numbered.add(new Question.Option(i + 1, options.get(i).textRu(), options.get(i).textKy()));
 		}
 		long id = repository.insertQuestion(new Question(0, body.section(), body.kind(), body.textRu(), body.textKy(),
-				body.asksImportance(), body.ordinal(), null, java.util.Set.of(), 0, true, numbered),
+				body.asksImportance(), body.ordinal(), null, java.util.Set.of(), 0, true, numbered, null, false, false),
 				OffsetDateTime.now(clock));
 		audit.record(user.id(), "question.created", "question", id);
 		return new Created(id);
