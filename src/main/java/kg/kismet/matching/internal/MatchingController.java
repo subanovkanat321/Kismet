@@ -59,10 +59,11 @@ class MatchingController {
 			return new Candidates("WAITING", gate, List.of());
 		}
 		var today = LocalDate.now(clock);
-		var items = matching.current(mine.id())
-			.stream()
-			.map(candidate -> profiles.candidateView(candidate.profileId(), today)
-				.flatMap(view -> matching.card(mine.id(), candidate.profileId()).map(card -> new Item(view, card))))
+		var shown = matching.current(mine.id()).stream().map(Matching.Candidate::profileId).toList();
+		var cards = matching.cards(mine.id(), shown);
+		var items = shown.stream()
+			.filter(cards::containsKey)
+			.map(id -> profiles.candidateView(id, today).map(view -> new Item(view, cards.get(id))))
 			.flatMap(Optional::stream)
 			.toList();
 		return new Candidates("READY", gate, items);

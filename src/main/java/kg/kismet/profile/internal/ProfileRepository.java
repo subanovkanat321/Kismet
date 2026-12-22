@@ -300,6 +300,25 @@ public class ProfileRepository {
 			.list();
 	}
 
+	Optional<OffsetDateTime> createdAt(long profileId) {
+		return jdbc.sql("select created_at from profiles where id = :id").param("id", profileId).query(OffsetDateTime.class).optional();
+	}
+
+	/** Есть ли анкета с этим номером, созданная именно в этот момент (а не новая с тем же номером). */
+	boolean existsCreatedAt(long profileId, OffsetDateTime createdAt) {
+		return jdbc.sql("select count(*) from profiles where id = :id and created_at = :at")
+			.param("id", profileId)
+			.param("at", createdAt)
+			.query(Integer.class)
+			.single() > 0;
+	}
+
+	void detachRepresentative(long userId) {
+		jdbc.sql("update profiles set representative_user_id = null where representative_user_id = :user")
+			.param("user", userId)
+			.update();
+	}
+
 	boolean delete(long profileId) {
 		return jdbc.sql("delete from profiles where id = :id").param("id", profileId).update() == 1;
 	}

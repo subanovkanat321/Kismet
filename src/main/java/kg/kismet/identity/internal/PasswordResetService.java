@@ -46,6 +46,9 @@ class PasswordResetService {
 
 	private final Clock clock;
 
+	/** С ним сверяем код, когда кода нет: ответ занимает столько же времени, сколько настоящая проверка. */
+	private final String dummyHash;
+
 	PasswordResetService(JdbcClient jdbc, UserRepository users, Sessions sessions, PasswordEncoder encoder,
 			DataProtection protection, AuditLog audit, Clock clock) {
 		this.jdbc = jdbc;
@@ -55,6 +58,7 @@ class PasswordResetService {
 		this.protection = protection;
 		this.audit = audit;
 		this.clock = clock;
+		this.dummyHash = encoder.encode("no-such-code");
 	}
 
 	record Issued(String code, OffsetDateTime expiresAt) {
@@ -99,7 +103,8 @@ class PasswordResetService {
 					.query(String.class)
 					.optional()
 					.orElse(null);
-		if (hash == null || !encoder.matches(String.valueOf(code).trim().toUpperCase(), hash)) {
+		boolean matches = encoder.matches(String.valueOf(code).trim().toUpperCase(), hash == null ? dummyHash : hash);
+		if (hash == null || !matches) {
 			if (user != null) {
 				jdbc.sql("update password_resets set attempts = attempts + 1 where user_id = :user").param("user", user.id()).update();
 			}

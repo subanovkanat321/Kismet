@@ -5,3 +5,4 @@ kismet:
     index-key: dGVzdC1pbmRleC1rZXktMzItYnl0ZXMtbG9uZy0wMDA=
 
 kismet.matching.min-profiles-per-sex: 1
+kismet.erasure-journal: target/erasures-test.log

@@ -107,6 +107,8 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 	@Transactional
 	Answer answer(CurrentUser user, long candidateId, boolean interested) {
 		long mine = myActiveProfile(user);
+		interests.lock("interests:" + mine);
+		interests.lock("pair:" + Math.min(mine, candidateId) + ":" + Math.max(mine, candidateId));
 		// Отвечать можно только тому, кто сейчас среди пяти предложенных: перебрать номера не получится
 		if (matching.current(mine).stream().noneMatch(candidate -> candidate.profileId() == candidateId)) {
 			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "candidate.not_found");
@@ -162,7 +164,6 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 			phone = accounts.phoneOf(otherOwner).map(number -> number.value()).orElse(null);
 			var sealed = pair.state(mySide.opposite()).companionSealed();
 			companion = sealed == null ? null : protection.open(sealed, companionContext(pair.id(), mySide.opposite()));
-			audit.record(user.id(), "phone.viewed", "pair", pair.id());
 		}
 		boolean askMet = pair.stage() == PairStage.INTRODUCED && pair.state(mySide).met() == null
 				&& !now.isBefore(pair.introducedAt().plus(ASK_MET_AFTER));
@@ -206,6 +207,12 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 		events.publishEvent(new PairChanged(pair.id(), pair.maleProfileId(), pair.femaleProfileId(), "CLOSED"));
 	}
 
+	@Override
+	public void withdraw(long profileId, Long actorId, String reason) {
+		pairs.findOf(profileId).stream().filter(pair -> pair.stage().open()).forEach(pair -> close(pair, actorId, reason));
+		interests.expirePendingOf(profileId);
+	}
+
 	static String companionContext(long pairId, Sex side) {
 		return "pairs.companion:" + pairId + ":" + side;
 	}
@@ -242,7 +249,7 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 	void sweep() {
 		var now = OffsetDateTime.now(clock);
 		interests.expire(now);
-		for (long pairId : pairs.resumePaused(now)) {
+		for (long pairId : pairs.resumePaused(now, now.plus(CALL_PERIOD))) {
 			pairs.addEvent(pairId, null, "RESUMED", null, now);
 		}
 	}
@@ -256,6 +263,8 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 			}
 		}
 		interests.deleteAllOf(event.profileId());
+		// Заметки менеджера о звонках — свободный текст о человеке; вместе с анкетой стираются и они
+		pairs.eraseNotesOf(event.profileId());
 	}
 
 	private long myProfile(CurrentUser user) {

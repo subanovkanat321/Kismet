@@ -23,9 +23,12 @@ public class Pairs {
 		return repository.findBetween(profileA, profileB).filter(pair -> pair.stage().open()).isPresent();
 	}
 
-	/** Закрыть все живые пары анкеты (блокировка, закрытие аккаунта). Второй стороне причина не называется. */
-	public void closeAllOf(long profileId, Long actorId, String reason) {
-		repository.findOf(profileId).stream().filter(pair -> pair.stage().open()).forEach(pair -> pairing.close(pair, actorId, reason));
+	/**
+	 * Анкета выходит из знакомств (закрытие аккаунта): её живые пары закрываются, ждущие интересы
+	 * снимаются. Второй стороне причина не называется.
+	 */
+	public void withdraw(long profileId, Long actorId, String reason) {
+		pairing.withdraw(profileId, actorId, reason);
 	}
 
 	public void closeBetween(long profileA, long profileB, Long actorId, String reason) {

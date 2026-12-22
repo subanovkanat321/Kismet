@@ -5,7 +5,9 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.Period;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -104,12 +106,25 @@ public class Matching {
 
 	/** Карточка совпадения двух анкет по их текущим ответам; пусто — пара не проходит жёсткий фильтр. */
 	public Optional<MatchCard> card(long profileA, long profileB) {
-		var a = side(profileA);
-		var b = side(profileB);
-		if (a.isEmpty() || b.isEmpty() || MatchRules.rejected(a.get(), b.get()).isPresent()) {
-			return Optional.empty();
+		return Optional.ofNullable(cards(profileA, List.of(profileB)).get(profileB));
+	}
+
+	/**
+	 * Карточки совпадения анкеты с несколькими другими. Свои ответы и список вопросов читаются
+	 * один раз, а не для каждой карточки. Анкет, не прошедших жёсткий фильтр, в ответе нет.
+	 */
+	public Map<Long, MatchCard> cards(long profileId, Collection<Long> others) {
+		var me = side(profileId);
+		if (me.isEmpty() || others.isEmpty()) {
+			return Map.of();
 		}
-		return Optional.of(MatchRules.score(a.get(), b.get(), countedQuestions()).card());
+		var questions = countedQuestions();
+		var cards = new LinkedHashMap<Long, MatchCard>();
+		for (long otherId : others) {
+			side(otherId).filter(other -> MatchRules.rejected(me.get(), other).isEmpty())
+				.ifPresent(other -> cards.put(otherId, MatchRules.score(me.get(), other, questions).card()));
+		}
+		return cards;
 	}
 
 	/**

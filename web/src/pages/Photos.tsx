@@ -6,6 +6,7 @@ import { ErrorText, useDateText, useErrorText, useOnMount } from '../ui'
 
 /** Фото анкеты и селфи для сверки. Загружает только сам человек. */
 interface Viewed {
+  kind: 'MANAGER' | 'PARTICIPANT'
   viewerNumber: number | null
   at: string
 }
@@ -120,7 +121,11 @@ export default function Photos() {
           <ul className="list">
             {views.map((view) => (
               <li key={`${view.viewerNumber}-${view.at}`}>
-                {view.viewerNumber ? t('views.participant', { id: view.viewerNumber }) : t('views.manager')}
+                {view.kind === 'MANAGER'
+                  ? t('views.manager')
+                  : view.viewerNumber
+                    ? t('views.participant', { id: view.viewerNumber })
+                    : t('views.former')}
                 <small>{dateText(view.at, true)}</small>
               </li>
             ))}

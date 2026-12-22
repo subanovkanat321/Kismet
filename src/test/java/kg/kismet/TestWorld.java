@@ -34,7 +34,10 @@ public class TestWorld {
 
 	private Person chief;
 
-	TestWorld(MockMvcTester mvc, StaffFixture staff) {
+	private final java.time.Clock clock;
+
+	TestWorld(MockMvcTester mvc, StaffFixture staff, java.time.Clock clock) {
+		this.clock = clock;
 		this.mvc = mvc;
 		this.staff = staff;
 	}
@@ -55,18 +58,22 @@ public class TestWorld {
 	}
 
 	public Person participant() {
-		return register(false);
+		return register(false, TestClient.newPhone());
+	}
+
+	/** Участник с заданным телефоном — проверить, что номер свободен. */
+	public Person participant(String phone) {
+		return register(false, phone);
 	}
 
 	public Person representative() {
-		return register(true);
+		return register(true, TestClient.newPhone());
 	}
 
-	private Person register(boolean forRelative) {
+	private Person register(boolean forRelative, String phone) {
 		if (inviter == null) {
 			inviter = staff.create(Role.MANAGER, Sex.FEMALE, TestClient.newPhone(), PASSWORD);
 		}
-		var phone = TestClient.newPhone();
 		var browser = browser();
 		var result = browser.post("/api/v1/auth/register", """
 				{"inviteCode":"%s","phone":"%s","password":"%s","forRelative":%s,"adult":true,"notMarried":true,"consents":["PROFILE"]}"""
@@ -111,14 +118,29 @@ public class TestWorld {
 
 	/** Двое, которые подходят только друг другу (у каждой такой пары свой возраст), и оба уже видят друг друга. */
 	public Person[] couple() {
+		return group(1, 1);
+	}
+
+	/**
+	 * Несколько людей одного возраста, которым подходят только они сами: сначала парни, потом девушки.
+	 * Возвращается, когда первый парень уже видит всех девушек среди кандидатов.
+	 */
+	public Person[] group(int men, int women) {
 		int age = 36 + COUPLES.incrementAndGet();
-		var man = approve(withFilledProfile(Sex.MALE, 2, fullProfileJson(Sex.MALE, age)));
-		var woman = approve(withFilledProfile(Sex.FEMALE, 2, fullProfileJson(Sex.FEMALE, age)));
-		long womanId = profileOf(woman);
-		org.awaitility.Awaitility.await()
-			.atMost(java.time.Duration.ofSeconds(30))
-			.untilAsserted(() -> assertThat(body(man.browser().get("/api/v1/candidates"))).contains("\"number\":" + womanId + ","));
-		return new Person[] { man, woman };
+		// День рождения считаем от «сегодня» теста: часы в тестах переводят вперёд, а возраст должен совпасть
+		var birthDate = java.time.LocalDate.now(clock).minusYears(age).minusDays(40);
+		var people = new Person[men + women];
+		for (int i = 0; i < people.length; i++) {
+			var sex = i < men ? Sex.MALE : Sex.FEMALE;
+			people[i] = approve(withFilledProfile(sex, 2, fullProfileJson(sex, age, birthDate)));
+		}
+		org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30)).untilAsserted(() -> {
+			var seen = body(people[0].browser().get("/api/v1/candidates"));
+			for (int i = men; i < people.length; i++) {
+				assertThat(seen).contains("\"number\":" + profileOf(people[i]) + ",");
+			}
+		});
+		return people;
 	}
 
 	/** Взаимный интерес двоих; возвращает номер пары. */
@@ -137,8 +159,8 @@ public class TestWorld {
 	}
 
 	/** Анкета человека заданного возраста, которому подходит только ровесник. */
-	public static String fullProfileJson(Sex sex, int age) {
-		return fullProfileJson(sex).replace("1998-05-20", (2026 - age) + "-08-15")
+	public static String fullProfileJson(Sex sex, int age, java.time.LocalDate birthDate) {
+		return fullProfileJson(sex).replace("1998-05-20", birthDate.toString())
 			.replace("\"partnerAgeFrom\":20,\"partnerAgeTo\":35", "\"partnerAgeFrom\":" + age + ",\"partnerAgeTo\":" + age);
 	}
 

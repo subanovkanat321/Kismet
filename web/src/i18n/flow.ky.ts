@@ -145,6 +145,7 @@ export const flowKy: FlowMessages = {
     empty: 'Сүрөттөрүңүздү азырынча эч ким көргөн жок.',
     participant: '№{{id}} анкета',
     manager: 'Кызматтын менеджери',
+    former: 'Катышуучу (анкетасы өчүрүлгөн)',
   },
   reset: {
     link: 'Сырсөздү унуттуңузбу?',

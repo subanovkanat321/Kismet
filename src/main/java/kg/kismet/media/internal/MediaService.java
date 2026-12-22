@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import kg.kismet.audit.AuditLog;
 import kg.kismet.consent.ConsentWithdrawn;
+import kg.kismet.identity.Accounts;
+import kg.kismet.shared.Role;
 import kg.kismet.consent.Consents;
 import kg.kismet.consent.Purpose;
 import kg.kismet.media.PhotoAccess;
@@ -46,8 +48,11 @@ class MediaService {
 
 	private final Clock clock;
 
+	private final Accounts accounts;
+
 	MediaService(PhotoRepository repository, Profiles profiles, Consents consents, List<PhotoAccess> viewers,
-			AuditLog audit, Clock clock) {
+			AuditLog audit, Clock clock, Accounts accounts) {
+		this.accounts = accounts;
 		this.repository = repository;
 		this.profiles = profiles;
 		this.consents = consents;
@@ -72,8 +77,11 @@ class MediaService {
 			.toList();
 	}
 
-	/** @param viewerNumber номер анкеты смотревшего; {@code null} — менеджер сервиса */
-	record Viewed(Long viewerNumber, OffsetDateTime at) {
+	/**
+	 * @param kind MANAGER — менеджер сервиса; PARTICIPANT — участник
+	 * @param viewerNumber номер анкеты участника; {@code null} у менеджера и у участника, чья анкета уже удалена
+	 */
+	record Viewed(String kind, Long viewerNumber, OffsetDateTime at) {
 	}
 
 	/** «Кто смотрел мои фото»: человек видит номера анкет и время, менеджера — как «менеджер». */
@@ -83,7 +91,10 @@ class MediaService {
 		}
 		return repository.views(profileId)
 			.stream()
-			.map(view -> new Viewed(profiles.ofOwner(view.viewerUserId()).map(Profiles.Summary::id).orElse(null), view.at()))
+			.map(view -> accounts.roleOf(view.viewerUserId()).filter(Role::isStaff).isPresent()
+					? new Viewed("MANAGER", null, view.at())
+					: new Viewed("PARTICIPANT", profiles.ofOwner(view.viewerUserId()).map(Profiles.Summary::id).orElse(null),
+							view.at()))
 			.toList();
 	}
 

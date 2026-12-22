@@ -109,11 +109,38 @@ class CallTests {
 		clock.advance(Duration.ofDays(1).plusMinutes(1));
 		pairing.sweep();
 		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CALLING");
+		// После паузы у менеджера новый срок на звонок, а не «срок вышел» с первой секунды
+		assertThat(manager.browser().get("/api/admin/v1/pairs")).bodyJson()
+			.extractingPath("$[?(@.pairId==" + pairId + ")].overdue")
+			.asArray()
+			.containsExactly(false);
 
 		for (int i = 0; i < 3; i++) {
 			manager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", noAnswer);
 		}
 		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
+	}
+
+	/** Сватовство: у обоих закрываются остальные пары и снимаются ждущие интересы — никто не ждёт зря. */
+	@Test
+	void engagementClosesOtherPairsAndWithdrawsWaitingInterests() {
+		var people = world.group(1, 3);
+		Person man = people[0];
+		long engaged = world.pair(man, people[1]);
+		world.pair(man, people[2]);
+		assertThat(people[3].browser().post("/api/v1/candidates/" + world.profileOf(man) + "/interest", null)).hasStatusOk();
+		var womenManager = world.manager(Sex.FEMALE);
+		womenManager.browser().post("/api/admin/v1/pairs/" + engaged + "/calls", "{\"outcome\":\"YES\"}");
+		world.manager(Sex.MALE).browser().post("/api/admin/v1/pairs/" + engaged + "/calls", "{\"outcome\":\"YES\"}");
+
+		assertThat(womenManager.browser().post("/api/admin/v1/pairs/" + engaged + "/followup", "{\"outcome\":\"ENGAGED\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(people[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("ENGAGED");
+		var other = people[2].browser().get("/api/v1/pairs");
+		assertThat(other).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
+		assertThat(TestWorld.body(other)).doesNotContain("ENGAGED").doesNotContain("Азамат");
+		assertThat(people[3].browser().get("/api/v1/interests")).bodyJson().extractingPath("$.pending.length()").isEqualTo(0);
 	}
 
 	@Test

@@ -62,9 +62,12 @@ class ProfileService {
 
 	private final Clock clock;
 
+	private final ErasureJournal journal;
+
 	ProfileService(ProfileRepository repository, Profiles profiles, Consents consents, Accounts accounts,
 			DataProtection protection, List<SubmissionRequirement> requirements, AuditLog audit,
-			ApplicationEventPublisher events, Clock clock) {
+			ApplicationEventPublisher events, Clock clock, ErasureJournal journal) {
+		this.journal = journal;
 		this.repository = repository;
 		this.profiles = profiles;
 		this.consents = consents;
@@ -224,9 +227,12 @@ class ProfileService {
 
 	/** Удаляет анкету и сообщает модулям, чтобы в той же транзакции стёрли ответы и фото. */
 	void delete(Long actorId, long profileId, String action) {
+		var createdAt = repository.createdAt(profileId);
 		if (repository.delete(profileId)) {
 			events.publishEvent(new ProfileDeleted(profileId));
 			audit.record(actorId, action, "profile", profileId);
+			// Чтобы анкета не вернулась, если базу когда-нибудь восстановят из старой копии
+			createdAt.ifPresent(at -> journal.recordAfterCommit(profileId, at));
 		}
 	}
 

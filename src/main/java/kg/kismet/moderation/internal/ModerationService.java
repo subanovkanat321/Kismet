@@ -170,7 +170,7 @@ class ModerationService implements CandidateFilter {
 		audit.record(manager.id(), "penalty." + kind.name().toLowerCase(), "penalty", id);
 		notifications.send(owner, "penalty." + kind.name().toLowerCase(), id);
 		if (kind == Kind.BAN) {
-			pairs.closeAllOf(target.id(), manager.id(), "MODERATION");
+			pairs.withdraw(target.id(), manager.id(), "MODERATION");
 			accounts.block(manager.id(), owner);
 		}
 	}
@@ -222,7 +222,7 @@ class ModerationService implements CandidateFilter {
 
 	@EventListener
 	void on(ProfileDeleted event) {
-		repository.deleteReportsOf(event.profileId());
+		repository.eraseReportTextsOf(event.profileId());
 	}
 
 	/** Жаловаться и блокировать можно только того, кого человек видел: кандидата или человека из своей пары. */

@@ -52,6 +52,8 @@ public class Accounts {
 	 */
 	public Optional<PhoneNumber> phoneOf(long userId) {
 		return users.findById(userId)
+			// У удалённого аккаунта телефона больше нет
+			.filter(user -> !user.phoneSealed().isEmpty())
 			.map(user -> new PhoneNumber(protection.open(user.phoneSealed(), UserRepository.phoneContext())));
 	}
 

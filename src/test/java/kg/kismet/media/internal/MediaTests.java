@@ -106,6 +106,10 @@ class MediaTests {
 			.param("actor", womenManager.userId())
 			.query(Long.class)
 			.single()).isEqualTo(1);
+		// Сам человек видит, что фото смотрел менеджер (без имени менеджера)
+		var views = owner.browser().get("/api/v1/profiles/" + id + "/photo-views");
+		assertThat(views).hasStatusOk().bodyJson().extractingPath("$[0].kind").isEqualTo("MANAGER");
+		assertThat(views).bodyJson().extractingPath("$[0].viewerNumber").isNull();
 		// Участник в панель менеджера не попадает
 		assertThat(owner.browser().get("/api/admin/v1/photos/" + photo)).hasStatus(HttpStatus.FORBIDDEN);
 	}

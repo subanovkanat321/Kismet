@@ -20,12 +20,28 @@ class InterestRepository {
 		this.jdbc = jdbc;
 	}
 
-	/** @return false — этому кандидату человек уже отвечал */
+	/**
+	 * Блокировка до конца транзакции. Под ней ответы одного человека и встречные ответы двоих
+	 * выполняются по очереди: иначе два «интересно» в одну секунду не увидели бы друг друга
+	 * (пары бы не было), а два нажатия подряд обошли бы ограничение в три интереса.
+	 */
+	void lock(String key) {
+		jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:key, 0))").param("key", key).query((rs, n) -> 0).list();
+	}
+
+	/**
+	 * Записывает ответ. Сгоревший интерес (14 дней без ответа) можно заменить новым ответом.
+	 *
+	 * @return false — этому кандидату человек уже ответил, и ответ ещё действует
+	 */
 	boolean insert(long from, long to, boolean interested, OffsetDateTime now, OffsetDateTime expiresAt) {
 		return jdbc.sql("""
 				insert into interests (from_profile_id, to_profile_id, interested, status, created_at, expires_at)
 				values (:from, :to, :interested, :status, :now, :expires)
-				on conflict (from_profile_id, to_profile_id) do nothing""")
+				on conflict (from_profile_id, to_profile_id) do update
+				set interested = excluded.interested, status = excluded.status, created_at = excluded.created_at,
+				    expires_at = excluded.expires_at
+				where interests.status = 'EXPIRED'""")
 			.param("from", from)
 			.param("to", to)
 			.param("interested", interested)
@@ -74,10 +90,23 @@ class InterestRepository {
 			.update();
 	}
 
-	/** Все, кому человек уже ответил, и все, кто ответил ему «не подходит». */
+	/** Снять все ждущие интересы анкеты, свои и к ней: она вышла из знакомств, отвечать некому. */
+	void expirePendingOf(long profileId) {
+		jdbc.sql("update interests set status = 'EXPIRED' where status = 'PENDING' and (from_profile_id = :id or to_profile_id = :id)")
+			.param("id", profileId)
+			.update();
+	}
+
+	/**
+	 * Все, кому человек уже ответил, и все, кто ответил ему «не подходит». Сгоревший интерес
+	 * не считается: через 14 дней без ответа человека можно предложить снова.
+	 */
 	Set<Long> decidedAbout(long profileId) {
 		var ids = new HashSet<Long>();
-		ids.addAll(jdbc.sql("select to_profile_id from interests where from_profile_id = :id").param("id", profileId).query(Long.class).list());
+		ids.addAll(jdbc.sql("select to_profile_id from interests where from_profile_id = :id and status <> 'EXPIRED'")
+			.param("id", profileId)
+			.query(Long.class)
+			.list());
 		ids.addAll(jdbc.sql("select from_profile_id from interests where to_profile_id = :id and status = 'DECLINED'")
 			.param("id", profileId)
 			.query(Long.class)

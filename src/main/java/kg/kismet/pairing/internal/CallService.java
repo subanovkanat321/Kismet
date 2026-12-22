@@ -254,9 +254,11 @@ class CallService {
 			case CONTINUING -> pairs.markFollowup(pairId, pair.followup7At() != null, now);
 			case ENGAGED -> {
 				pairs.setStage(pairId, PairStage.ENGAGED);
-				// Сватовство или никах: обеих больше никому не предлагают
-				profiles.setHidden(pair.maleProfileId(), true);
-				profiles.setHidden(pair.femaleProfileId(), true);
+				// Сватовство или никах: обоих больше никому не предлагают, другие их пары и интересы снимаются
+				for (long profileId : List.of(pair.maleProfileId(), pair.femaleProfileId())) {
+					profiles.setHidden(profileId, true);
+					pairing.withdraw(profileId, manager.id(), "ENGAGED_ELSEWHERE");
+				}
 			}
 			case ENDED -> pairing.close(pair, manager.id(), "ENDED");
 		}

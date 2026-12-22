@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import kg.kismet.notify.Notifications;
 import kg.kismet.pairing.PairChanged;
 import kg.kismet.profile.ProfileApproved;
-import kg.kismet.profile.ProfileDeleted;
+import kg.kismet.identity.AccountDeleted;
 import kg.kismet.profile.ProfileReturned;
 import kg.kismet.profile.Profiles;
 import kg.kismet.shared.CurrentUser;
@@ -87,9 +87,10 @@ class NotifyController {
 		toOwner(event.femaleProfileId(), code, event.pairId());
 	}
 
+	/** Аккаунт удалён — его сообщения читать больше некому. */
 	@EventListener
-	void on(ProfileDeleted event) {
-		// Сообщения аккаунта остаются: в них нет данных анкеты
+	void on(AccountDeleted event) {
+		jdbc.sql("delete from notifications where user_id = :user").param("user", event.userId()).update();
 	}
 
 	private void toOwner(long profileId, String code, long subject) {

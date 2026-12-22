@@ -93,7 +93,7 @@ class ModerationRepository {
 			.update() == 1;
 	}
 
-	void deleteReportsOf(long profileId) {
+	void eraseReportTextsOf(long profileId) {
 		// Текст жалобы писал сам человек — он стирается вместе с анкетой; факт жалобы остаётся до решения
 		jdbc.sql("update reports set text = null where reporter_profile_id = :id").param("id", profileId).update();
 	}

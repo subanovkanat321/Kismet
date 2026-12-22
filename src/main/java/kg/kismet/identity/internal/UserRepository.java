@@ -113,6 +113,14 @@ public class UserRepository {
 			.update();
 	}
 
+	/** Стирает телефон и пароль: войти в такой аккаунт нельзя, а номер телефона снова свободен. */
+	void anonymize(long id, byte[] freshIndex) {
+		jdbc.sql("""
+				update users set phone_sealed = '', phone_index = :index, password_hash = '', totp_sealed = null,
+				    totp_confirmed = false, status = 'DELETED', failed_logins = 0, locked_until = null
+				where id = :id""").param("id", id).param("index", freshIndex).update();
+	}
+
 	public void setStatus(long id, String status) {
 		jdbc.sql("update users set status = :status where id = :id").param("id", id).param("status", status).update();
 	}

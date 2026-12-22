@@ -1,0 +1,115 @@
+package kg.kismet.identity.internal;
+
+import java.security.SecureRandom;
+import java.util.List;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import kg.kismet.audit.AuditLog;
+import kg.kismet.consent.Consents;
+import kg.kismet.consent.Purpose;
+import kg.kismet.identity.AccountDeleted;
+import kg.kismet.shared.ApiProblem;
+import kg.kismet.shared.CurrentUser;
+
+/**
+ * Удаление аккаунта самим человеком. Отзываются все согласия (по ним стираются анкета, ответы
+ * и фото), закрываются входы, из строки аккаунта стираются телефон и пароль. Сама строка
+ * остаётся: на её номер ссылаются журнал действий и коды приглашения, а личных данных в ней нет.
+ */
+@Service
+class AccountRemoval {
+
+	private static final SecureRandom RANDOM = new SecureRandom();
+
+	private final UserRepository users;
+
+	private final Sessions sessions;
+
+	private final Consents consents;
+
+	private final PasswordEncoder encoder;
+
+	private final JdbcClient jdbc;
+
+	private final AuditLog audit;
+
+	private final ApplicationEventPublisher events;
+
+	AccountRemoval(UserRepository users, Sessions sessions, Consents consents, PasswordEncoder encoder, JdbcClient jdbc,
+			AuditLog audit, ApplicationEventPublisher events) {
+		this.users = users;
+		this.sessions = sessions;
+		this.consents = consents;
+		this.encoder = encoder;
+		this.jdbc = jdbc;
+		this.audit = audit;
+		this.events = events;
+	}
+
+	@Transactional
+	void deleteOwn(CurrentUser user, String password) {
+		var row = users.findById(user.id()).orElseThrow();
+		if (row.role().isStaff()) {
+			// Менеджера убирает главный менеджер: за ним остаются дела и записи в журнале
+			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
+		}
+		if (!encoder.matches(password, row.passwordHash())) {
+			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "password.wrong");
+		}
+		// Сначала согласие на анкету: по нему анкета стирается целиком, остальным стирать уже нечего
+		for (var purpose : List.of(Purpose.PROFILE, Purpose.RELIGION, Purpose.HEALTH, Purpose.PHOTO)) {
+			consents.withdraw(user.id(), purpose);
+		}
+		events.publishEvent(new AccountDeleted(user.id()));
+		jdbc.sql("delete from password_resets where user_id = :user").param("user", user.id()).update();
+		var freshIndex = new byte[32];
+		RANDOM.nextBytes(freshIndex);
+		users.anonymize(user.id(), freshIndex);
+		sessions.closeAll(user.id());
+		audit.record(user.id(), "account.deleted", "user", user.id());
+	}
+
+	@RestController
+	static class Controller {
+
+		private final AccountRemoval removal;
+
+		Controller(AccountRemoval removal) {
+			this.removal = removal;
+		}
+
+		record DeleteRequest(@NotBlank String password) {
+		}
+
+		/** Пароль спрашиваем ещё раз: удаление нельзя отменить, а телефон мог оказаться в чужих руках. */
+		@PostMapping("/api/v1/auth/account/delete")
+		@ResponseStatus(HttpStatus.NO_CONTENT)
+		void delete(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody DeleteRequest body,
+				HttpServletRequest request) {
+			removal.deleteOwn(user, body.password());
+			var session = request.getSession(false);
+			if (session != null) {
+				session.invalidate();
+			}
+			SecurityContextHolder.clearContext();
+		}
+
+	}
+
+}

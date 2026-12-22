@@ -131,13 +131,14 @@ public class PairRepository {
 		jdbc.sql("update pairs set stage = 'PAUSED', paused_until = :until where id = :id").param("id", id).param("until", until).update();
 	}
 
-	/** Паузы, срок которых вышел, возвращаются к звонкам; счётчики попыток обнуляются. */
-	List<Long> resumePaused(OffsetDateTime now) {
+	/** Паузы, срок которых вышел, возвращаются к звонкам: попытки считаются заново, срок звонка — новый. */
+	List<Long> resumePaused(OffsetDateTime now, OffsetDateTime callDueAt) {
 		return jdbc.sql("""
 				update pairs set stage = 'CALLING', resumed_after_pause = true, paused_until = null,
-				    male_attempts = 0, female_attempts = 0, call_due_at = :now
+				    male_attempts = 0, female_attempts = 0, call_due_at = :due
 				where stage = 'PAUSED' and paused_until <= :now returning id""")
 			.param("now", now)
+			.param("due", callDueAt)
 			.query(Long.class)
 			.list();
 	}
@@ -173,6 +174,15 @@ public class PairRepository {
 		jdbc.sql("update pairs set " + (day30 ? "followup30_at" : "followup7_at") + " = :now where id = :id")
 			.param("id", id)
 			.param("now", now)
+			.update();
+	}
+
+	void eraseNotesOf(long profileId) {
+		jdbc.sql("""
+				update pair_events set note = null
+				where note is not null and pair_id in (
+				    select id from pairs where male_profile_id = :id or female_profile_id = :id)""")
+			.param("id", profileId)
 			.update();
 	}
 
