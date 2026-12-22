@@ -4,6 +4,11 @@
 # Секреты (пароли, ключи шифрования) — только переменными окружения, ни в одном из этих файлов.
 
 server:
+  error:
+    # Страница ошибки Spring не показывает ни текст исключения, ни стек
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
   # Плавная остановка: на SIGTERM приложение дописывает начатые запросы и только потом завершается
   shutdown: graceful
 
@@ -45,3 +50,9 @@ management:
         liveness:
           # Базу в liveness не кладём: упала база — перезапуск приложения не поможет
           include: livenessState
+
+# Номер запроса (RequestIdFilter) в каждой строке лога: [3f2a…] перед текстом. На сервере логи —
+# JSON (профиль prod), там номер — поле requestId
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "

@@ -23,7 +23,12 @@ class SecurityTests {
 
 	@Test
 	void unknownApiAddressIsClosedWithoutRedirect() {
-		assertThat(mvc.get().uri("/api/v1/profiles/1")).hasStatus(401).doesNotContainHeader("Location");
+		var response = assertThat(mvc.get().uri("/api/v1/profiles/1").header("X-Request-Id", "4f1c2b9e8d7a6f5e4d3c2b1a0f9e8d7c"));
+
+		response.hasStatus(401).doesNotContainHeader("Location")
+			// Номер запроса ставится раньше Spring Security: он есть и у отказа
+			.hasHeader("X-Request-Id", "4f1c2b9e8d7a6f5e4d3c2b1a0f9e8d7c");
+		response.bodyJson().extractingPath("$.code").isEqualTo("auth.required");
 	}
 
 	@Test
