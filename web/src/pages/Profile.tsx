@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Camera, Check, CircleAlert, Eye, EyeOff, ListChecks, LoaderCircle, Lock, Send, Trash2 } from 'lucide-react'
 import { api, ApiError, type ProfileFields, type ProfileView, type Purpose } from '../api'
-import { ErrorText, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import type { Missing } from '../journey'
+import { ErrorText, Loading, PageHead, useConfirm, useErrorText, useOnMount, useProfileTexts } from '../ui'
 
 type Options = Record<string, string>
 type FieldErrors = Record<string, string>
@@ -10,6 +12,13 @@ type FieldErrors = Record<string, string>
 // Анкета сохраняется сама через секунду после последнего изменения: человек может закрыть
 // страницу и продолжить позже, кнопки «Сохранить» нет.
 const AUTOSAVE_DELAY_MS = 800
+// Короткий список вариантов показываем кнопками (всё видно сразу), длинный — выпадающим списком
+const CHIPS_UP_TO = 5
+// Пока пустых полей больше, в списке «что осталось» называем их число, а не все подряд
+const LIST_FIELDS_UP_TO = 8
+
+const statusTone = { DRAFT: '', SUBMITTED: 'warn', APPROVED: 'ok', RETURNED: 'danger' } as const
+const saveIcon = { saved: <Check />, saving: <LoaderCircle className="spin" />, notSaved: <CircleAlert /> }
 
 export default function Profile() {
   const { id } = useParams()
@@ -17,15 +26,26 @@ export default function Profile() {
   const texts = useProfileTexts()
   const errorText = useErrorText()
   const navigate = useNavigate()
+  const confirm = useConfirm()
   const [profile, setProfile] = useState<ProfileView>()
   const [fields, setFields] = useState<ProfileFields>()
   const [consents, setConsents] = useState<Purpose[]>([])
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'notSaved'>('saved')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
-  const [missing, setMissing] = useState<string[]>([])
+  const [missing, setMissing] = useState<Missing[]>()
   const [error, setError] = useState<string>()
   const timer = useRef<number | undefined>(undefined)
   const latest = useRef<ProfileFields | undefined>(undefined)
+
+  // Чего не хватает для отправки на проверку. Список — подсказка: если он не загрузился,
+  // то же самое скажет сервер в ответ на кнопку «Отправить».
+  const loadMissing = useCallback(async () => {
+    try {
+      setMissing((await api.get<Missing[]>(`/api/v1/profiles/${id}/missing`)) ?? [])
+    } catch {
+      setMissing(undefined)
+    }
+  }, [id])
 
   const load = useCallback(async () => {
     try {
@@ -36,18 +56,20 @@ export default function Profile() {
       setProfile(view)
       setFields(view.fields)
       setConsents(mine.map((consent) => consent.purpose))
+      if (view.access === 'OWNER' && (view.status === 'DRAFT' || view.status === 'RETURNED')) void loadMissing()
     } catch (e) {
       setError(errorText(e))
     }
-  }, [id, errorText])
+  }, [id, errorText, loadMissing])
 
   useOnMount(() => void load())
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  if (!profile || !fields) return error ? <ErrorText>{error}</ErrorText> : <p>{t('common.loading')}</p>
+  if (!profile || !fields) return error ? <ErrorText>{error}</ErrorText> : <Loading />
 
   const owner = profile.access === 'OWNER'
   const editable = profile.access !== 'REPRESENTATIVE_VIEW' && profile.status !== 'SUBMITTED'
+  const canSubmit = owner && (profile.status === 'DRAFT' || profile.status === 'RETURNED')
 
   async function save(draft: ProfileFields) {
     setSaveState('saving')
@@ -56,7 +78,10 @@ export default function Profile() {
       setFieldErrors({})
       setError(undefined)
       // Пока шёл запрос, человек мог печатать дальше — тогда «сохранено» покажет следующий запрос
-      if (latest.current === draft) setSaveState('saved')
+      if (latest.current === draft) {
+        setSaveState('saved')
+        if (canSubmit) void loadMissing()
+      }
     } catch (e) {
       setSaveState('notSaved')
       if (e instanceof ApiError && e.fields.length > 0) {
@@ -72,7 +97,6 @@ export default function Profile() {
     const draft = { ...fields, [key]: value }
     setFields(draft)
     latest.current = draft
-    setMissing([])
     setSaveState('saving')
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => void save(draft), AUTOSAVE_DELAY_MS)
@@ -94,14 +118,10 @@ export default function Profile() {
       if (latest.current) await api.put(`/api/v1/profiles/${id}`, latest.current)
       setProfile(await api.post<ProfileView>(`/api/v1/profiles/${id}/submit`))
       setMissing([])
+      window.scrollTo(0, 0)
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'profile.incomplete') {
-        const errors = texts.fieldErrors as Record<string, string>
-        const names = texts.fields as Record<string, string>
-        setMissing(e.fields.map((item) => (item.field === '_' ? errors[item.code] : names[item.field]) ?? item.code))
-      } else {
-        setError(errorText(e))
-      }
+      if (e instanceof ApiError && e.code === 'profile.incomplete') setMissing(e.fields)
+      else setError(errorText(e))
     }
   }
 
@@ -114,7 +134,13 @@ export default function Profile() {
   }
 
   async function remove() {
-    if (!window.confirm(t('profile.deleteConfirm'))) return
+    const agreed = await confirm({
+      title: t('app.deleteProfileTitle'),
+      text: t('app.deleteProfileText'),
+      confirmLabel: t('profile.delete'),
+      danger: true,
+    })
+    if (!agreed) return
     try {
       await api.delete(`/api/v1/profiles/${id}`)
       navigate('/cabinet')
@@ -125,72 +151,109 @@ export default function Profile() {
 
   const common = { fields, change, editable, errors: fieldErrors }
   const options = texts.options
+  const sections = Object.entries(texts.sections)
+  const errors = texts.fieldErrors as Record<string, string>
+  const names = texts.fields as Record<string, string>
+  const missingFields = (missing ?? []).filter((item) => item.field !== '_')
 
   return (
     <>
-      <h2>{t('profile.number', { id: profile.id })}</h2>
-      <p className="note">
-        {t(`profile.status.${profile.status}`)}
-        {editable && <> · {t(`profile.${saveState}`)}</>}
-        {' · '}
-        <Link to={`/profile/${profile.id}/test`}>{t('profile.test')}</Link>
-        {owner && (
-          <>
-            {' · '}
-            <Link to={`/profile/${profile.id}/photos`}>{t('photos.title')}</Link>
-          </>
-        )}
-      </p>
-      {profile.access === 'REPRESENTATIVE_VIEW' && <p className="note">{t('profile.readOnly')}</p>}
-      {profile.access === 'REPRESENTATIVE_EDIT' && <p className="note">{t('profile.relatives.limitedNote')}</p>}
-      {profile.status === 'SUBMITTED' && <p className="note">{t('profile.underReview')}</p>}
-      {profile.status === 'RETURNED' && (
-        <p className="error">
-          {t('profile.returned')} {profile.returnReason}
-        </p>
-      )}
-      {profile.hidden && <p className="note">{t('profile.hiddenNote')}</p>}
+      <PageHead
+        title={t('profile.number', { id: profile.id })}
+        lead={editable ? t('app.profileLead') : undefined}
+        back={{ to: '/cabinet', label: t('nav.cabinet') }}
+      >
+        <span className="actions">
+          <span className={`badge ${statusTone[profile.status]}`}>{t(`profile.status.${profile.status}`)}</span>
+          {editable && (
+            <span className={`save-state ${saveState}`} role="status">
+              {saveIcon[saveState]}
+              {t(`profile.${saveState}`)}
+            </span>
+          )}
+        </span>
+      </PageHead>
 
-      <form onSubmit={(event) => event.preventDefault()}>
-        <fieldset>
-          <legend>{texts.sections[1]}</legend>
-          <Text name="name" {...common} hint={texts.hints.name} />
+      <div className="stack">
+        {profile.access === 'REPRESENTATIVE_VIEW' && (
+          <p className="callout">
+            <Lock aria-hidden="true" />
+            <span>{t('profile.readOnly')}</span>
+          </p>
+        )}
+        {profile.access === 'REPRESENTATIVE_EDIT' && <p className="callout gold">{t('profile.relatives.limitedNote')}</p>}
+        {profile.status === 'SUBMITTED' && (
+          <p className="callout warn">
+            <Lock aria-hidden="true" />
+            <span>{t('profile.underReview')}</span>
+          </p>
+        )}
+        {profile.status === 'RETURNED' && (
+          <p className="error">
+            {t('profile.returned')} {profile.returnReason}
+          </p>
+        )}
+        {profile.hidden && (
+          <p className="callout warn">
+            <EyeOff aria-hidden="true" />
+            <span>{t('profile.hiddenNote')}</span>
+          </p>
+        )}
+
+        <div className="actions">
+          <Link className="button small" to={`/profile/${profile.id}/test`}>
+            <ListChecks />
+            {t('profile.quiz.title')}
+          </Link>
+          {owner && (
+            <Link className="button small" to={`/profile/${profile.id}/photos`}>
+              <Camera />
+              {t('photos.title')}
+            </Link>
+          )}
+        </div>
+      </div>
+
+      <SectionNav sections={sections} label={t('app.sectionsNav')} />
+
+      <form className="stack loose" onSubmit={(event) => event.preventDefault()}>
+        <Section number={1}>
+          <Text name="name" {...common} hint={texts.hints.name} autoComplete="given-name" />
           <Choice name="sex" options={options.sex} {...common} locked={profile.status === 'APPROVED'} />
           <Text name="birthDate" type="date" {...common} locked={profile.status === 'APPROVED'} />
-          <Numeric name="heightCm" {...common} />
-          <Numeric name="weightKg" {...common} />
-        </fieldset>
-        <fieldset>
-          <legend>{texts.sections[2]}</legend>
+          <div className="pair">
+            <Numeric name="heightCm" {...common} />
+            <Numeric name="weightKg" {...common} />
+          </div>
+        </Section>
+        <Section number={2}>
           <Choice name="region" options={options.region} {...common} />
           <Text name="district" {...common} />
           <Choice name="birthRegion" options={options.region} {...common} />
-        </fieldset>
-        <fieldset>
-          <legend>{texts.sections[3]}</legend>
+        </Section>
+        <Section number={3}>
           <Choice name="education" options={options.education} {...common} />
           <Text name="school" {...common} />
           <Choice name="workField" options={options.workField} {...common} />
           <Text name="occupation" {...common} />
           <Many name="languages" options={options.languages} {...common} />
-        </fieldset>
-        <fieldset>
-          <legend>{texts.sections[4]}</legend>
+        </Section>
+        <Section number={4}>
           <Choice name="maritalStatus" options={options.maritalStatus} {...common} />
           <Choice name="children" options={options.children} {...common} />
           <Choice name="readyToMarry" options={options.readyToMarry} {...common} />
           <Choice name="futureLiving" options={options.futureLiving} {...common} />
-        </fieldset>
-        <fieldset>
-          <legend>{texts.sections[5]}</legend>
+        </Section>
+        <Section number={5}>
           <Many name="topValues" options={options.topValues} {...common} hint={texts.hints.topValues} max={3} />
           <Choice name="ownMeans" options={options.ownMeans} {...common} />
           <Choice name="partnerMeans" options={options.partnerMeans} {...common} />
-        </fieldset>
-        <fieldset>
-          <legend>{texts.sections[6]}</legend>
-          <Numeric name="partnerAgeFrom" {...common} />
-          <Numeric name="partnerAgeTo" {...common} />
+        </Section>
+        <Section number={6}>
+          <div className="pair">
+            <Numeric name="partnerAgeFrom" {...common} />
+            <Numeric name="partnerAgeTo" {...common} />
+          </div>
           <Many name="partnerMarital" options={options.maritalStatus} {...common} />
           <Choice
             name="partnerWithChildren"
@@ -206,9 +269,8 @@ export default function Profile() {
               <ConsentPrompt purpose="RELIGION" label={texts.fields.partnerReligionLevels} onGive={giveConsent} disabled={!editable} />
             ))}
           <Many name="partnerRegions" options={options.region} {...common} />
-        </fieldset>
-        <fieldset>
-          <legend>{texts.sections[7]}</legend>
+        </Section>
+        <Section number={7}>
           <Text name="about" multiline {...common} hint={texts.hints.about} />
           {owner &&
             (consents.includes('HEALTH') ? (
@@ -216,43 +278,155 @@ export default function Profile() {
             ) : (
               <ConsentPrompt purpose="HEALTH" label={texts.fields.healthNote} onGive={giveConsent} disabled={!editable} />
             ))}
-        </fieldset>
+        </Section>
       </form>
 
-      {missing.length > 0 && (
-        <div className="error" role="alert">
-          {t('profile.missing')}
-          <ul>
-            {missing.map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <ErrorText>{error}</ErrorText>
+      <div className="stack loose after-form">
+        <ErrorText>{error}</ErrorText>
 
-      {owner && (profile.status === 'DRAFT' || profile.status === 'RETURNED') && (
-        <>
-          <p className="note">{t('profile.submitHint')}</p>
-          <button className="button" type="button" onClick={() => void submit()}>
-            {t('profile.submit')}
-          </button>
-        </>
-      )}
-      <div className="actions">
-        {owner && profile.status === 'APPROVED' && (
-          <button className="button small" type="button" onClick={() => void setHidden(!profile.hidden)}>
-            {profile.hidden ? t('profile.show') : t('profile.hide')}
-          </button>
+        {canSubmit && (
+          <section className="card submit-card">
+            <h2 className="section-title">{t('app.submitTitle')}</h2>
+            <p className="note">{t('profile.submitHint')}</p>
+            {missing && missing.length > 0 && (
+              <div className="callout warn" role="status">
+                <CircleAlert aria-hidden="true" />
+                <div>
+                  <strong>{t('profile.missing')}</strong>
+                  <ul className="missing">
+                    {missingFields.length > LIST_FIELDS_UP_TO ? (
+                      <li>{t('cab.todo.profile.text', { count: missingFields.length })}</li>
+                    ) : (
+                      missingFields.map((item) => <li key={item.field}>{names[item.field] ?? item.field}</li>)
+                    )}
+                    {missing
+                      .filter((item) => item.field === '_')
+                      .map((item) => (
+                        <li key={item.code}>
+                          <MissingStep code={item.code} profileId={profile.id} text={errors[item.code] ?? item.code} />
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+            <div>
+              <button className="button primary large" type="button" onClick={() => void submit()}>
+                <Send />
+                {t('profile.submit')}
+              </button>
+            </div>
+          </section>
         )}
+
         {profile.access !== 'REPRESENTATIVE_VIEW' && (
-          <button className="button small" type="button" onClick={() => void remove()}>
-            {t('profile.delete')}
-          </button>
+          <section className="card flat">
+            <h2 className="section-title">{t('app.manageTitle')}</h2>
+            <div className="actions">
+              {owner && profile.status === 'APPROVED' && (
+                <button className="button" type="button" onClick={() => void setHidden(!profile.hidden)}>
+                  {profile.hidden ? <Eye /> : <EyeOff />}
+                  {profile.hidden ? t('profile.show') : t('profile.hide')}
+                </button>
+              )}
+              <button className="button quiet danger-text" type="button" onClick={() => void remove()}>
+                <Trash2 />
+                {t('profile.delete')}
+              </button>
+            </div>
+          </section>
         )}
-        <Link to="/cabinet">{t('cabinet.title')}</Link>
       </div>
     </>
+  )
+}
+
+/** Недостающий шаг вне анкеты (тест, фото, селфи) — сразу ссылкой туда, где его сделать. */
+function MissingStep({ code, profileId, text }: { code: string; profileId: number; text: string }) {
+  const to =
+    code === 'photo.required' || code === 'selfie.required'
+      ? `/profile/${profileId}/photos`
+      : code === 'test.incomplete' || code === 'consent.religion_required'
+        ? `/profile/${profileId}/test`
+        : undefined
+  return to ? <Link to={to}>{text}</Link> : <>{text}</>
+}
+
+/**
+ * Номер раздела анкеты, который сейчас перед глазами. Браузер сам сообщает, когда раздел
+ * входит в полосу в верхней части экрана и выходит из неё (IntersectionObserver), —
+ * слушать каждое движение прокрутки не нужно.
+ */
+function useCurrentSection(numbers: string[]) {
+  const [current, setCurrent] = useState(numbers[0])
+  const key = numbers.join(',')
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return
+    const visible = new Set<number>()
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const number = Number(entry.target.id.replace('section-', ''))
+          if (entry.isIntersecting) visible.add(number)
+          else visible.delete(number)
+        }
+        if (visible.size > 0) setCurrent(String(Math.min(...visible)))
+      },
+      // Узкая полоса на четверти высоты экрана: в ней одновременно бывает только один раздел
+      { rootMargin: '-25% 0px -74% 0px' },
+    )
+    for (const number of key.split(',')) {
+      const node = document.getElementById(`section-${number}`)
+      if (node) observer.observe(node)
+    }
+    return () => observer.disconnect()
+  }, [key])
+  return current
+}
+
+/**
+ * Оглавление анкеты. На телефоне — полоса кнопок под шапкой, на широком экране — колонка
+ * слева от формы. Текущий раздел подсвечен; в полосе он сам выезжает на середину.
+ */
+function SectionNav({ sections, label }: { sections: [string, string][]; label: string }) {
+  const current = useCurrentSection(sections.map(([number]) => number))
+  const list = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const box = list.current
+    const link = box?.querySelector<HTMLElement>('[aria-current]')
+    // Прокручиваем только саму полосу (по горизонтали), страницу не трогаем
+    if (box && link && box.scrollWidth > box.clientWidth && typeof box.scrollTo === 'function') {
+      box.scrollTo({ left: link.offsetLeft - (box.clientWidth - link.offsetWidth) / 2, behavior: 'smooth' })
+    }
+  }, [current])
+
+  return (
+    <nav className="section-nav" aria-label={label}>
+      <div ref={list}>
+        {sections.map(([number, title]) => (
+          <a key={number} href={`#section-${number}`} aria-current={number === current ? 'true' : undefined}>
+            <b>{number}</b>
+            {title}
+          </a>
+        ))}
+      </div>
+    </nav>
+  )
+}
+
+function Section({ number, children }: { number: number; children: ReactNode }) {
+  const texts = useProfileTexts()
+  return (
+    <section className="card form-section" id={`section-${number}`} aria-labelledby={`section-${number}-title`}>
+      <h2 className="section-title" id={`section-${number}-title`}>
+        <span className="num" aria-hidden="true">
+          {number}
+        </span>
+        {(texts.sections as Record<number, string>)[number]}
+      </h2>
+      {children}
+    </section>
   )
 }
 
@@ -266,33 +440,76 @@ interface Common<K extends keyof ProfileFields> {
   locked?: boolean
 }
 
-function Row({ name, errors, hint, children }: { name: string; errors: FieldErrors; hint?: string; children: ReactNode }) {
+interface Described {
+  id: string
+  'aria-describedby'?: string
+  'aria-invalid'?: true
+}
+
+/** Подпись, подсказка и ошибка одного поля. Подсказку и ошибку программа чтения с экрана прочтёт вместе с полем. */
+function Row(props: { name: string; errors: FieldErrors; hint?: string; children: (attrs: Described) => ReactNode }) {
   const texts = useProfileTexts()
-  const error = errors[name]
+  const id = useId()
+  const error = props.errors[props.name]
+  const describedBy = [props.hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
   return (
-    <label className="field">
-      <span>{(texts.fields as Record<string, string>)[name]}</span>
-      {children}
-      {hint && <small>{hint}</small>}
-      {error && <small className="field-error">{(texts.fieldErrors as Record<string, string>)[error] ?? error}</small>}
-    </label>
+    <div className="field">
+      <label htmlFor={id}>{(texts.fields as Record<string, string>)[props.name]}</label>
+      {props.children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}
+      {props.hint && <small id={`${id}-hint`}>{props.hint}</small>}
+      {error && (
+        <small id={`${id}-error`} className="field-error">
+          {(texts.fieldErrors as Record<string, string>)[error] ?? error}
+        </small>
+      )}
+    </div>
+  )
+}
+
+/** То же для группы кнопок-вариантов: у группы подпись общая, а не у каждой кнопки. */
+function Group(props: { name: string; errors: FieldErrors; hint?: string; role: 'radiogroup' | 'group'; children: ReactNode }) {
+  const texts = useProfileTexts()
+  const id = useId()
+  const error = props.errors[props.name]
+  const describedBy = [props.hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+  return (
+    <div className="field" role={props.role} aria-labelledby={id} aria-describedby={describedBy}>
+      <span id={id}>{(texts.fields as Record<string, string>)[props.name]}</span>
+      <div className="chips">{props.children}</div>
+      {props.hint && <small id={`${id}-hint`}>{props.hint}</small>}
+      {error && (
+        <small id={`${id}-error`} className="field-error">
+          {(texts.fieldErrors as Record<string, string>)[error] ?? error}
+        </small>
+      )}
+    </div>
   )
 }
 
 function Text<K extends 'name' | 'district' | 'school' | 'occupation' | 'about' | 'healthNote' | 'birthDate'>(
-  props: Common<K> & { type?: string; multiline?: boolean },
+  props: Common<K> & { type?: string; multiline?: boolean; autoComplete?: string },
 ) {
-  const { name, fields, change, editable, locked, multiline, type } = props
+  const { name, fields, change, editable, locked, multiline, type, autoComplete } = props
   const value = fields[name] ?? ''
   const onChange = (text: string) => change(name, (text === '' ? null : text) as never)
   const disabled = !editable || locked
   return (
     <Row {...props}>
-      {multiline ? (
-        <textarea name={name} rows={4} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
-      ) : (
-        <input name={name} type={type ?? 'text'} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
-      )}
+      {(attrs) =>
+        multiline ? (
+          <textarea {...attrs} name={name} rows={4} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+        ) : (
+          <input
+            {...attrs}
+            name={name}
+            type={type ?? 'text'}
+            value={value}
+            disabled={disabled}
+            autoComplete={autoComplete ?? 'off'}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        )
+      }
     </Row>
   )
 }
@@ -301,35 +518,67 @@ function Numeric<K extends 'heightCm' | 'weightKg' | 'partnerAgeFrom' | 'partner
   const { name, fields, change, editable } = props
   return (
     <Row {...props}>
-      <input
-        name={name}
-        type="number"
-        inputMode="numeric"
-        value={fields[name] ?? ''}
-        disabled={!editable}
-        onChange={(e) => change(name, (e.target.value === '' ? null : Number(e.target.value)) as never)}
-      />
+      {(attrs) => (
+        <input
+          {...attrs}
+          name={name}
+          type="number"
+          inputMode="numeric"
+          value={fields[name] ?? ''}
+          disabled={!editable}
+          onChange={(e) => change(name, (e.target.value === '' ? null : Number(e.target.value)) as never)}
+        />
+      )}
     </Row>
   )
 }
 
 function Choice<K extends keyof ProfileFields>(props: Common<K> & { options: Options }) {
   const { name, fields, change, editable, locked, options } = props
+  const current = (fields[name] as string | null) ?? ''
+  const disabled = !editable || locked
+  const entries = Object.entries(options)
+
+  if (entries.length <= CHIPS_UP_TO) {
+    return (
+      <Group {...props} role="radiogroup">
+        {entries.map(([value, label]) => (
+          <label key={value} className="chip">
+            <input
+              type="radio"
+              name={name}
+              value={value}
+              checked={current === value}
+              disabled={disabled}
+              onChange={() => change(name, value as never)}
+              // Повторное нажатие на выбранный вариант снимает выбор: иначе ответ нельзя было бы очистить
+              onClick={() => current === value && change(name, null as never)}
+            />
+            <span>{label}</span>
+          </label>
+        ))}
+      </Group>
+    )
+  }
+
   return (
     <Row {...props}>
-      <select
-        name={name}
-        value={(fields[name] as string | null) ?? ''}
-        disabled={!editable || locked}
-        onChange={(e) => change(name, (e.target.value === '' ? null : e.target.value) as never)}
-      >
-        <option value="">—</option>
-        {Object.entries(options).map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
+      {(attrs) => (
+        <select
+          {...attrs}
+          name={name}
+          value={current}
+          disabled={disabled}
+          onChange={(e) => change(name, (e.target.value === '' ? null : e.target.value) as never)}
+        >
+          <option value="">—</option>
+          {entries.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      )}
     </Row>
   )
 }
@@ -337,10 +586,8 @@ function Choice<K extends keyof ProfileFields>(props: Common<K> & { options: Opt
 function Many<K extends 'languages' | 'topValues' | 'partnerMarital' | 'partnerReligionLevels' | 'partnerRegions'>(
   props: Common<K> & { options: Options; max?: number; emptyAsNull?: boolean },
 ) {
-  const { name, fields, change, editable, options, max, emptyAsNull, errors, hint } = props
-  const texts = useProfileTexts()
+  const { name, fields, change, editable, options, max, emptyAsNull } = props
   const selected: string[] = fields[name] ?? []
-  const error = errors[name]
 
   function toggle(value: string, on: boolean) {
     const next = on ? [...selected, value] : selected.filter((item) => item !== value)
@@ -348,39 +595,37 @@ function Many<K extends 'languages' | 'topValues' | 'partnerMarital' | 'partnerR
   }
 
   return (
-    <div className="field" role="group" aria-label={(texts.fields as Record<string, string>)[name]}>
-      <span>{(texts.fields as Record<string, string>)[name]}</span>
-      <div className="chips">
-        {Object.entries(options).map(([value, label]) => {
-          const on = selected.includes(value)
-          return (
-            <label key={value} className="chip">
-              <input
-                type="checkbox"
-                name={`${name}.${value}`}
-                checked={on}
-                disabled={!editable || (!on && max !== undefined && selected.length >= max)}
-                onChange={(e) => toggle(value, e.target.checked)}
-              />
-              <span>{label}</span>
-            </label>
-          )
-        })}
-      </div>
-      {hint && <small>{hint}</small>}
-      {error && <small className="field-error">{(texts.fieldErrors as Record<string, string>)[error] ?? error}</small>}
-    </div>
+    <Group {...props} role="group">
+      {Object.entries(options).map(([value, label]) => {
+        const on = selected.includes(value)
+        return (
+          <label key={value} className="chip">
+            <input
+              type="checkbox"
+              name={`${name}.${value}`}
+              checked={on}
+              disabled={!editable || (!on && max !== undefined && selected.length >= max)}
+              onChange={(e) => toggle(value, e.target.checked)}
+            />
+            <span>{label}</span>
+          </label>
+        )
+      })}
+    </Group>
   )
 }
 
 function ConsentPrompt(props: { purpose: Purpose; label: string; onGive: (purpose: Purpose) => Promise<void>; disabled: boolean }) {
   const { t } = useTranslation()
   return (
-    <div className="field">
-      <span>{props.label}</span>
-      <small>
-        {t('profile.consentNeeded')} «{t(`purpose.${props.purpose}`)}»
-      </small>
+    <div className="consent-prompt">
+      <Lock aria-hidden="true" />
+      <div>
+        <strong>{props.label}</strong>
+        <p className="note">
+          {t('profile.consentNeeded')} «{t(`purpose.${props.purpose}`)}»
+        </p>
+      </div>
       <button className="button small" type="button" disabled={props.disabled} onClick={() => void props.onGive(props.purpose)}>
         {t('profile.giveConsent')}
       </button>

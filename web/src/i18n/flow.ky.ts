@@ -3,7 +3,7 @@ import type { FlowErrors, FlowMessages } from './flow.ru'
 export const flowKy: FlowMessages = {
   nav: {
     candidates: 'Талапкерлер',
-    pairs: 'Менин жуптарым',
+    pairs: 'Жуптарым',
     inbox: 'Билдирүүлөр',
     inboxUnread: 'Билдирүүлөр ({{count}})',
     cabinet: 'Кабинет',
@@ -87,9 +87,7 @@ export const flowKy: FlowMessages = {
     metNote: 'Жообуңузду экинчи адам көрбөйт.',
     metSaved: 'Рахмат, жооп жазылды.',
     stop: 'Токтотом',
-    stopConfirm: 'Бул жупту токтотосузбу? Аты, сүрөтү жана телефону экөөңүз үчүн тең жабылат. Себебин айтпайбыз.',
     block: 'Бөгөттөө',
-    blockConfirm: 'Бул адамды бөгөттөйсүзбү? Жуп жабылат, силер бири-бириңерге экинчи сунушталбайсыңар.',
     report: 'Арыздануу',
   },
   report: {

@@ -1,0 +1,639 @@
+/* Главная страница и страница правил. */
+
+.hero {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: min(100dvh, 52rem);
+  overflow: hidden;
+  color: #fff;
+  /* Тот же цвет, что у верха неба на картинке: на телефоне картинка занимает только низ блока */
+  background: #0b201f;
+  isolation: isolate;
+}
+
+.hero-art {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -2;
+  width: 100%;
+  height: 24rem;
+  object-fit: cover;
+  object-position: 66% 100%;
+}
+
+/* Затемнение под текстом: слева на широком экране, сверху на телефоне */
+.hero::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: '';
+  background: linear-gradient(180deg, rgb(11 32 31 / 0%) calc(100% - 24rem), rgb(11 32 31 / 35%) calc(100% - 21rem), rgb(11 32 31 / 0%) calc(100% - 15rem));
+}
+
+.hero-body {
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+  padding-block: calc(var(--header-h) + 1.5rem) 22rem;
+}
+
+.hero h1 {
+  max-width: 15ch;
+  color: #fff;
+  font-size: clamp(2.7rem, 1.2rem + 6.4vw, 5.2rem);
+  line-height: 1;
+}
+
+.hero h1 em {
+  font-style: italic;
+  color: var(--gold-300);
+}
+
+.hero-lead {
+  max-width: 34rem;
+  font-size: clamp(1.02rem, 0.95rem + 0.4vw, 1.2rem);
+  color: #e6efec;
+}
+
+.hero .actions {
+  margin-top: 0.5rem;
+}
+
+.hero-hint {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.9rem;
+  color: #cfdcd8;
+}
+
+.hero-hint svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--gold-300);
+}
+
+@media (min-width: 56rem) {
+  .hero-art {
+    top: 0;
+    height: 100%;
+  }
+
+  .hero::before {
+    background:
+      linear-gradient(90deg, rgb(11 32 31 / 90%) 0%, rgb(11 32 31 / 62%) 38%, rgb(11 32 31 / 0%) 68%),
+      linear-gradient(180deg, rgb(11 32 31 / 55%) 0%, rgb(11 32 31 / 0%) 30%);
+  }
+
+  .hero-body {
+    align-content: center;
+    padding-block: calc(var(--header-h) + 2rem) 6rem;
+  }
+}
+
+/* Четыре числа под картинкой */
+.trust {
+  position: relative;
+  z-index: 2;
+  margin-top: -3.5rem;
+}
+
+.trust dl {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-2);
+}
+
+.trust dl > div {
+  display: grid;
+  gap: 0.15rem;
+  padding: 1.1rem 1.25rem;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.trust dl > div:nth-child(-n + 2) {
+  border-top: 0;
+}
+
+.trust dl > div:nth-child(odd) {
+  border-left: 0;
+}
+
+.trust dt {
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums;
+  font-size: clamp(2rem, 1.5rem + 2vw, 2.9rem);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--wine);
+}
+
+.trust dt small {
+  margin-left: 0.3rem;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.trust dd {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+@media (min-width: 56rem) {
+  .trust dl {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .trust dl > div {
+    padding: 1.5rem 1.75rem;
+    border-top: 0;
+  }
+
+  .trust dl > div:nth-child(odd) {
+    border-left: 1px solid var(--line);
+  }
+
+  .trust dl > div:first-child {
+    border-left: 0;
+  }
+}
+
+/* Общие правила блоков главной */
+.band {
+  padding-block: clamp(3.5rem, 8vw, 6.5rem);
+}
+
+.band.sand {
+  background: var(--paper-2);
+}
+
+.band.dark {
+  color: #dbe6e3;
+  background-color: var(--teal-900);
+  background-image: var(--pattern);
+}
+
+.band.dark h2,
+.band.dark h3 {
+  color: #fff;
+}
+
+.band-head {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 44rem;
+  margin-bottom: clamp(2rem, 4vw, 3.25rem);
+}
+
+.band-head.center {
+  justify-items: center;
+  margin-inline: auto;
+}
+
+.band-head p:not(.eyebrow) {
+  font-size: 1.08rem;
+  color: var(--muted);
+}
+
+.band.dark .band-head p:not(.eyebrow) {
+  color: #b9cbc7;
+}
+
+/* Шесть шагов */
+.how {
+  display: grid;
+  gap: 1rem;
+  list-style: none;
+  counter-reset: how;
+}
+
+.how > li {
+  position: relative;
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  padding: 1.5rem 1.5rem 1.6rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-1);
+  counter-increment: how;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+
+.how > li:hover {
+  box-shadow: var(--shadow-2);
+  transform: translateY(-3px);
+}
+
+.how > li::before {
+  position: absolute;
+  font-variant-numeric: lining-nums;
+  top: 1rem;
+  right: 1.25rem;
+  font-family: var(--font-display);
+  font-size: 3.2rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--gold-300);
+  content: counter(how, decimal-leading-zero);
+  opacity: 0.75;
+}
+
+.how p {
+  color: var(--ink-2);
+}
+
+@media (min-width: 40rem) {
+  .how {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 64rem) {
+  .how {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* «Чего у нас нет» */
+.principles {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.principles > article {
+  display: grid;
+  gap: 0.65rem;
+  align-content: start;
+  padding: 1.5rem;
+  background: rgb(255 255 255 / 5%);
+  border: 1px solid rgb(227 199 141 / 24%);
+  border-radius: var(--radius-l);
+}
+
+.principles .icon-badge {
+  color: var(--gold-300);
+  background: rgb(227 199 141 / 14%);
+}
+
+.principles p {
+  color: #b9cbc7;
+}
+
+@media (min-width: 40rem) {
+  .principles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 68rem) {
+  .principles {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* Две колонки: текст и картинка-пример */
+.split {
+  display: grid;
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: center;
+}
+
+.split .band-head {
+  margin-bottom: 0;
+}
+
+@media (min-width: 60rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .split.flip > :first-child {
+    order: 2;
+  }
+}
+
+.ticks {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+}
+
+.ticks li {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.ticks svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.18rem;
+  color: var(--teal);
+}
+
+/* Пример карточки совпадения */
+.sample {
+  position: relative;
+  max-width: 30rem;
+  margin-inline: auto;
+}
+
+/* Золотая «подложка» под карточкой. На телефоне она не выходит за правый край карточки:
+   иначе страница становится шире экрана и появляется прокрутка вбок. */
+.sample::before {
+  position: absolute;
+  inset: 1.25rem 1rem -0.8rem 1rem;
+  z-index: 0;
+  content: '';
+  background: var(--gold-300);
+  border-radius: var(--radius-l);
+  opacity: 0.45;
+  transform: rotate(1.5deg);
+}
+
+@media (min-width: 56rem) {
+  .sample::before {
+    inset: 1.5rem -1rem -1rem 1.5rem;
+    transform: rotate(2.5deg);
+  }
+}
+
+.sample .card {
+  position: relative;
+  z-index: 1;
+  box-shadow: var(--shadow-2);
+}
+
+.sample-tag {
+  position: absolute;
+  top: -0.8rem;
+  left: 1.25rem;
+  z-index: 2;
+}
+
+/* Блок про родных */
+.kin {
+  position: relative;
+  display: grid;
+  gap: 1.25rem;
+  padding: clamp(1.75rem, 5vw, 3.5rem);
+  overflow: hidden;
+  color: #f5e9ea;
+  background:
+    linear-gradient(135deg, rgb(79 18 28 / 96%), rgb(123 30 43 / 92%)),
+    var(--wine);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-2);
+}
+
+.kin::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background-image: var(--pattern);
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.kin > * {
+  position: relative;
+  z-index: 1;
+}
+
+.kin h2 {
+  max-width: 22ch;
+  color: #fff;
+}
+
+.kin p {
+  max-width: 46rem;
+  font-size: 1.08rem;
+}
+
+.kin .ticks svg {
+  color: var(--gold-300);
+}
+
+/* Данные и безопасность */
+.cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.cards > article {
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+}
+
+.cards p {
+  color: var(--ink-2);
+}
+
+@media (min-width: 40rem) {
+  .cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 68rem) {
+  .cards.four {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* Вопросы и ответы */
+.faq {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.faq details {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  transition: box-shadow 0.2s;
+}
+
+.faq details[open] {
+  box-shadow: var(--shadow-1);
+}
+
+.faq summary {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.1rem 1.25rem;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq summary::after {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.25rem;
+  content: '';
+  border-right: 2px solid var(--wine);
+  border-bottom: 2px solid var(--wine);
+  transform: rotate(45deg) translate(-2px, -2px);
+  transition: transform 0.2s;
+}
+
+.faq details[open] summary::after {
+  transform: rotate(225deg) translate(-2px, -2px);
+}
+
+.faq details p {
+  padding: 0 1.25rem 1.25rem;
+  color: var(--ink-2);
+}
+
+/* Призыв в конце */
+.cta {
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+  text-align: center;
+  background: var(--teal-900);
+  isolation: isolate;
+}
+
+.cta img {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 100%;
+}
+
+.cta::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: '';
+  background: linear-gradient(180deg, rgb(11 32 31 / 88%) 0%, rgb(11 32 31 / 60%) 55%, rgb(11 32 31 / 20%) 100%);
+}
+
+.cta .container {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: center;
+  padding-block: clamp(4rem, 9vw, 7rem) clamp(8rem, 16vw, 13rem);
+}
+
+.cta h2 {
+  color: #fff;
+}
+
+.cta p {
+  max-width: 36rem;
+  color: #dbe6e3;
+}
+
+/* Страница правил */
+.prose {
+  display: grid;
+  gap: 1rem;
+}
+
+.prose h2 {
+  margin-top: 1.5rem;
+  font-size: clamp(1.6rem, 1.3rem + 1vw, 2.1rem);
+}
+
+.prose ul {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.ladder {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+}
+
+.ladder > li {
+  display: grid;
+  gap: 0.6rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--wine);
+  border-radius: var(--radius);
+}
+
+.ladder .path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.ladder .path svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.dev-note {
+  padding: 0.5rem var(--gutter);
+  font-size: 0.85rem;
+  color: var(--warn);
+  text-align: center;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line);
+}
+
+/* Короткое сообщение поверх картинки на главной: «Аккаунт удалён» */
+.flash {
+  display: inline-flex;
+  gap: 0.55rem;
+  align-items: center;
+  align-self: flex-start;
+  padding: 0.55rem 1rem;
+  margin: 0 0 1.25rem;
+  font-weight: 600;
+  color: #fff;
+  background: rgb(255 255 255 / 14%);
+  border: 1px solid rgb(255 255 255 / 34%);
+  border-radius: var(--radius-pill);
+  backdrop-filter: blur(6px);
+}
+
+.flash svg {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--gold-300);
+}

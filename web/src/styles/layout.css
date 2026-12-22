@@ -1,0 +1,499 @@
+/* Каркас страниц: шапка, подвал, оболочка кабинета, страницы входа. */
+
+.container {
+  width: min(100% - 2 * var(--gutter), var(--content));
+  margin-inline: auto;
+}
+
+.container.narrow {
+  width: min(100% - 2 * var(--gutter), var(--narrow));
+}
+
+main {
+  flex: 1;
+}
+
+/* ── Шапка ──────────────────────────────────────────────── */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  color: var(--ink);
+  background: rgb(251 247 240 / 88%);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: saturate(1.4) blur(12px);
+  transition:
+    background-color 0.25s,
+    border-color 0.25s,
+    color 0.25s;
+}
+
+.site-header .bar {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  min-height: var(--header-h);
+}
+
+/* Над картинкой главной страницы шапка прозрачная, пока человек не начал листать */
+.site-header.floating {
+  position: fixed;
+  right: 0;
+  left: 0;
+}
+
+.site-header.over {
+  color: #fff;
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+}
+
+.brand {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin-right: auto;
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 700;
+  line-height: 1;
+  color: inherit;
+  text-decoration: none;
+  letter-spacing: 0.01em;
+}
+
+.brand:hover {
+  color: inherit;
+}
+
+.brand .logo-mark {
+  color: var(--wine);
+}
+
+.site-header.over .brand .logo-mark,
+.on-dark .brand .logo-mark {
+  color: var(--gold-300);
+}
+
+.site-nav {
+  display: none;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.site-nav a {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.95rem;
+  font-weight: 550;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-pill);
+  opacity: 0.86;
+}
+
+.site-nav a:hover {
+  background: rgb(33 26 23 / 7%);
+  opacity: 1;
+}
+
+.site-header.over .site-nav a:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
+.site-nav a[aria-current='page'] {
+  color: var(--wine);
+  background: var(--wine-50);
+  opacity: 1;
+}
+
+.site-nav svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+@media (min-width: 56rem) {
+  .site-nav {
+    display: flex;
+  }
+}
+
+.languages {
+  display: inline-flex;
+  padding: 2px;
+  background: rgb(33 26 23 / 7%);
+  border-radius: var(--radius-pill);
+}
+
+.languages button {
+  min-width: 2.6rem;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-pill);
+  opacity: 0.75;
+}
+
+.languages button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+  opacity: 1;
+}
+
+.site-header.over .languages {
+  background: rgb(255 255 255 / 16%);
+}
+
+.site-header.over .button:not(.primary) {
+  color: #fff;
+  background: rgb(255 255 255 / 10%);
+  border-color: rgb(255 255 255 / 45%);
+}
+
+/* ── Подвал ─────────────────────────────────────────────── */
+.site-footer {
+  margin-top: auto;
+  color: #d9e4e1;
+  background-color: var(--teal-900);
+  background-image: var(--pattern);
+}
+
+.site-footer a {
+  color: #eef4f2;
+  text-decoration: none;
+}
+
+.site-footer a:hover {
+  color: var(--gold-300);
+  text-decoration: underline;
+}
+
+.footer-grid {
+  display: grid;
+  gap: 2rem;
+  padding-block: 3rem 2rem;
+}
+
+.footer-grid .brand {
+  color: #fff;
+}
+
+.footer-grid h3 {
+  margin-bottom: 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--gold-300);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+.footer-grid ul {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.footer-about {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 26rem;
+}
+
+.footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  justify-content: space-between;
+  padding-block: 1.25rem;
+  font-size: 0.875rem;
+  color: #a9bdb9;
+  border-top: 1px solid rgb(227 199 141 / 22%);
+}
+
+.footer-bottom strong {
+  font-weight: 600;
+  color: var(--gold-300);
+}
+
+@media (min-width: 48rem) {
+  .footer-grid {
+    grid-template-columns: 2fr 1fr 1fr;
+  }
+}
+
+/* ── Оболочка кабинета ─────────────────────────────────── */
+.app-main {
+  padding-block: clamp(1.25rem, 3vw, 2.5rem) calc(var(--tabbar-h) + 2rem);
+}
+
+@media (min-width: 56rem) {
+  .app-main {
+    padding-bottom: 4rem;
+  }
+}
+
+.tabbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  min-height: var(--tabbar-h);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: rgb(255 255 255 / 94%);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 24px rgb(64 40 20 / 8%);
+  backdrop-filter: blur(12px);
+}
+
+.tabbar a {
+  position: relative;
+  display: grid;
+  flex: 1;
+  gap: 0.15rem;
+  place-content: center;
+  justify-items: center;
+  min-width: 0;
+  padding: 0.5rem 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.tabbar a svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+/* Подпись вкладки не вылезает на соседнюю: длинное слово обрезается многоточием */
+.tabbar a > span:not(.badge) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Самые узкие телефоны (320 px): пять вкладок с киргизскими подписями иначе не помещаются */
+@media (max-width: 22.5rem) {
+  .tabbar a {
+    padding-inline: 0.1rem;
+    font-size: 0.62rem;
+    letter-spacing: -0.01em;
+  }
+}
+
+.tabbar a[aria-current='page'] {
+  color: var(--wine);
+}
+
+.tabbar a[aria-current='page']::before {
+  position: absolute;
+  top: 0;
+  width: 2.5rem;
+  height: 3px;
+  content: '';
+  background: var(--wine);
+  border-radius: 0 0 3px 3px;
+}
+
+.tabbar .badge.count,
+.site-nav .badge.count {
+  position: absolute;
+  top: 0.3rem;
+  left: calc(50% + 0.35rem);
+}
+
+.site-nav a {
+  position: relative;
+}
+
+.site-nav .badge.count {
+  position: static;
+}
+
+@media (min-width: 56rem) {
+  .tabbar {
+    display: none;
+  }
+}
+
+.page-head {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.page-head .row {
+  align-items: flex-end;
+}
+
+.page-head h1 {
+  font-size: clamp(2rem, 1.5rem + 2vw, 2.9rem);
+}
+
+.page-head p {
+  max-width: 44rem;
+  color: var(--muted);
+}
+
+.back-link {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.back-link svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.back-link:hover {
+  color: var(--wine);
+}
+
+.section-title {
+  display: flex;
+  font-variant-numeric: lining-nums;
+  gap: 0.75rem;
+  align-items: center;
+  margin: 2.25rem 0 1rem;
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.section-title:first-child {
+  margin-top: 0;
+}
+
+.section-title > svg {
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  color: var(--wine);
+}
+
+.section-title .badge {
+  font-family: var(--font-body);
+}
+
+.card > .section-title,
+.stack > .section-title {
+  margin: 0;
+}
+
+/* ── Вход и регистрация ────────────────────────────────── */
+.auth {
+  display: grid;
+  flex: 1;
+  min-height: calc(100dvh - var(--header-h));
+}
+
+.auth-form {
+  display: grid;
+  align-content: center;
+  padding: clamp(1.5rem, 5vw, 3.5rem) var(--gutter);
+}
+
+.auth-form > div {
+  display: grid;
+  gap: 1.5rem;
+  width: min(100%, 27rem);
+  margin-inline: auto;
+}
+
+.auth-form h1 {
+  font-size: clamp(2.1rem, 1.6rem + 2vw, 2.9rem);
+}
+
+.auth-form .lead {
+  color: var(--muted);
+}
+
+.auth-art {
+  position: relative;
+  display: none;
+  overflow: hidden;
+  color: #fff;
+  background: var(--teal-900);
+}
+
+.auth-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 62% 100%;
+}
+
+.auth-art::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(180deg, rgb(13 36 35 / 78%) 0%, rgb(13 36 35 / 25%) 45%, rgb(13 36 35 / 0%) 70%);
+}
+
+.auth-art blockquote {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 1rem;
+  max-width: 30rem;
+  margin: 0;
+  padding: clamp(2rem, 5vw, 4rem);
+}
+
+.auth-art blockquote p {
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 1.2rem + 1.4vw, 2.4rem);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.auth-art blockquote .ornament {
+  width: 9rem;
+  color: var(--gold-300);
+}
+
+@media (min-width: 60rem) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .auth-art {
+    display: block;
+  }
+}
+
+.divider {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.divider::before,
+.divider::after {
+  flex: 1;
+  height: 1px;
+  content: '';
+  background: var(--line);
+}

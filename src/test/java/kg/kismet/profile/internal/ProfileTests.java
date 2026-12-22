@@ -118,11 +118,18 @@ class ProfileTests {
 			.extractingPath("$.errors[*].code")
 			.asArray()
 			.containsExactlyInAnyOrder("test.incomplete", "photo.required", "selfie.required");
+		// То же самое кабинет узнаёт заранее, не отправляя анкету
+		assertThat(browser.get("/api/v1/profiles/" + id + "/missing")).hasStatusOk()
+			.bodyJson()
+			.extractingPath("$[*].code")
+			.asArray()
+			.containsExactlyInAnyOrder("test.incomplete", "photo.required", "selfie.required");
 
 		world.answerAll(person, id, 2);
 		browser.put("/api/v1/consents/PHOTO", null);
 		browser.upload("/api/v1/profiles/" + id + "/photos", TestWorld.picture(300, 200));
 		browser.upload("/api/v1/profiles/" + id + "/photos?selfie=true", TestWorld.picture(200, 300));
+		assertThat(browser.get("/api/v1/profiles/" + id + "/missing")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(0);
 		assertThat(browser.post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk()
 			.bodyJson()
 			.extractingPath("$.status")
@@ -141,6 +148,7 @@ class ProfileTests {
 		assertThat(stranger.browser().get("/api/v1/profiles/" + id)).hasStatus(HttpStatus.NOT_FOUND);
 		assertThat(stranger.browser().put("/api/v1/profiles/" + id, "{\"name\":\"X\"}")).hasStatus(HttpStatus.NOT_FOUND);
 		assertThat(stranger.browser().get("/api/v1/profiles/" + id + "/questions")).hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(stranger.browser().get("/api/v1/profiles/" + id + "/missing")).hasStatus(HttpStatus.NOT_FOUND);
 		assertThat(stranger.browser().delete("/api/v1/profiles/" + id)).hasStatus(HttpStatus.NOT_FOUND);
 		assertThat(world.browser().get("/api/v1/profiles/" + id)).hasStatus(HttpStatus.UNAUTHORIZED);
 	}

@@ -1,0 +1,926 @@
+/* Кирпичики интерфейса: кнопки, поля, карточки, сообщения, окна. */
+
+/* ── Кнопки ─────────────────────────────────────────────── */
+.button {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.6rem 1.15rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    box-shadow 0.15s,
+    transform 0.05s;
+}
+
+.button:hover {
+  color: var(--ink);
+  background: var(--paper-2);
+  border-color: var(--muted);
+}
+
+.button:active {
+  transform: translateY(1px);
+}
+
+.button svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.button.primary {
+  color: #fff;
+  background: var(--wine);
+  border-color: var(--wine);
+  box-shadow: 0 1px 2px rgb(79 18 28 / 30%), 0 6px 16px rgb(123 30 43 / 22%);
+}
+
+.button.primary:hover {
+  color: #fff;
+  background: var(--wine-600);
+  border-color: var(--wine-600);
+}
+
+.button.teal {
+  color: #fff;
+  background: var(--teal);
+  border-color: var(--teal);
+}
+
+.button.teal:hover {
+  color: #fff;
+  background: var(--teal-700);
+  border-color: var(--teal-700);
+}
+
+.button.danger {
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.button.danger:hover {
+  color: #fff;
+  background: #7f1414;
+  border-color: #7f1414;
+}
+
+.button.quiet {
+  color: var(--ink-2);
+  background: transparent;
+  border-color: transparent;
+}
+
+.button.quiet:hover {
+  color: var(--ink);
+  background: rgb(33 26 23 / 6%);
+}
+
+.button.quiet.danger-text {
+  color: var(--danger);
+}
+
+.button.quiet.danger-text:hover {
+  background: var(--danger-bg);
+}
+
+/* Кнопка поверх картинки или тёмного блока */
+.button.glass {
+  color: #fff;
+  background: rgb(255 255 255 / 10%);
+  border-color: rgb(255 255 255 / 45%);
+  backdrop-filter: blur(6px);
+}
+
+.button.glass:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 20%);
+  border-color: #fff;
+}
+
+.button.gold {
+  color: var(--teal-900);
+  background: var(--gold-300);
+  border-color: var(--gold-300);
+}
+
+.button.gold:hover {
+  color: var(--teal-900);
+  background: #edd5a3;
+  border-color: #edd5a3;
+}
+
+.button.small {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.9rem;
+}
+
+.button.large {
+  min-height: 3.25rem;
+  padding: 0.8rem 1.6rem;
+  font-size: 1.05rem;
+}
+
+.button.wide {
+  width: 100%;
+}
+
+.button:disabled,
+.button[aria-disabled='true'] {
+  cursor: default;
+  box-shadow: none;
+  opacity: 0.55;
+}
+
+.button.file {
+  position: relative;
+  overflow: hidden;
+}
+
+.button.file input {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.button.file:focus-within {
+  outline: 2px solid var(--gold-700);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+/* ── Поля формы ─────────────────────────────────────────── */
+form {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.field > label,
+.field > span:first-child,
+.field-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.field textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.field select {
+  padding-right: 2.2rem;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%236e6257' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+}
+
+.field input::placeholder,
+.field textarea::placeholder {
+  color: #9a8f84;
+}
+
+.field input:hover,
+.field select:hover,
+.field textarea:hover {
+  border-color: var(--muted);
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--wine);
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(123 30 43 / 16%);
+}
+
+.field input:disabled,
+.field select:disabled,
+.field textarea:disabled {
+  color: var(--ink-2);
+  background-color: var(--paper-2);
+  border-color: var(--line);
+}
+
+.password {
+  position: relative;
+  display: block;
+}
+
+.password input {
+  padding-right: 3rem;
+}
+
+.password button {
+  position: absolute;
+  top: 50%;
+  right: 0.35rem;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: var(--muted);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+
+.password button:hover {
+  color: var(--ink);
+  background: var(--paper-2);
+}
+
+.password button svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--gold-700);
+  background: radial-gradient(circle at 30% 25%, #fff8e8, var(--gold-50) 55%, #f1e2bf);
+  border: 1px solid #e8d7b0;
+  border-radius: 50%;
+}
+
+.field-error {
+  color: var(--danger);
+}
+
+.check {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.22rem 0 0;
+  accent-color: var(--wine);
+}
+
+fieldset {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+  font-weight: 650;
+}
+
+/* Варианты-«таблетки»: выбранный вариант закрашен */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.4rem;
+  padding: 0.35rem 0.9rem;
+  font-size: 0.95rem;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.chip:hover {
+  border-color: var(--muted);
+}
+
+.chip:has(input:checked) {
+  color: #fff;
+  background: var(--teal);
+  border-color: var(--teal);
+}
+
+.chip:has(input:focus-visible) {
+  outline: 2px solid var(--gold-700);
+  outline-offset: 2px;
+}
+
+.chip:has(input:disabled) {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* ── Сообщения ──────────────────────────────────────────── */
+.note {
+  color: var(--muted);
+}
+
+.error,
+.ok,
+.callout {
+  display: block;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid;
+  border-radius: 12px;
+}
+
+.error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+
+.ok {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+}
+
+.callout {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  color: var(--teal-700);
+  background: var(--info-bg);
+  border-color: var(--info-line);
+}
+
+.callout.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+
+.callout.gold {
+  color: var(--ink-2);
+  background: var(--gold-50);
+  border-color: #ecdcb6;
+}
+
+.callout > svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15rem;
+}
+
+.callout > div {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.error ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.2rem;
+}
+
+/* ── Карточки и списки ──────────────────────────────────── */
+.card {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.1rem, 3vw, 1.6rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-1);
+}
+
+.card.flat {
+  box-shadow: none;
+}
+
+.card > h3,
+.card > h4 {
+  margin: 0;
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+
+/* Блок в сетке по умолчанию не уже своего содержимого; с этим правилом он не раздвигает страницу */
+.stack > * {
+  min-width: 0;
+}
+
+.stack.loose {
+  gap: 1.75rem;
+}
+
+.stack.tight {
+  gap: 0.5rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.list {
+  display: grid;
+  gap: 0.6rem;
+  list-style: none;
+}
+
+.list > li {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+  padding: 0.9rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.facts {
+  display: grid;
+  gap: 0;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 2fr) 3fr;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.facts > div:last-child {
+  border-bottom: 0;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: nowrap;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+
+.badge svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.badge.ok {
+  display: inline-flex;
+  padding: 0.15rem 0.65rem;
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+}
+
+.badge.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+
+.badge.danger {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+
+.badge.teal {
+  color: var(--teal-700);
+  background: var(--teal-50);
+  border-color: var(--info-line);
+}
+
+.badge.count {
+  min-width: 1.4rem;
+  justify-content: center;
+  padding: 0 0.4rem;
+  font-size: 0.75rem;
+  color: #fff;
+  background: var(--wine);
+  border-color: var(--wine);
+}
+
+.eyebrow {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--gold-700);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+.on-dark .eyebrow,
+.eyebrow.light {
+  color: var(--gold-300);
+}
+
+/* ── Шкала выполнения ───────────────────────────────────── */
+progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  overflow: hidden;
+  appearance: none;
+  background: var(--paper-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+}
+
+progress::-webkit-progress-bar {
+  background: var(--paper-2);
+  border-radius: var(--radius-pill);
+}
+
+progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--teal), #2f7a70);
+  border-radius: var(--radius-pill);
+  transition: width 0.3s;
+}
+
+progress::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--teal), #2f7a70);
+  border-radius: var(--radius-pill);
+}
+
+/* ── Кольцо с процентом совпадения ─────────────────────── */
+.ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--ring-size, 5.5rem);
+  height: var(--ring-size, 5.5rem);
+}
+
+.ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.ring .track {
+  stroke: var(--paper-2);
+}
+
+.ring .value {
+  stroke: var(--wine);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.8s ease-out;
+}
+
+.ring b {
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums;
+  font-size: calc(var(--ring-size, 5.5rem) * 0.34);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ring b small {
+  font-family: var(--font-body);
+  font-size: 0.45em;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* ── Шаги пути ──────────────────────────────────────────── */
+.steps {
+  display: flex;
+  gap: 0.25rem;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps > li {
+  position: relative;
+  display: grid;
+  flex: 1;
+  gap: 0.35rem;
+  justify-items: center;
+  min-width: 0;
+  font-size: 0.8rem;
+  line-height: 1.25;
+  color: var(--muted);
+  text-align: center;
+  counter-increment: step;
+}
+
+@media (max-width: 30rem) {
+  .steps > li {
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 22.5rem) {
+  .steps {
+    gap: 0.1rem;
+  }
+
+  .steps > li {
+    font-size: 0.64rem;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+}
+
+.steps > li::before {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+  content: counter(step);
+  background: var(--surface);
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.steps > li::after {
+  position: absolute;
+  top: 0.95rem;
+  right: 50%;
+  left: -50%;
+  height: 2px;
+  content: '';
+  background: var(--line-strong);
+}
+
+.steps > li:first-child::after {
+  display: none;
+}
+
+.steps > li.done {
+  color: var(--ink-2);
+}
+
+.steps > li.done::before {
+  color: #fff;
+  content: '✓';
+  background: var(--teal);
+  border-color: var(--teal);
+}
+
+.steps > li.done::after,
+.steps > li.current::after {
+  background: var(--teal);
+}
+
+.steps > li.current {
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.steps > li.current::before {
+  color: var(--wine);
+  border-color: var(--wine);
+  box-shadow: 0 0 0 4px rgb(123 30 43 / 14%);
+}
+
+/* ── Окно подтверждения ─────────────────────────────────── */
+dialog.modal {
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+}
+
+dialog.modal::backdrop {
+  background: rgb(20 12 8 / 55%);
+  backdrop-filter: blur(3px);
+}
+
+dialog.modal[open] {
+  animation: modal-in 0.18s ease-out;
+}
+
+.modal-body {
+  display: grid;
+  gap: 1rem;
+  padding: 1.5rem;
+}
+
+.modal-body h2 {
+  font-size: 1.6rem;
+}
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: flex-end;
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* ── Загрузка и пустые состояния ───────────────────────── */
+.loading {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 1rem;
+  color: var(--muted);
+}
+
+.spinner {
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--wine);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.empty {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+  padding: 2.5rem 1.25rem;
+  color: var(--muted);
+  text-align: center;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-l);
+}
+
+.empty > svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--gold);
+}
+
+.empty h3 {
+  color: var(--ink);
+}
+
+.empty p {
+  max-width: 34rem;
+}
+
+/* Значок в кружке */
+.icon-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--wine);
+  background: var(--wine-50);
+  border-radius: 50%;
+}
+
+.icon-badge svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.icon-badge.teal {
+  color: var(--teal);
+  background: var(--teal-50);
+}
+
+.icon-badge.gold {
+  color: var(--gold-700);
+  background: var(--gold-50);
+}
+
+.ornament {
+  width: 12rem;
+  height: auto;
+  color: var(--gold);
+}
+
+.center {
+  text-align: center;
+}
+
+.center .ornament {
+  margin-inline: auto;
+}
+
+/* Появление блока при прокрутке (см. useReveal) */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.6s ease-out,
+    transform 0.6s ease-out;
+}
+
+.reveal.shown {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
+import { Clock, EyeOff, Flag, Heart, Hourglass, Search, ShieldCheck, X } from 'lucide-react'
 import { api, type CandidatesView, type ProfileView } from '../api'
-import { CandidateFacts, MatchBlock, ReportForm, useQuestionTexts } from '../match'
-import { ErrorText, useDateText, useErrorText, useOnMount } from '../ui'
+import { CandidateFacts, MatchBlock, PersonHead, ReportForm, useQuestionTexts } from '../match'
+import { Empty, ErrorText, Loading, OkText, PageHead, useDateText, useErrorText, useOnMount } from '../ui'
 
 interface Pending {
   pending: { profileNumber: number; expiresAt: string }[]
@@ -27,19 +28,41 @@ export default function Candidates() {
 
   useOnMount(() => void load())
 
-  if (!view) return error ? <ErrorText>{error}</ErrorText> : <p>{t('common.loading')}</p>
-
   return (
     <>
-      <h2>{t('match.title')}</h2>
-      {view.state === 'NOT_APPROVED' && <p className="note">{t('match.notApproved')}</p>}
-      {view.state === 'HIDDEN' && <p className="note">{t('match.hidden')}</p>}
-      {view.state === 'WAITING' && <p className="note">{t('match.waiting', view.gate)}</p>}
-      {view.state === 'READY' && <Ready view={view} reload={load} />}
-      <p>
-        <Link to="/cabinet">{t('nav.cabinet')}</Link>
-      </p>
+      <PageHead title={t('match.title')} lead={view?.state === 'READY' ? t('match.lead') : undefined} />
+      {!view && (error ? <ErrorText>{error}</ErrorText> : <Loading />)}
+      {view?.state === 'NOT_APPROVED' && <Empty icon={<ShieldCheck />}>{t('match.notApproved')}</Empty>}
+      {view?.state === 'HIDDEN' && <Empty icon={<EyeOff />}>{t('match.hidden')}</Empty>}
+      {view?.state === 'WAITING' && <Waiting gate={view.gate} />}
+      {view?.state === 'READY' && <Ready view={view} reload={load} />}
     </>
+  )
+}
+
+/** Подбор ещё закрыт: показываем, сколько одобренных анкет уже есть и сколько нужно. */
+function Waiting({ gate }: { gate: CandidatesView['gate'] }) {
+  const { t } = useTranslation()
+  const rows = [
+    [t('app.gateMen'), gate.men],
+    [t('app.gateWomen'), gate.women],
+  ] as const
+  return (
+    <section className="card gate">
+      <div className="row" style={{ justifyContent: 'flex-start' }}>
+        <span className="icon-badge gold">
+          <Hourglass />
+        </span>
+        <p style={{ flex: 1 }}>{t('match.waiting', gate)}</p>
+      </div>
+      {rows.map(([label, count]) => (
+        <div key={label} className="gate-row">
+          <span>{label}</span>
+          <progress max={gate.needed || 1} value={Math.min(count, gate.needed)} aria-hidden="true" />
+          <b>{t('app.gateCount', { count, needed: gate.needed })}</b>
+        </div>
+      ))}
+    </section>
   )
 }
 
@@ -50,7 +73,7 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
   const [myProfile, setMyProfile] = useState<number>()
   const [pending, setPending] = useState<Pending>()
   const [reporting, setReporting] = useState<number>()
-  const [message, setMessage] = useState<string>()
+  const [message, setMessage] = useState<{ text: string; mutual?: boolean }>()
   const [error, setError] = useState<string>()
 
   const loadPending = useCallback(() => {
@@ -75,7 +98,7 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
       const result = await api.post<{ mutual: boolean } | undefined>(
         `/api/v1/candidates/${number}/${interested ? 'interest' : 'decline'}`,
       )
-      if (interested) setMessage(result?.mutual ? t('match.mutual') : t('match.interestSent'))
+      if (interested) setMessage({ text: result?.mutual ? t('match.mutual') : t('match.interestSent'), mutual: result?.mutual })
       await reload()
       loadPending()
     } catch (e) {
@@ -84,19 +107,23 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
   }
 
   return (
-    <>
-      <p className="note">{t('match.lead')}</p>
+    <div className="stack loose">
       <p className="note">{t('match.percentNote')}</p>
       {message && (
-        <p className="ok">
-          {message} <Link to="/pairs">{t('nav.pairs')}</Link>
-        </p>
+        <OkText>
+          {message.text}{' '}
+          {message.mutual && (
+            <Link to="/pairs">
+              <strong>{t('nav.pairs')}</strong>
+            </Link>
+          )}
+        </OkText>
       )}
       <ErrorText>{error}</ErrorText>
-      {view.candidates.length === 0 && <p>{t('match.empty')}</p>}
+      {view.candidates.length === 0 && <Empty icon={<Search />}>{t('match.empty')}</Empty>}
       {view.candidates.map(({ profile, match }) => (
-        <article className="card" key={profile.number}>
-          <h3>{t('match.number', { id: profile.number })}</h3>
+        <article className="card person" key={profile.number}>
+          <PersonHead title={t('match.number', { id: profile.number })} profile={profile} percent={match.percent} />
           <CandidateFacts profile={profile} />
           {/* key: тексты вопросов загружаются, когда станет известен номер своей анкеты */}
           <MatchTopics key={myProfile ?? 0} match={match} myProfile={myProfile} />
@@ -106,40 +133,54 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
               onCancel={() => setReporting(undefined)}
               onDone={() => {
                 setReporting(undefined)
-                setMessage(t('report.sent'))
+                setMessage({ text: t('report.sent') })
                 void reload()
               }}
             />
           ) : (
-            <>
-              <span className="actions">
-                <button className="button" type="button" onClick={() => void answer(profile.number, true)}>
+            <div className="person-actions">
+              <div className="actions">
+                <button className="button primary" type="button" onClick={() => void answer(profile.number, true)}>
+                  <Heart />
                   {t('match.interest')}
                 </button>
-                <button className="button small" type="button" onClick={() => void answer(profile.number, false)}>
+                <button className="button" type="button" onClick={() => void answer(profile.number, false)}>
+                  <X />
                   {t('match.decline')}
                 </button>
-                <button className="button small" type="button" onClick={() => setReporting(profile.number)}>
+                <button className="button quiet small push" type="button" onClick={() => setReporting(profile.number)}>
+                  <Flag />
                   {t('pairs.report')}
                 </button>
-              </span>
-              <small>{t('match.declineNote')}</small>
-            </>
+              </div>
+              <small className="note">{t('match.declineNote')}</small>
+            </div>
           )}
         </article>
       ))}
       {pending && pending.pending.length > 0 && (
-        <section>
-          <h3>{t('match.pendingTitle')}</h3>
+        <section className="card flat">
+          <h2 className="section-title">
+            <Clock aria-hidden="true" />
+            {t('match.pendingTitle')}
+            <span className="badge">
+              {pending.pending.length}/{pending.limit}
+            </span>
+          </h2>
           <p className="note">{t('match.pendingLead', { limit: pending.limit })}</p>
-          <ul className="list">
+          <ul className="rows">
             {pending.pending.map((item) => (
-              <li key={item.profileNumber}>{t('match.pendingItem', { id: item.profileNumber, date: dateText(item.expiresAt) })}</li>
+              <li key={item.profileNumber}>
+                <span className="icon-badge gold">
+                  <Hourglass />
+                </span>
+                <span>{t('match.pendingItem', { id: item.profileNumber, date: dateText(item.expiresAt) })}</span>
+              </li>
             ))}
           </ul>
         </section>
       )}
-    </>
+    </div>
   )
 }
 

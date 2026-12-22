@@ -1,7 +1,19 @@
-import { useEffect, useRef, type InputHTMLAttributes, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import { ApiError } from './api'
-import { languageNames, languages } from './i18n'
+import { languages, type Language } from './i18n'
 import { ky } from './i18n/ky'
 import { ru } from './i18n/ru'
 
@@ -37,6 +49,30 @@ export function Field({ label, hint, ...input }: { label: string; hint?: string 
   )
 }
 
+/** Поле пароля с кнопкой «показать»: на телефоне легко ошибиться, не видя букв. */
+export function PasswordField({ label, hint, ...input }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  const { t } = useTranslation()
+  const id = useId()
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <span className="password">
+        <input {...input} id={id} type={shown ? 'text' : 'password'} />
+        <button
+          type="button"
+          aria-label={shown ? t('ui.hidePassword') : t('ui.showPassword')}
+          aria-pressed={shown}
+          onClick={() => setShown(!shown)}
+        >
+          {shown ? <EyeOff /> : <Eye />}
+        </button>
+      </span>
+      {hint && <small>{hint}</small>}
+    </div>
+  )
+}
+
 export function Check({ label, ...input }: { label: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="check">
@@ -54,21 +90,45 @@ export function ErrorText({ children }: { children?: string }) {
   ) : null
 }
 
+/** Сообщение «получилось»: программа чтения с экрана произнесёт его сама. */
+export function OkText({ children }: { children?: ReactNode }) {
+  return children ? (
+    <p className="ok" role="status">
+      {children}
+    </p>
+  ) : null
+}
+
+export function Loading() {
+  const { t } = useTranslation()
+  return (
+    <p className="loading" role="status">
+      <span className="spinner" aria-hidden="true" />
+      {t('common.loading')}
+    </p>
+  )
+}
+
+const shortNames: Record<Language, string> = { ru: 'Рус', ky: 'Кыр' }
+const fullNames: Record<Language, string> = { ru: 'Русский', ky: 'Кыргызча' }
+
 export function LanguageSwitch() {
   const { t, i18n } = useTranslation()
   return (
-    <nav aria-label={t('language')} className="languages">
+    <div role="group" aria-label={t('language')} className="languages">
       {languages.map((language) => (
         <button
           key={language}
           type="button"
+          lang={language}
+          aria-label={fullNames[language]}
           aria-pressed={i18n.language === language}
           onClick={() => void i18n.changeLanguage(language)}
         >
-          {languageNames[language]}
+          {shortNames[language]}
         </button>
       ))}
-    </nav>
+    </div>
   )
 }
 
@@ -88,4 +148,186 @@ export function useDateText() {
       ? date.toLocaleString(locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
       : date.toLocaleDateString(locale)
   }
+}
+
+/** Заголовок страницы кабинета: ссылка назад, название, пояснение и кнопки справа. */
+export function PageHead(props: { title: string; lead?: ReactNode; back?: { to: string; label: string }; children?: ReactNode }) {
+  return (
+    <header className="page-head">
+      {props.back && (
+        <Link className="back-link" to={props.back.to}>
+          <ArrowLeft />
+          {props.back.label}
+        </Link>
+      )}
+      <div className="row">
+        <h1>{props.title}</h1>
+        {props.children}
+      </div>
+      {props.lead && <p>{props.lead}</p>}
+    </header>
+  )
+}
+
+export function Empty({ icon, title, children }: { icon: ReactNode; title?: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      {icon}
+      {title && <h3>{title}</h3>}
+      {children && <p>{children}</p>}
+    </div>
+  )
+}
+
+/** Кольцо с процентом совпадения. */
+export function Ring({ percent, size = 88, label }: { percent: number; size?: number; label: string }) {
+  const radius = 42
+  const length = 2 * Math.PI * radius
+  return (
+    <span className="ring" style={{ '--ring-size': `${size}px` } as never} role="img" aria-label={label}>
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle className="track" cx="50" cy="50" r={radius} fill="none" strokeWidth="8" />
+        <circle
+          className="value"
+          cx="50"
+          cy="50"
+          r={radius}
+          fill="none"
+          strokeWidth="8"
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - Math.max(0, Math.min(100, percent)) / 100)}
+        />
+      </svg>
+      <b aria-hidden="true">
+        {percent}
+        <small>%</small>
+      </b>
+    </span>
+  )
+}
+
+/** Блок плавно появляется, когда до него долистали. Без JavaScript или анимаций он просто виден. */
+export function Reveal({ children, className = '' }: { children: ReactNode; className?: string }) {
+  const element = useRef<HTMLDivElement>(null)
+  const [shown, setShown] = useState(typeof IntersectionObserver === 'undefined')
+
+  useEffect(() => {
+    const node = element.current
+    if (!node || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShown(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '0px 0px -8% 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div ref={element} className={`reveal ${shown ? 'shown' : ''} ${className}`}>
+      {children}
+    </div>
+  )
+}
+
+// ── Окна ────────────────────────────────────────────────────────────────────
+
+/**
+ * Окно поверх страницы на встроенном элементе <dialog>: браузер сам запирает в нём клавиатуру,
+ * закрывает по Esc и возвращает фокус туда, где он был.
+ */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const node = dialog.current
+    if (!node || node.open) return
+    // В старых браузерах и в тестах showModal может не быть — тогда окно просто открыто
+    if (typeof node.showModal === 'function') node.showModal()
+    else node.setAttribute('open', '')
+  }, [])
+
+  return (
+    <dialog
+      ref={dialog}
+      className="modal"
+      aria-labelledby="modal-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={(event) => {
+        // Щелчок по затемнению вокруг окна
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="modal-body">
+        <h2 id="modal-title">{title}</h2>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+interface ConfirmOptions {
+  title: string
+  text?: string
+  confirmLabel: string
+  danger?: boolean
+}
+
+const ConfirmContext = createContext<(options: ConfirmOptions) => Promise<boolean>>(() => Promise.resolve(false))
+
+/**
+ * Вопрос «вы уверены?» своим окном вместо window.confirm: окно браузера нельзя оформить,
+ * перевести кнопки на киргизский и сделать опасную кнопку заметной.
+ * Использование: if (!(await confirm({ title, confirmLabel }))) return
+ */
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
+  const [options, setOptions] = useState<ConfirmOptions>()
+  const answer = useRef<((ok: boolean) => void) | undefined>(undefined)
+
+  const confirm = useCallback(
+    (next: ConfirmOptions) =>
+      new Promise<boolean>((resolve) => {
+        answer.current = resolve
+        setOptions(next)
+      }),
+    [],
+  )
+
+  function finish(ok: boolean) {
+    setOptions(undefined)
+    answer.current?.(ok)
+    answer.current = undefined
+  }
+
+  return (
+    <ConfirmContext.Provider value={confirm}>
+      {children}
+      {options && (
+        <Modal title={options.title} onClose={() => finish(false)}>
+          {options.text && <p>{options.text}</p>}
+          <div className="modal-actions">
+            {/* «Отмена» первая: на неё встаёт фокус, случайный Enter ничего не удалит */}
+            <button className="button" type="button" onClick={() => finish(false)}>
+              {t('ui.cancel')}
+            </button>
+            <button className={`button ${options.danger ? 'danger' : 'primary'}`} type="button" onClick={() => finish(true)}>
+              {options.confirmLabel}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </ConfirmContext.Provider>
+  )
+}
+
+export function useConfirm() {
+  return useContext(ConfirmContext)
 }

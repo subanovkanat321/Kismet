@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
+import { CircleCheck, Lock } from 'lucide-react'
 import { api, type Question, type TestView } from '../api'
-import { ErrorText, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import { ErrorText, Loading, PageHead, useErrorText, useOnMount, useProfileTexts } from '../ui'
 
 interface Pending {
   value?: number
@@ -30,7 +31,7 @@ export default function Quiz() {
 
   useOnMount(() => void load())
 
-  if (!test) return error ? <ErrorText>{error}</ErrorText> : <p>{t('common.loading')}</p>
+  if (!test) return error ? <ErrorText>{error}</ErrorText> : <Loading />
 
   async function choose(question: Question, saved: Pending, change: Pending) {
     const next = { ...saved, ...pending[question.id], ...change }
@@ -60,29 +61,49 @@ export default function Quiz() {
 
   const sections = [...new Set(test.items.map((item) => item.question.section))]
   const scale = Object.entries(texts.quiz.scale).map(([value, text]) => ({ value: Number(value), text }))
+  const done = test.answered === test.total && !test.religionConsentNeeded
 
   return (
     <>
-      <h2>{t('profile.quiz.title')}</h2>
-      <p className="note" aria-live="polite">
-        {t('profile.quiz.progress', { answered: test.answered, total: test.total })}
-      </p>
-      <progress max={test.total} value={test.answered} />
-      {test.ownerOnlyHidden && <p className="note">{t('profile.quiz.ownerOnly')}</p>}
-      {test.religionConsentNeeded && (
-        <p className="note">
-          {t('profile.quiz.religionConsent')}{' '}
-          <button className="button small" type="button" onClick={() => void giveReligionConsent()}>
-            {t('profile.giveConsent')}
-          </button>
-        </p>
-      )}
-      {sections.map((section) => (
-        <section key={section}>
-          <h3>{texts.quiz.sections[section]}</h3>
-          {test.items
-            .filter((item) => item.question.section === section)
-            .map(({ question, answer }) => {
+      <PageHead title={t('profile.quiz.title')} lead={t('app.quizLead')} back={{ to: `/profile/${id}`, label: t('profile.open') }} />
+
+      <div className="quiz-progress">
+        <span aria-live="polite">{t('profile.quiz.progress', { answered: test.answered, total: test.total })}</span>
+        <progress max={test.total || 1} value={test.answered} aria-hidden="true" />
+      </div>
+
+      <div className="stack">
+        {test.ownerOnlyHidden && (
+          <p className="callout">
+            <Lock aria-hidden="true" />
+            <span>{t('profile.quiz.ownerOnly')}</span>
+          </p>
+        )}
+        {test.religionConsentNeeded && (
+          <div className="consent-prompt">
+            <Lock aria-hidden="true" />
+            <div>
+              <strong>{texts.quiz.sections.RELIGION}</strong>
+              <p className="note">{t('profile.quiz.religionConsent')}</p>
+            </div>
+            <button className="button small" type="button" onClick={() => void giveReligionConsent()}>
+              {t('profile.giveConsent')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {sections.map((section) => {
+        const items = test.items.filter((item) => item.question.section === section)
+        return (
+          <section key={section} className="quiz-section">
+            <h2 className="section-title">
+              {texts.quiz.sections[section]}
+              <span className="badge">
+                {items.filter((item) => item.answer).length}/{items.length}
+              </span>
+            </h2>
+            {items.map(({ question, answer }) => {
               const saved: Pending = answer ? { value: answer.value, importance: answer.importance ?? undefined } : {}
               const current = { ...saved, ...pending[question.id] }
               const options =
@@ -92,46 +113,66 @@ export default function Quiz() {
                       value: option.value,
                       text: i18n.language === 'ky' ? option.textKy : option.textRu,
                     }))
+              const textId = `q${question.id}-text`
               return (
-                <fieldset key={question.id} className={answer ? 'answered' : undefined}>
-                  <legend>{i18n.language === 'ky' ? question.textKy : question.textRu}</legend>
-                  {options.map((option) => (
-                    <label key={option.value} className="check">
-                      <input
-                        type="radio"
-                        name={`q${question.id}`}
-                        checked={current.value === option.value}
-                        onChange={() => void choose(question, saved, { value: option.value })}
-                      />
-                      <span>{option.text}</span>
-                    </label>
-                  ))}
+                <article key={question.id} className={`card question ${answer ? 'answered' : ''}`}>
+                  <h3 id={textId}>
+                    {i18n.language === 'ky' ? question.textKy : question.textRu}
+                    {answer && <CircleCheck aria-hidden="true" />}
+                  </h3>
+                  <div className={`options ${question.kind === 'SCALE5' ? 'scale' : ''}`} role="radiogroup" aria-labelledby={textId}>
+                    {options.map((option) => (
+                      <label key={option.value} className="option">
+                        <input
+                          type="radio"
+                          name={`q${question.id}`}
+                          checked={current.value === option.value}
+                          onChange={() => void choose(question, saved, { value: option.value })}
+                        />
+                        <span>{option.text}</span>
+                      </label>
+                    ))}
+                  </div>
                   {question.asksImportance && (
                     <div className="importance">
-                      <small>{t('profile.quiz.importance')}</small>
-                      {Object.entries(texts.quiz.importanceOptions).map(([value, text]) => (
-                        <label key={value} className="check">
-                          <input
-                            type="radio"
-                            name={`q${question.id}-importance`}
-                            checked={current.importance === Number(value)}
-                            onChange={() => void choose(question, saved, { importance: Number(value) })}
-                          />
-                          <span>{text}</span>
-                        </label>
-                      ))}
+                      <span className="field-label" id={`q${question.id}-importance`}>
+                        {t('profile.quiz.importance')}
+                      </span>
+                      <div className="chips" role="radiogroup" aria-labelledby={`q${question.id}-importance ${textId}`}>
+                        {Object.entries(texts.quiz.importanceOptions).map(([value, text]) => (
+                          <label key={value} className="chip">
+                            <input
+                              type="radio"
+                              name={`q${question.id}-importance`}
+                              checked={current.importance === Number(value)}
+                              onChange={() => void choose(question, saved, { importance: Number(value) })}
+                            />
+                            <span>{text}</span>
+                          </label>
+                        ))}
+                      </div>
                     </div>
                   )}
-                </fieldset>
+                </article>
               )
             })}
-        </section>
-      ))}
-      <ErrorText>{error}</ErrorText>
-      {test.answered === test.total && !test.religionConsentNeeded && <p className="ok">{t('profile.quiz.done')}</p>}
-      <p>
-        <Link to={`/profile/${id}`}>{t('profile.open')}</Link>
-      </p>
+          </section>
+        )
+      })}
+
+      <div className="stack after-form">
+        <ErrorText>{error}</ErrorText>
+        {done && (
+          <p className="ok" role="status">
+            {t('profile.quiz.done')}
+          </p>
+        )}
+        <div>
+          <Link className={`button ${done ? 'primary' : ''}`} to={`/profile/${id}`}>
+            {t('profile.open')}
+          </Link>
+        </div>
+      </div>
     </>
   )
 }

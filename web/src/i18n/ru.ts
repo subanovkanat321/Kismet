@@ -3,6 +3,7 @@
 import { flowErrorsRu, flowRu } from './flow.ru'
 import { moreErrorsRu, moreRu } from './more.ru'
 import { profileRu } from './profile.ru'
+import { siteRu } from './site.ru'
 
 export const ru = {
   appName: 'Kismet',
@@ -99,6 +100,7 @@ export const ru = {
   profile: profileRu,
   ...moreRu,
   ...flowRu,
+  ...siteRu,
   errors: {
     ...moreErrorsRu,
     ...flowErrorsRu,

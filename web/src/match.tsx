@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Flag } from 'lucide-react'
 import { api, type CandidateProfile, type MatchCard, type PairedProfile, type TestView, type Topic } from './api'
+import { AvatarMark } from './brand'
 import { fieldText } from './profileText'
-import { ErrorText, useErrorText, useOnMount, useProfileTexts } from './ui'
+import { ErrorText, Ring, useErrorText, useOnMount, useProfileTexts } from './ui'
 
 // Общие части экранов «Кандидаты» и «Мои пары»: сведения о человеке, карточка совпадения, жалоба.
 
@@ -35,6 +37,29 @@ function useTopicText(questionText: (id: number) => string | undefined) {
   }
 }
 
+/** Шапка карточки человека: знак вместо фото, заголовок, возраст с ростом и кольцо с процентом. */
+export function PersonHead(props: { title: string; profile?: CandidateProfile; percent?: number; children?: ReactNode }) {
+  const { t } = useTranslation()
+  const { profile, percent } = props
+  return (
+    <div className="candidate-head">
+      <AvatarMark />
+      <div>
+        <h3>{props.title}</h3>
+        {profile && (
+          <p className="note">
+            {t('match.age', { age: profile.age })}
+            {profile.heightCm ? ` · ${t('match.height', { cm: profile.heightCm })}` : ''}
+          </p>
+        )}
+        {props.children}
+      </div>
+      {percent !== undefined && <Ring percent={percent} label={t('match.percent', { percent })} />}
+    </div>
+  )
+}
+
+/** Темы карточки совпадения. Сам процент показывает кольцо в шапке карточки. */
 export function MatchBlock({ match, questionText }: { match: MatchCard; questionText: (id: number) => string | undefined }) {
   const { t } = useTranslation()
   const topicText = useTopicText(questionText)
@@ -46,7 +71,6 @@ export function MatchBlock({ match, questionText }: { match: MatchCard; question
   ]
   return (
     <div className="match">
-      <p className="percent">{t('match.percent', { percent: match.percent })}</p>
       {groups
         .filter(([, topics]) => topics.length > 0)
         .map(([title, topics, tone]) => (
@@ -86,20 +110,14 @@ export function CandidateFacts({ profile, paired }: { profile: CandidateProfile;
     if (paired.about) rows.push([t('match.facts.about'), paired.about])
   }
   return (
-    <>
-      <p className="note">
-        {t('match.age', { age: profile.age })}
-        {profile.heightCm ? ` · ${t('match.height', { cm: profile.heightCm })}` : ''}
-      </p>
-      <dl className="facts">
-        {rows.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </>
+    <dl className="facts">
+      {rows.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
@@ -125,7 +143,10 @@ export function ReportForm({ profileNumber, onDone, onCancel }: { profileNumber:
 
   return (
     <form className="report" onSubmit={(event) => void submit(event)}>
-      <h4>{t('report.title', { id: profileNumber })}</h4>
+      <h4>
+        <Flag aria-hidden="true" />
+        {t('report.title', { id: profileNumber })}
+      </h4>
       <p className="note">{t('report.lead')}</p>
       <label className="field">
         <span>{t('report.reason')}</span>
@@ -143,10 +164,10 @@ export function ReportForm({ profileNumber, onDone, onCancel }: { profileNumber:
       </label>
       <ErrorText>{error}</ErrorText>
       <span className="actions">
-        <button className="button" type="submit">
+        <button className="button primary" type="submit">
           {t('report.send')}
         </button>
-        <button className="button small" type="button" onClick={onCancel}>
+        <button className="button quiet" type="button" onClick={onCancel}>
           {t('report.cancel')}
         </button>
       </span>

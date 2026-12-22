@@ -2,6 +2,7 @@ import { flowErrorsKy, flowKy } from './flow.ky'
 import { moreErrorsKy, moreKy } from './more.ky'
 import { profileKy } from './profile.ky'
 import type { Messages } from './ru'
+import { siteKy } from './site.ky'
 
 export const ky: Messages = {
   appName: 'Kismet',
@@ -98,6 +99,7 @@ export const ky: Messages = {
   profile: profileKy,
   ...moreKy,
   ...flowKy,
+  ...siteKy,
   errors: {
     ...moreErrorsKy,
     ...flowErrorsKy,

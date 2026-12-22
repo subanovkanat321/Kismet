@@ -1,22 +1,37 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Bell, ClipboardCheck, Flag, HeartHandshake, Scale, ShieldAlert, type LucideIcon } from 'lucide-react'
 import { api, type Penalty } from '../api'
 import { ky } from '../i18n/ky'
 import { ru } from '../i18n/ru'
-import { ErrorText, useDateText, useErrorText, useOnMount } from '../ui'
+import { useApp } from '../layout/app'
+import { Empty, ErrorText, Loading, PageHead, useDateText, useErrorText, useOnMount } from '../ui'
 
 interface Inbox {
   unread: number
   items: { id: number; code: string; subject: number | null; createdAt: string; read: boolean }[]
 }
 
+// Значок сообщения — по первой части его кода («pair.created» → пара)
+const icons: Record<string, [LucideIcon, string]> = {
+  profile: [ClipboardCheck, 'teal'],
+  pair: [HeartHandshake, ''],
+  report: [Flag, 'gold'],
+  penalty: [ShieldAlert, ''],
+  appeal: [Scale, 'teal'],
+}
+const penaltyTone = { WARNING: 'warn', RESTRICTION: 'warn', BAN: 'danger' } as const
+
 /** Сообщения сервиса и меры. В сообщении с сервера только код — текст берём из словаря. */
 export default function InboxPage() {
   const { t, i18n } = useTranslation()
   const errorText = useErrorText()
   const dateText = useDateText()
+  const app = useApp()
   const [inbox, setInbox] = useState<Inbox>()
+  // Что было непрочитанным, когда человек открыл страницу. Сервер сразу помечает сообщения
+  // прочитанными, но отметка «новое» должна остаться на экране, пока человек здесь.
+  const [fresh, setFresh] = useState<ReadonlySet<number>>(new Set())
   const [penalties, setPenalties] = useState<Penalty[]>([])
   const [appealing, setAppealing] = useState<number>()
   const [text, setText] = useState('')
@@ -31,12 +46,17 @@ export default function InboxPage() {
         api.get<Penalty[]>('/api/v1/penalties'),
       ])
       setInbox(messages)
-      setPenalties(measures)
-      if (messages.unread > 0) await api.post('/api/v1/notifications/read')
+      setFresh((seen) => new Set([...seen, ...messages.items.filter((item) => !item.read).map((item) => item.id)]))
+      setPenalties(measures ?? [])
+      if (messages.unread > 0) {
+        await api.post('/api/v1/notifications/read')
+        // Число у слова «Сообщения» в меню больше не нужно
+        app?.refreshUnread()
+      }
     } catch (e) {
       setError(errorText(e))
     }
-  }, [errorText])
+  }, [errorText, app])
 
   useOnMount(() => void load())
 
@@ -53,62 +73,86 @@ export default function InboxPage() {
     }
   }
 
-  if (!inbox) return error ? <ErrorText>{error}</ErrorText> : <p>{t('common.loading')}</p>
-
   return (
     <>
-      <h2>{t('inbox.title')}</h2>
-      {inbox.items.length === 0 && <p className="note">{t('inbox.empty')}</p>}
-      <ul className="list">
-        {inbox.items.map((item) => (
-          <li key={item.id}>
-            {item.read ? codes[item.code] ?? t('inbox.unknown') : <strong>{codes[item.code] ?? t('inbox.unknown')}</strong>}
-            <small>{dateText(item.createdAt, true)}</small>
-          </li>
-        ))}
-      </ul>
-      {penalties.length > 0 && (
-        <section>
-          <h3>{t('inbox.penalties')}</h3>
-          <ul className="list">
-            {penalties.map((penalty) => (
-              <li key={penalty.id}>
-                <strong>{t(`inbox.kind.${penalty.kind}`)}</strong>
-                <span>
-                  {t(`report.reasons.${penalty.reason}`, { defaultValue: penalty.reason })}
-                  {penalty.until ? ` · ${t('inbox.until', { date: dateText(penalty.until, true) })}` : ''}
-                </span>
-                {penalty.appealStatus ? (
-                  <small>{t(`inbox.appealStatus.${penalty.appealStatus}`)}</small>
-                ) : appealing === penalty.id ? (
-                  <form onSubmit={(event) => void appeal(event, penalty.id)}>
-                    <label className="field">
-                      <span>{t('inbox.appealText')}</span>
-                      <textarea name="appeal" required maxLength={1000} value={text} onChange={(event) => setText(event.target.value)} />
-                    </label>
-                    <button className="button small" type="submit">
-                      {t('inbox.appealSend')}
-                    </button>
-                  </form>
-                ) : (
-                  new Date(penalty.appealUntil) > new Date() && (
-                    <>
-                      <small>{t('inbox.appealUntil', { date: dateText(penalty.appealUntil) })}</small>
-                      <button className="button small" type="button" onClick={() => setAppealing(penalty.id)}>
-                        {t('inbox.appeal')}
-                      </button>
-                    </>
-                  )
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+      <PageHead title={t('inbox.title')} />
+      {!inbox && (error ? <ErrorText>{error}</ErrorText> : <Loading />)}
+      {inbox && (
+        <div className="stack loose">
+          {inbox.items.length === 0 ? (
+            <Empty icon={<Bell />}>{t('inbox.empty')}</Empty>
+          ) : (
+            <ul className="rows card">
+              {inbox.items.map((item) => {
+                const [Icon, tone] = icons[item.code.split('.')[0]] ?? [Bell, 'gold']
+                const unread = fresh.has(item.id)
+                return (
+                  <li key={item.id} className={unread ? 'unread' : undefined}>
+                    <span className={`icon-badge ${tone}`}>
+                      <Icon />
+                    </span>
+                    <span>
+                      {codes[item.code] ?? t('inbox.unknown')}
+                      {unread && <span className="badge count">{t('app.unread')}</span>}
+                    </span>
+                    <small>{dateText(item.createdAt, true)}</small>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          {penalties.length > 0 && (
+            <section className="stack">
+              <h2 className="section-title">
+                <ShieldAlert aria-hidden="true" />
+                {t('inbox.penalties')}
+              </h2>
+              {penalties.map((penalty) => (
+                <article className="card flat" key={penalty.id}>
+                  <div className="row">
+                    <span className={`badge ${penaltyTone[penalty.kind]}`}>{t(`inbox.kind.${penalty.kind}`)}</span>
+                    {penalty.until && <small className="note">{t('inbox.until', { date: dateText(penalty.until, true) })}</small>}
+                  </div>
+                  <p>{t(`report.reasons.${penalty.reason}`, { defaultValue: penalty.reason })}</p>
+                  {penalty.appealStatus ? (
+                    <p className="callout">
+                      <Scale aria-hidden="true" />
+                      <span>{t(`inbox.appealStatus.${penalty.appealStatus}`)}</span>
+                    </p>
+                  ) : appealing === penalty.id ? (
+                    <form onSubmit={(event) => void appeal(event, penalty.id)}>
+                      <label className="field">
+                        <span>{t('inbox.appealText')}</span>
+                        <textarea name="appeal" required maxLength={1000} value={text} onChange={(event) => setText(event.target.value)} />
+                      </label>
+                      <div className="actions">
+                        <button className="button primary" type="submit">
+                          {t('inbox.appealSend')}
+                        </button>
+                        <button className="button quiet" type="button" onClick={() => setAppealing(undefined)}>
+                          {t('ui.cancel')}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    new Date(penalty.appealUntil) > new Date() && (
+                      <div className="row">
+                        <small className="note">{t('inbox.appealUntil', { date: dateText(penalty.appealUntil) })}</small>
+                        <button className="button small" type="button" onClick={() => setAppealing(penalty.id)}>
+                          <Scale />
+                          {t('inbox.appeal')}
+                        </button>
+                      </div>
+                    )
+                  )}
+                </article>
+              ))}
+            </section>
+          )}
+          <ErrorText>{error}</ErrorText>
+        </div>
       )}
-      <ErrorText>{error}</ErrorText>
-      <p>
-        <Link to="/cabinet">{t('nav.cabinet')}</Link>
-      </p>
     </>
   )
 }

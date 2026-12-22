@@ -27,10 +27,16 @@ void i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 })
 
+/** Язык страницы и заголовок вкладки — для программ чтения с экрана, поиска и закладок. */
+function applyLanguage(language: string) {
+  document.documentElement.lang = language
+  document.title = `${i18n.t('appName')} — ${i18n.t('tagline')}`
+}
+
 i18n.on('languageChanged', (language) => {
   localStorage.setItem(STORAGE_KEY, language)
-  document.documentElement.lang = language
+  applyLanguage(language)
 })
-document.documentElement.lang = i18n.language
+applyLanguage(i18n.language)
 
 export default i18n

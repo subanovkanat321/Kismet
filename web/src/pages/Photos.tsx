@@ -1,30 +1,35 @@
 import { useCallback, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams } from 'react-router-dom'
-import { api, ApiError, type PhotoItem } from '../api'
-import { ErrorText, useDateText, useErrorText, useOnMount } from '../ui'
+import { useParams } from 'react-router-dom'
+import { Eye, ImagePlus, Lock, ScanFace, ShieldCheck, Trash2, UserRound } from 'lucide-react'
+import { api, ApiError, type PhotoItem, type ProfileView } from '../api'
+import { ErrorText, Loading, PageHead, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
 
-/** Фото анкеты и селфи для сверки. Загружает только сам человек. */
 interface Viewed {
   kind: 'MANAGER' | 'PARTICIPANT'
   viewerNumber: number | null
   at: string
 }
 
+const MAX_PHOTOS = 3
+
+/** Фото анкеты и селфи для сверки. Загружает только сам человек. */
 export default function Photos() {
   const { id } = useParams()
   const { t } = useTranslation()
   const errorText = useErrorText()
+  const dateText = useDateText()
+  const confirm = useConfirm()
   const [items, setItems] = useState<PhotoItem[]>()
+  const [locked, setLocked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [needConsent, setNeedConsent] = useState(false)
   const [error, setError] = useState<string>()
   const [views, setViews] = useState<Viewed[]>()
-  const dateText = useDateText()
 
   const load = useCallback(async () => {
     try {
-      setItems(await api.get<PhotoItem[]>(`/api/v1/profiles/${id}/photos`))
+      setItems((await api.get<PhotoItem[]>(`/api/v1/profiles/${id}/photos`)) ?? [])
       // Список просмотров видит только сам человек; представителю сервер его не отдаёт
       setViews(await api.get<Viewed[]>(`/api/v1/profiles/${id}/photo-views`).catch(() => undefined))
     } catch (e) {
@@ -32,7 +37,14 @@ export default function Photos() {
     }
   }, [id, errorText])
 
-  useOnMount(() => void load())
+  useOnMount(() => {
+    void load()
+    // Пока анкета на проверке или одобрена, фото менять нельзя — тогда кнопки не показываем
+    api
+      .get<ProfileView>(`/api/v1/profiles/${id}`)
+      .then((profile) => setLocked(profile?.status === 'SUBMITTED' || profile?.status === 'APPROVED'))
+      .catch(() => undefined)
+  })
 
   async function upload(event: ChangeEvent<HTMLInputElement>, selfie: boolean) {
     const file = event.target.files?.[0]
@@ -61,6 +73,7 @@ export default function Photos() {
   }
 
   async function remove(photoId: number) {
+    if (!(await confirm({ title: t('app.deletePhotoTitle'), confirmLabel: t('photos.delete'), danger: true }))) return
     setError(undefined)
     try {
       await api.delete(`/api/v1/photos/${photoId}`)
@@ -70,72 +83,114 @@ export default function Photos() {
     }
   }
 
-  if (!items) return error ? <ErrorText>{error}</ErrorText> : <p>{t('common.loading')}</p>
+  if (!items) return error ? <ErrorText>{error}</ErrorText> : <Loading />
   const photos = items.filter((item) => !item.selfie)
   const selfie = items.find((item) => item.selfie)
 
   return (
     <>
-      <h2>{t('photos.title')}</h2>
-      <p className="note">{t('photos.lead')}</p>
-      <div className="photos">
-        {photos.map((photo) => (
-          <figure key={photo.id}>
-            <img src={`/api/v1/photos/${photo.id}`} alt="" />
-            <button className="button small" type="button" onClick={() => void remove(photo.id)}>
-              {t('photos.delete')}
+      <PageHead title={t('photos.title')} lead={t('photos.lead')} back={{ to: `/profile/${id}`, label: t('profile.open') }} />
+      <div className="stack loose">
+        {locked && (
+          <p className="callout warn">
+            <Lock aria-hidden="true" />
+            <span>{t('photos.locked')}</span>
+          </p>
+        )}
+        {needConsent && (
+          <div className="consent-prompt">
+            <Lock aria-hidden="true" />
+            <div>
+              <strong>{t('purpose.PHOTO')}</strong>
+              <p className="note">{t('photos.consent')}</p>
+            </div>
+            <button className="button small" type="button" onClick={() => void giveConsent()}>
+              {t('profile.giveConsent')}
             </button>
-          </figure>
-        ))}
-      </div>
-      {photos.length < 3 && (
-        <label className="button file">
-          {t('photos.add')}
-          <input type="file" name="photo" accept="image/jpeg,image/png" disabled={busy} onChange={(e) => void upload(e, false)} />
-        </label>
-      )}
+          </div>
+        )}
+        <ErrorText>{error}</ErrorText>
 
-      <h3>{t('photos.selfieTitle')}</h3>
-      <p className="note">{t('photos.selfieLead')}</p>
-      {selfie && <p className="ok">{selfie.present ? t('photos.selfieDone') : t('photos.selfieErased')}</p>}
-      {(!selfie || selfie.present) && (
-        <label className="button file">
-          {selfie ? t('photos.selfieReplace') : t('photos.selfieAdd')}
-          <input type="file" name="selfie" accept="image/jpeg,image/png" capture="user" disabled={busy} onChange={(e) => void upload(e, true)} />
-        </label>
-      )}
-
-      {busy && <p className="note">{t('photos.uploading')}</p>}
-      {needConsent && (
-        <p className="note">
-          {t('photos.consent')}{' '}
-          <button className="button small" type="button" onClick={() => void giveConsent()}>
-            {t('profile.giveConsent')}
-          </button>
-        </p>
-      )}
-      {views && (
-        <section>
-          <h3>{t('views.title')}</h3>
-          {views.length === 0 && <p className="note">{t('views.empty')}</p>}
-          <ul className="list">
-            {views.map((view) => (
-              <li key={`${view.viewerNumber}-${view.at}`}>
-                {view.kind === 'MANAGER'
-                  ? t('views.manager')
-                  : view.viewerNumber
-                    ? t('views.participant', { id: view.viewerNumber })
-                    : t('views.former')}
-                <small>{dateText(view.at, true)}</small>
-              </li>
+        <section className="card">
+          <h2 className="section-title">
+            {t('photos.title')}
+            <span className="badge">
+              {photos.length}/{MAX_PHOTOS}
+            </span>
+          </h2>
+          <div className="photo-grid">
+            {photos.map((photo, index) => (
+              <figure key={photo.id}>
+                <img src={`/api/v1/photos/${photo.id}`} alt={t('app.photoAlt', { n: index + 1 })} />
+                {!locked && (
+                  <button type="button" aria-label={`${t('photos.delete')}: ${t('app.photoAlt', { n: index + 1 })}`} onClick={() => void remove(photo.id)}>
+                    <Trash2 />
+                  </button>
+                )}
+              </figure>
             ))}
-          </ul>
+            {!locked && photos.length < MAX_PHOTOS && (
+              <label className="photo-add">
+                <ImagePlus aria-hidden="true" />
+                <span>{busy ? t('photos.uploading') : t('photos.add')}</span>
+                <input type="file" name="photo" accept="image/jpeg,image/png" disabled={busy} onChange={(e) => void upload(e, false)} />
+              </label>
+            )}
+          </div>
         </section>
-      )}
-      <ErrorText>{error}</ErrorText>
-      <p>
-        <Link to={`/profile/${id}`}>{t('profile.open')}</Link>
-      </p>
+
+        <section className="card">
+          <h2 className="section-title">
+            <ScanFace aria-hidden="true" />
+            {t('photos.selfieTitle')}
+          </h2>
+          <p className="note">{t('photos.selfieLead')}</p>
+          {selfie && (
+            <p className="ok" role="status">
+              {selfie.present ? t('photos.selfieDone') : t('photos.selfieErased')}
+            </p>
+          )}
+          {!locked && (!selfie || selfie.present) && (
+            <div>
+              <label className={`button file ${selfie ? '' : 'primary'}`}>
+                <ScanFace />
+                {selfie ? t('photos.selfieReplace') : t('photos.selfieAdd')}
+                <input type="file" name="selfie" accept="image/jpeg,image/png" capture="user" disabled={busy} onChange={(e) => void upload(e, true)} />
+              </label>
+            </div>
+          )}
+        </section>
+
+        {views && (
+          <section className="card">
+            <h2 className="section-title">
+              <Eye aria-hidden="true" />
+              {t('views.title')}
+            </h2>
+            {views.length === 0 ? (
+              <p className="note">{t('views.empty')}</p>
+            ) : (
+              <ul className="rows">
+                {views.map((view) => (
+                  <li key={`${view.kind}-${view.viewerNumber}-${view.at}`}>
+                    <span className={`icon-badge ${view.kind === 'MANAGER' ? 'teal' : 'gold'}`}>
+                      {view.kind === 'MANAGER' ? <ShieldCheck /> : <UserRound />}
+                    </span>
+                    <span>
+                      {view.kind === 'MANAGER'
+                        ? t('views.manager')
+                        : view.viewerNumber
+                          ? t('views.participant', { id: view.viewerNumber })
+                          : t('views.former')}
+                    </span>
+                    <small>{dateText(view.at, true)}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+      </div>
     </>
   )
 }

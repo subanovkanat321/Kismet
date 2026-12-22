@@ -184,16 +184,31 @@ class ProfileService {
 	}
 
 	/** Отправить на проверку может только сам человек: родственник анкету не публикует. */
+	/**
+	 * Чего не хватает, чтобы отправить анкету на проверку: пустые поля, тест, фото, селфи.
+	 * Ничего не меняет — по этому списку кабинет показывает человеку, что делать дальше.
+	 */
+	@Transactional(readOnly = true)
+	List<Map<String, String>> missing(CurrentUser user, long profileId) {
+		access(user, profileId);
+		return missing(profileId, repository.findDraft(profileId).orElseThrow());
+	}
+
+	private List<Map<String, String>> missing(long profileId, ProfileDraft draft) {
+		var errors = new ArrayList<>(ProfileRules.missing(draft));
+		for (var requirement : requirements) {
+			requirement.missing(profileId).ifPresent(code -> errors.add(Map.of("field", "_", "code", code)));
+		}
+		return errors;
+	}
+
 	@Transactional
 	View submit(CurrentUser user, long profileId) {
 		if (access(user, profileId) != Access.OWNER) {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
 		var draft = repository.findDraft(profileId).orElseThrow();
-		var errors = new ArrayList<>(ProfileRules.missing(draft));
-		for (var requirement : requirements) {
-			requirement.missing(profileId).ifPresent(code -> errors.add(Map.of("field", "_", "code", code)));
-		}
+		var errors = missing(profileId, draft);
 		if (!errors.isEmpty()) {
 			throw incomplete("profile.incomplete", errors);
 		}

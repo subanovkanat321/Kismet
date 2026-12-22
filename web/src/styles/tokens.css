@@ -1,0 +1,62 @@
+/* Основа оформления: цвета, шрифты, отступы. Всё остальное берёт значения отсюда. */
+:root {
+  color-scheme: light;
+
+  /* Шрифты лежат на нашем сервере (пакеты @fontsource): в них есть киргизские ң, ө, ү */
+  --font-body: 'Onest Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Cormorant Garamond Variable', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+
+  /* Бумага и чернила */
+  --paper: #fbf7f0;
+  --paper-2: #f4ecdf;
+  --surface: #ffffff;
+  --ink: #211a17;
+  --ink-2: #4f463f;
+  --muted: #6e6257;
+  --line: #e6dccb;
+  --line-strong: #cfc1aa;
+
+  /* Гранат — главный цвет; тёмная бирюза — второй; золото — для украшений */
+  --wine: #7b1e2b;
+  --wine-600: #651825;
+  --wine-700: #4f121c;
+  --wine-50: #f9eeee;
+  --teal: #1d4b47;
+  --teal-700: #143633;
+  --teal-900: #0d2423;
+  --teal-50: #e7f1ef;
+  --gold: #b88a3e;
+  --gold-700: #86611d;
+  --gold-300: #e3c78d;
+  --gold-50: #fbf4e4;
+
+  --ok: #1c6a43;
+  --ok-bg: #e7f4ec;
+  --ok-line: #b9dcc6;
+  --danger: #9b1c1c;
+  --danger-bg: #fdeeed;
+  --danger-line: #f0c4c1;
+  --warn: #7a5200;
+  --warn-bg: #fff5d9;
+  --warn-line: #ecd595;
+  --info-bg: var(--teal-50);
+  --info-line: #bdd8d3;
+
+  --radius-s: 8px;
+  --radius: 14px;
+  --radius-l: 22px;
+  --radius-pill: 999px;
+
+  --shadow-1: 0 1px 2px rgb(64 40 20 / 6%), 0 2px 8px rgb(64 40 20 / 5%);
+  --shadow-2: 0 2px 4px rgb(64 40 20 / 6%), 0 12px 32px rgb(64 40 20 / 10%);
+  --shadow-3: 0 24px 64px rgb(40 20 10 / 24%);
+
+  --gutter: clamp(1rem, 4vw, 2rem);
+  --content: 72rem;
+  --narrow: 44rem;
+  --header-h: 4rem;
+  --tabbar-h: 4.25rem;
+
+  /* Узор-ромбы для тёмных блоков: напоминает ковёр шырдак */
+  --pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%23e3c78d' stroke-opacity='.13'%3E%3Cpath d='M32 4 60 32 32 60 4 32Z'/%3E%3Cpath d='M32 18 46 32 32 46 18 32Z'/%3E%3C/g%3E%3Cpath d='M32 27l5 5-5 5-5-5z' fill='%23e3c78d' fill-opacity='.12'/%3E%3C/svg%3E");
+}

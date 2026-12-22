@@ -1,50 +1,72 @@
-import { useTranslation } from 'react-i18next'
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
-import Admin from './admin/Admin'
-import Cabinet from './pages/Cabinet'
-import Candidates from './pages/Candidates'
-import Inbox from './pages/Inbox'
-import Pairs from './pages/Pairs'
-import Reset from './pages/Reset'
+import { lazy, Suspense, type ComponentType } from 'react'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import AppLayout from './layout/app'
+import PublicLayout, { ScrollManager } from './layout/site'
 import Claim from './pages/Claim'
 import Home from './pages/Home'
 import Login from './pages/Login'
-import Photos from './pages/Photos'
-import Profile from './pages/Profile'
-import Quiz from './pages/Quiz'
+import NotFound from './pages/NotFound'
 import Register from './pages/Register'
+import Reset from './pages/Reset'
+import Rules from './pages/Rules'
 import { SessionProvider } from './session'
-import { LanguageSwitch } from './ui'
+import { ConfirmProvider, Loading } from './ui'
+
+// Главная и вход грузятся сразу. Кабинет и панель менеджера — отдельными кусками кода,
+// только когда человек туда попал: на телефоне с медленной связью главная открывается быстрее.
+type AppPages = typeof import('./pages/app')
+function appPage(name: keyof AppPages) {
+  return lazy(() => import('./pages/app').then((pages) => ({ default: pages[name] as ComponentType })))
+}
+const Cabinet = appPage('Cabinet')
+const Candidates = appPage('Candidates')
+const Inbox = appPage('Inbox')
+const Pairs = appPage('Pairs')
+const Photos = appPage('Photos')
+const Profile = appPage('Profile')
+const Quiz = appPage('Quiz')
+const Settings = appPage('Settings')
+const Admin = lazy(() => import('./admin/Admin'))
 
 export default function App() {
-  const { t } = useTranslation()
   return (
     <BrowserRouter>
       <SessionProvider>
-        <main className="page">
-          <header>
-            <h1>
-              <Link to="/">{t('appName')}</Link>
-            </h1>
-            <LanguageSwitch />
-          </header>
+        <ConfirmProvider>
+          <ScrollManager />
           <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/register" element={<Register />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/cabinet" element={<Cabinet />} />
-            <Route path="/profile/:id" element={<Profile />} />
-            <Route path="/profile/:id/test" element={<Quiz />} />
-            <Route path="/profile/:id/photos" element={<Photos />} />
-            <Route path="/claim/:token" element={<Claim />} />
-            <Route path="/candidates" element={<Candidates />} />
-            <Route path="/pairs" element={<Pairs />} />
-            <Route path="/inbox" element={<Inbox />} />
-            <Route path="/reset" element={<Reset />} />
-            <Route path="/admin/*" element={<Admin />} />
-            <Route path="*" element={<Home />} />
+            {/* Открытые страницы: общая шапка и подвал */}
+            <Route element={<PublicLayout />}>
+              <Route path="/" element={<Home />} />
+              <Route path="/rules" element={<Rules />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route path="/reset" element={<Reset />} />
+              <Route path="/claim/:token" element={<Claim />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+            {/* Кабинет: только для вошедших, с разделами */}
+            <Route element={<AppLayout />}>
+              <Route path="/cabinet" element={<Cabinet />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/profile/:id" element={<Profile />} />
+              <Route path="/profile/:id/test" element={<Quiz />} />
+              <Route path="/profile/:id/photos" element={<Photos />} />
+              <Route path="/candidates" element={<Candidates />} />
+              <Route path="/pairs" element={<Pairs />} />
+              <Route path="/inbox" element={<Inbox />} />
+            </Route>
+            {/* Панель менеджера. Позже переедет на отдельный адрес (admin.…) */}
+            <Route
+              path="/admin/*"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <Admin />
+                </Suspense>
+              }
+            />
           </Routes>
-        </main>
+        </ConfirmProvider>
       </SessionProvider>
     </BrowserRouter>
   )

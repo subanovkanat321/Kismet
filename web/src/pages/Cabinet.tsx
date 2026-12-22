@@ -1,54 +1,189 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { api, type ConsentText, type ProfileView, type Purpose } from '../api'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowRight, Bell, Camera, ClipboardList, HeartHandshake, ListChecks, Settings, UserRoundPlus, Users } from 'lucide-react'
+import { api, type PhotoItem, type ProfileView, type TestView } from '../api'
+import { nextStep, type Missing, type Progress, type Todo } from '../journey'
 import { useSession } from '../session'
-import { ErrorText, Field, useDateText, useErrorText, useOnMount } from '../ui'
+import { ErrorText, Field, Loading, useDateText, useErrorText, useOnMount } from '../ui'
 
 export default function Cabinet() {
+  const { me } = useSession()
+  return me?.role === 'REPRESENTATIVE' ? <RelativesCabinet /> : <OwnCabinet />
+}
+
+function OwnCabinet() {
   const { t } = useTranslation()
-  const { me, logout } = useSession()
-  if (!me) return <p>{t('common.loading')}</p>
-  if (me.role !== 'PARTICIPANT' && me.role !== 'REPRESENTATIVE') return <Navigate to="/login" replace />
+  const errorText = useErrorText()
+  const navigate = useNavigate()
+  const [progress, setProgress] = useState<Progress | null>()
+  const [error, setError] = useState<string>()
+
+  useOnMount(() => {
+    void (async () => {
+      try {
+        const profile = (await api.get<ProfileView[]>('/api/v1/profiles'))[0]
+        if (!profile) {
+          setProgress(null)
+          return
+        }
+        const [missing, test, photos] = await Promise.all([
+          api.get<Missing[]>(`/api/v1/profiles/${profile.id}/missing`),
+          api.get<TestView>(`/api/v1/profiles/${profile.id}/questions`),
+          api.get<PhotoItem[]>(`/api/v1/profiles/${profile.id}/photos`),
+        ])
+        setProgress({
+          profile,
+          missing: missing ?? [],
+          answered: test?.answered ?? 0,
+          total: test?.total ?? 0,
+          photos: (photos ?? []).filter((photo) => !photo.selfie).length,
+        })
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })()
+  })
+
+  async function create() {
+    setError(undefined)
+    try {
+      const created = await api.post<ProfileView>('/api/v1/profiles')
+      navigate(`/profile/${created.id}`)
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
+  const name = progress?.profile.fields.name
 
   return (
     <>
-      <h2>{t('cabinet.title')}</h2>
-      <p>{me.role === 'REPRESENTATIVE' ? t('cabinet.representative') : t('cabinet.participant')}</p>
-      {me.role === 'PARTICIPANT' && <Sections />}
-      <ProfileList representative={me.role === 'REPRESENTATIVE'} />
-      <ConsentList />
-      <PasswordForm />
-      <button className="button" type="button" onClick={() => void logout()}>
-        {t('common.logout')}
-      </button>
+      <header className="page-head">
+        <p className="eyebrow">{t('cabinet.title')}</p>
+        <h1>{name ? `${t('cab.hello')}, ${name}!` : `${t('cab.hello')}!`}</h1>
+        <p>{t('cabinet.participant')}</p>
+      </header>
+      <ErrorText>{error}</ErrorText>
+      {progress === undefined && !error && <Loading />}
+      {progress !== undefined && (
+        <div className="stack loose">
+          <Journey progress={progress} onCreate={() => void create()} />
+          {progress && <ProfileCard progress={progress} />}
+          <section>
+            <h2 className="section-title">{t('cab.sectionsTitle')}</h2>
+            <div className="tiles">
+              <Tile to="/candidates" icon={<Users />} title={t('nav.candidates')} text={t('cab.tiles.candidates')} />
+              <Tile to="/pairs" icon={<HeartHandshake />} title={t('nav.pairs')} text={t('cab.tiles.pairs')} />
+              <Tile to="/inbox" icon={<Bell />} title={t('nav.inbox')} text={t('cab.tiles.inbox')} />
+              <Tile to="/settings" icon={<Settings />} title={t('layout.settings')} text={t('cab.tiles.settings')} />
+            </div>
+          </section>
+        </div>
+      )}
     </>
   )
 }
 
-/** Переходы участника: кандидаты, пары, сообщения (с числом непрочитанных). */
-function Sections() {
+function Journey({ progress, onCreate }: { progress: Progress | null; onCreate: () => void }) {
   const { t } = useTranslation()
-  const [unread, setUnread] = useState(0)
-
-  useOnMount(() => {
-    api
-      .get<{ unread: number }>('/api/v1/notifications')
-      .then((inbox) => setUnread(inbox.unread))
-      .catch(() => undefined)
-  })
+  const { todo, step, fields } = nextStep(progress)
+  const id = progress?.profile.id
+  const steps = ['profile', 'test', 'photos', 'review', 'matching'] as const
+  const links: Partial<Record<Todo, string>> = {
+    profile: `/profile/${id}`,
+    test: `/profile/${id}/test`,
+    photos: `/profile/${id}/photos`,
+    submit: `/profile/${id}`,
+    returned: `/profile/${id}`,
+    hidden: `/profile/${id}`,
+    approved: '/candidates',
+  }
+  const text = t(`cab.todo.${todo}.text`, { count: fields, answered: progress?.answered, total: progress?.total })
 
   return (
-    <nav className="sections">
-      <Link to="/candidates">{t('nav.candidates')}</Link>
-      <Link to="/pairs">{t('nav.pairs')}</Link>
-      <Link to="/inbox">{unread > 0 ? <strong>{t('nav.inboxUnread', { count: unread })}</strong> : t('nav.inbox')}</Link>
-    </nav>
+    <section className="card journey" aria-labelledby="journey-title">
+      <h2 id="journey-title" className="visually-hidden">
+        {t('cab.journeyTitle')}
+      </h2>
+      <ol className="steps">
+        {steps.map((key, index) => (
+          <li
+            key={key}
+            className={index < step ? 'done' : index === step ? 'current' : undefined}
+            aria-current={index === step ? 'step' : undefined}
+          >
+            {t(`cab.step.${key}`)}
+          </li>
+        ))}
+      </ol>
+      <div className="todo">
+        <div>
+          <p className="eyebrow">{t('cab.next')}</p>
+          <h3>{t(`cab.todo.${todo}.title`)}</h3>
+          <p>{text}</p>
+          {todo === 'returned' && progress?.profile.returnReason && <p className="error">{progress.profile.returnReason}</p>}
+        </div>
+        {todo === 'create' ? (
+          <button className="button primary" type="button" onClick={onCreate}>
+            {t('cab.todo.create.action')}
+            <ArrowRight />
+          </button>
+        ) : (
+          links[todo] && (
+            <Link className="button primary" to={links[todo]}>
+              {t(`cab.todo.${todo}.action` as 'cab.todo.profile.action')}
+              <ArrowRight />
+            </Link>
+          )
+        )}
+      </div>
+    </section>
   )
 }
 
-/** Своя анкета участника или анкеты родных у представителя. */
-function ProfileList({ representative }: { representative: boolean }) {
+const statusTone = { DRAFT: '', SUBMITTED: 'warn', APPROVED: 'ok', RETURNED: 'danger' } as const
+
+function ProfileCard({ progress }: { progress: Progress }) {
+  const { t } = useTranslation()
+  const { profile, answered, total, photos } = progress
+  return (
+    <section className="card">
+      <div className="row">
+        <h2 className="section-title">{t('profile.number', { id: profile.id })}</h2>
+        <span className={`badge ${statusTone[profile.status]}`}>{t(`profile.status.${profile.status}`)}</span>
+      </div>
+      <div className="quick">
+        <Link to={`/profile/${profile.id}`}>
+          <ClipboardList />
+          <span>{t('profile.open')}</span>
+        </Link>
+        <Link to={`/profile/${profile.id}/test`}>
+          <ListChecks />
+          <span>{t('cab.testProgress', { answered, total })}</span>
+          <progress max={total || 1} value={answered} aria-hidden="true" />
+        </Link>
+        <Link to={`/profile/${profile.id}/photos`}>
+          <Camera />
+          <span>{t('cab.photosCount', { count: photos })}</span>
+        </Link>
+      </div>
+    </section>
+  )
+}
+
+function Tile({ to, icon, title, text }: { to: string; icon: ReactNode; title: string; text: string }) {
+  return (
+    <Link className="tile" to={to}>
+      <span className="icon-badge">{icon}</span>
+      <strong>{title}</strong>
+      <span>{text}</span>
+    </Link>
+  )
+}
+
+/** Кабинет представителя: анкеты родных, которые он начал. */
+function RelativesCabinet() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const dateText = useDateText()
@@ -64,170 +199,79 @@ function ProfileList({ representative }: { representative: boolean }) {
       .catch((e: unknown) => setError(errorText(e)))
   })
 
-  async function create(event?: FormEvent) {
-    event?.preventDefault()
+  async function create(event: FormEvent) {
+    event.preventDefault()
     setError(undefined)
     try {
-      const created = await api.post<ProfileView>('/api/v1/profiles', representative ? { ownerPhone: phone } : undefined)
+      const created = await api.post<ProfileView>('/api/v1/profiles', { ownerPhone: phone })
       navigate(`/profile/${created.id}`)
     } catch (e) {
       setError(errorText(e))
     }
   }
 
-  if (!profiles) return <ErrorText>{error}</ErrorText>
-
   return (
-    <section>
-      <h3>{representative ? t('profile.relatives.title') : t('profile.title')}</h3>
-      <ul className="list">
-        {profiles.map((profile) => (
-          <li key={profile.id}>
-            <strong>
-              {t('profile.number', { id: profile.id })}
-              {profile.fields.name ? ` · ${profile.fields.name}` : ''}
-            </strong>
-            <span>{t(`profile.status.${profile.status}`)}</span>
-            {!profile.claimed && profile.claimExpiresAt && (
-              <small>{t('profile.relatives.waiting', { date: dateText(profile.claimExpiresAt) })}</small>
-            )}
-            <span className="actions">
-              <Link to={`/profile/${profile.id}`}>{t('profile.open')}</Link>
-              <Link to={`/profile/${profile.id}/test`}>{t('profile.test')}</Link>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {!representative && profiles.length === 0 && (
-        <button className="button" type="button" onClick={() => void create()}>
-          {t('profile.create')}
-        </button>
+    <>
+      <header className="page-head">
+        <p className="eyebrow">{t('cabinet.title')}</p>
+        <h1>{t('profile.relatives.title')}</h1>
+        <p>
+          {t('cabinet.representative')} {t('cab.relativesLead')}
+        </p>
+      </header>
+      {!profiles && !error && <Loading />}
+      {profiles && (
+        <div className="stack loose">
+          {profiles.length === 0 && <p className="note">{t('cab.noRelatives')}</p>}
+          {profiles.length > 0 && (
+            <ul className="list">
+              {profiles.map((profile) => (
+                <li key={profile.id}>
+                  <div className="row" style={{ width: '100%' }}>
+                    <strong>
+                      {t('profile.number', { id: profile.id })}
+                      {profile.fields.name ? ` · ${profile.fields.name}` : ''}
+                    </strong>
+                    <span className={`badge ${statusTone[profile.status]}`}>{t(`profile.status.${profile.status}`)}</span>
+                  </div>
+                  {!profile.claimed && profile.claimExpiresAt && (
+                    <small>{t('profile.relatives.waiting', { date: dateText(profile.claimExpiresAt) })}</small>
+                  )}
+                  <span className="actions">
+                    <Link className="button small" to={`/profile/${profile.id}`}>
+                      {t('profile.open')}
+                    </Link>
+                    <Link className="button small" to={`/profile/${profile.id}/test`}>
+                      {t('profile.test')}
+                    </Link>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form className="card" onSubmit={create}>
+            <h2 className="section-title">
+              <UserRoundPlus aria-hidden="true" />
+              {t('profile.relatives.add')}
+            </h2>
+            <Field
+              label={t('profile.relatives.phone')}
+              hint={t('profile.relatives.phoneHint')}
+              name="ownerPhone"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+996 700 123 456"
+              required
+            />
+            <ErrorText>{error}</ErrorText>
+            <button className="button primary" type="submit">
+              {t('profile.relatives.add')}
+            </button>
+          </form>
+        </div>
       )}
-      {representative && (
-        <form onSubmit={create}>
-          <Field
-            label={t('profile.relatives.phone')}
-            hint={t('profile.relatives.phoneHint')}
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="+996 700 123 456"
-            required
-          />
-          <button className="button" type="submit">
-            {t('profile.relatives.add')}
-          </button>
-        </form>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </section>
-  )
-}
-
-function ConsentList() {
-  const { t, i18n } = useTranslation()
-  const errorText = useErrorText()
-  const [texts, setTexts] = useState<ConsentText[]>([])
-  const [given, setGiven] = useState<Purpose[]>([])
-  const [error, setError] = useState<string>()
-
-  const load = useCallback(async () => {
-    try {
-      const [allTexts, mine] = await Promise.all([
-        api.get<ConsentText[]>('/api/v1/consents/texts'),
-        api.get<{ purpose: Purpose }[]>('/api/v1/consents'),
-      ])
-      setTexts(allTexts)
-      setGiven(mine.map((consent) => consent.purpose))
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }, [errorText])
-
-  useOnMount(() => void load())
-
-  async function toggle(purpose: Purpose, give: boolean) {
-    if (!give && !window.confirm(t('cabinet.withdrawWarning'))) return
-    setError(undefined)
-    try {
-      if (give) await api.put(`/api/v1/consents/${purpose}`)
-      else await api.delete(`/api/v1/consents/${purpose}`)
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
-
-  return (
-    <section>
-      <h3>{t('cabinet.consents')}</h3>
-      <ul className="list">
-        {texts.map((text) => {
-          const has = given.includes(text.purpose)
-          return (
-            <li key={text.purpose}>
-              <strong>{t(`purpose.${text.purpose}`)}</strong> · {has ? t('cabinet.consentGiven') : t('cabinet.consentNotGiven')}
-              <small>{i18n.language === 'ky' ? text.textKy : text.textRu}</small>
-              <button className="button small" type="button" onClick={() => void toggle(text.purpose, !has)}>
-                {has ? t('cabinet.withdraw') : t('cabinet.give')}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-      <ErrorText>{error}</ErrorText>
-    </section>
-  )
-}
-
-function PasswordForm() {
-  const { t } = useTranslation()
-  const errorText = useErrorText()
-  const [currentPassword, setCurrent] = useState('')
-  const [newPassword, setNew] = useState('')
-  const [error, setError] = useState<string>()
-  const [done, setDone] = useState(false)
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    setError(undefined)
-    setDone(false)
-    try {
-      await api.post('/api/v1/auth/password', { currentPassword, newPassword })
-      setCurrent('')
-      setNew('')
-      setDone(true)
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
-
-  return (
-    <form onSubmit={submit}>
-      <h3>{t('cabinet.changePassword')}</h3>
-      <Field
-        label={t('cabinet.currentPassword')}
-        type="password"
-        value={currentPassword}
-        onChange={(e) => setCurrent(e.target.value)}
-        autoComplete="current-password"
-        required
-      />
-      <Field
-        label={t('cabinet.newPassword')}
-        hint={t('register.passwordHint')}
-        type="password"
-        value={newPassword}
-        onChange={(e) => setNew(e.target.value)}
-        autoComplete="new-password"
-        minLength={8}
-        required
-      />
-      <ErrorText>{error}</ErrorText>
-      {done && <p className="ok">{t('cabinet.passwordChanged')}</p>}
-      <button className="button" type="submit">
-        {t('common.save')}
-      </button>
-    </form>
+      {!profiles && <ErrorText>{error}</ErrorText>}
+    </>
   )
 }

@@ -1,0 +1,99 @@
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, Navigate, NavLink, Outlet, useLocation, useOutletContext } from 'react-router-dom'
+import { Bell, HeartHandshake, House, Settings, Users } from 'lucide-react'
+import { api } from '../api'
+import { LogoMark } from '../brand'
+import { useSession } from '../session'
+import { LanguageSwitch, Loading } from '../ui'
+
+interface AppContext {
+  /** Пересчитать число непрочитанных сообщений (после того как их прочли). */
+  refreshUnread: () => void
+}
+
+export function useApp() {
+  return useOutletContext<AppContext>()
+}
+
+/**
+ * Оболочка кабинета: шапка с разделами на широком экране и панель вкладок внизу на телефоне.
+ * Сюда попадает только вошедший участник или представитель; менеджера ведём в его панель.
+ */
+export default function AppLayout() {
+  const { t } = useTranslation()
+  const { me } = useSession()
+  const { pathname } = useLocation()
+  const [unread, setUnread] = useState(0)
+  const signedIn = me?.role === 'PARTICIPANT' || me?.role === 'REPRESENTATIVE'
+
+  const refreshUnread = useCallback(() => {
+    api
+      .get<{ unread?: number }>('/api/v1/notifications')
+      .then((inbox) => setUnread(inbox?.unread ?? 0))
+      .catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    if (signedIn) refreshUnread()
+  }, [signedIn, pathname, refreshUnread])
+
+  if (!me) return <Loading />
+  if (me.role === 'MANAGER' || me.role === 'CHIEF_MANAGER') return <Navigate to="/admin" replace />
+  if (!signedIn) return <Navigate to="/login" replace />
+
+  const links: { to: string; label: string; icon: ReactNode; count?: number }[] = [
+    { to: '/cabinet', label: t('layout.cabinet'), icon: <House /> },
+    ...(me.role === 'PARTICIPANT'
+      ? [
+          { to: '/candidates', label: t('nav.candidates'), icon: <Users /> },
+          { to: '/pairs', label: t('nav.pairs'), icon: <HeartHandshake /> },
+        ]
+      : []),
+    { to: '/inbox', label: t('nav.inbox'), icon: <Bell />, count: unread },
+    { to: '/settings', label: t('layout.settings'), icon: <Settings /> },
+  ]
+
+  const items = links.map((link) => (
+    <NavLink key={link.to} to={link.to}>
+      {link.icon}
+      <span>{link.label}</span>
+      {link.count ? (
+        <span className="badge count" aria-label={t('nav.inboxUnread', { count: link.count })}>
+          {link.count}
+        </span>
+      ) : null}
+    </NavLink>
+  ))
+
+  return (
+    <>
+      <a className="skip-link" href="#main">
+        {t('ui.skip')}
+      </a>
+      <header className="site-header">
+        <div className="container bar">
+          <Link className="brand" to="/cabinet">
+            <LogoMark />
+            {t('appName')}
+          </Link>
+          <nav className="site-nav" aria-label={t('layout.appNav')}>
+            {items}
+          </nav>
+          <LanguageSwitch />
+        </div>
+      </header>
+      <main id="main" className="app-main">
+        <div className="container narrow">
+          {/* Код страницы подгружается отдельно; шапка и меню при этом остаются на месте */}
+          <Suspense fallback={<Loading />}>
+            <Outlet context={{ refreshUnread } satisfies AppContext} />
+          </Suspense>
+        </div>
+      </main>
+      <nav className="tabbar" aria-label={t('layout.appNav')}>
+        {items}
+      </nav>
+    </>
+  )
+}

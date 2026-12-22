@@ -1,15 +1,33 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
-import { api, type PairView, type ProfileView } from '../api'
-import { CandidateFacts, ReportForm } from '../match'
-import { ErrorText, useErrorText, useOnMount } from '../ui'
+import { Ban, CircleStop, Flag, HeartHandshake, Phone, ShieldAlert } from 'lucide-react'
+import { api, type PairStage, type PairView, type ProfileView } from '../api'
+import { CandidateFacts, PersonHead, ReportForm } from '../match'
+import { Empty, ErrorText, Loading, OkText, PageHead, useConfirm, useErrorText, useOnMount } from '../ui'
 import { MatchTopics } from './Candidates'
+
+// Сколько шагов пути пройдено на каждой стадии: интерес → звонок менеджера → телефон открыт
+const stepsDone: Record<PairStage, number> = { CALLING: 1, PAUSED: 1, ESCALATED: 1, INTRODUCED: 3, ENGAGED: 3, CLOSED: 0 }
+const stageTone: Record<PairStage, string> = {
+  CALLING: 'teal',
+  PAUSED: 'warn',
+  ESCALATED: 'warn',
+  INTRODUCED: 'ok',
+  ENGAGED: 'ok',
+  CLOSED: '',
+}
+
+interface Question {
+  title: string
+  text: string
+  confirmLabel: string
+}
 
 /** Пары человека. Что показать, решает сервер по стадии пары: здесь нет ни одной проверки «можно ли». */
 export default function Pairs() {
   const { t } = useTranslation()
   const errorText = useErrorText()
+  const confirm = useConfirm()
   const [pairs, setPairs] = useState<PairView[]>()
   const [myProfile, setMyProfile] = useState<number>()
   const [reporting, setReporting] = useState<number>()
@@ -18,7 +36,7 @@ export default function Pairs() {
 
   const load = useCallback(async () => {
     try {
-      setPairs(await api.get<PairView[]>('/api/v1/pairs'))
+      setPairs((await api.get<PairView[]>('/api/v1/pairs')) ?? [])
     } catch (e) {
       setError(errorText(e))
     }
@@ -32,8 +50,8 @@ export default function Pairs() {
       .catch(() => undefined)
   })
 
-  async function act(url: string, body?: unknown, confirmText?: string, done?: string) {
-    if (confirmText && !window.confirm(confirmText)) return
+  async function act(url: string, body?: unknown, question?: Question, done?: string) {
+    if (question && !(await confirm({ ...question, danger: true }))) return
     setError(undefined)
     setMessage(undefined)
     try {
@@ -45,103 +63,151 @@ export default function Pairs() {
     }
   }
 
-  if (!pairs) return error ? <ErrorText>{error}</ErrorText> : <p>{t('common.loading')}</p>
+  const steps = ['interest', 'call', 'phone'] as const
 
   return (
     <>
-      <h2>{t('pairs.title')}</h2>
-      {message && <p className="ok">{message}</p>}
-      <ErrorText>{error}</ErrorText>
-      {pairs.length === 0 && <p className="note">{t('pairs.empty')}</p>}
-      {pairs.map((pair) => (
-        <article className="card" key={pair.id}>
-          <h3>{t('pairs.with', { id: pair.otherNumber })}</h3>
-          <p className={pair.stage === 'INTRODUCED' || pair.stage === 'ENGAGED' ? 'ok' : 'note'}>{t(`pairs.stage.${pair.stage}`)}</p>
-          {pair.phone && (
-            <dl className="facts">
-              <div>
-                <dt>{t('pairs.phone')}</dt>
-                <dd>
-                  <a href={`tel:${pair.phone}`}>{pair.phone}</a>
-                </dd>
-              </div>
-              {pair.companionPhone && (
-                <div>
-                  <dt>{t('pairs.companion')}</dt>
-                  <dd>
-                    <a href={`tel:${pair.companionPhone}`}>{pair.companionPhone}</a>
-                  </dd>
+      <PageHead title={t('pairs.title')} />
+      {!pairs && (error ? <ErrorText>{error}</ErrorText> : <Loading />)}
+      {pairs && (
+        <div className="stack loose">
+          <OkText>{message}</OkText>
+          <ErrorText>{error}</ErrorText>
+          {pairs.length === 0 && <Empty icon={<HeartHandshake />}>{t('pairs.empty')}</Empty>}
+          {pairs.map((pair) => (
+            <article className={`card person ${pair.stage === 'CLOSED' ? 'closed' : ''}`} key={pair.id}>
+              <PersonHead
+                title={pair.other?.name ?? t('match.number', { id: pair.otherNumber })}
+                profile={pair.other?.general}
+                percent={pair.match?.percent}
+              >
+                {pair.other?.name && <p className="note">{t('match.number', { id: pair.otherNumber })}</p>}
+                <span className={`badge ${stageTone[pair.stage]}`}>{t(`app.stage.${pair.stage}`)}</span>
+              </PersonHead>
+
+              {pair.stage !== 'CLOSED' && (
+                <ol className="steps" aria-label={t('pairs.with', { id: pair.otherNumber })}>
+                  {steps.map((step, index) => (
+                    <li
+                      key={step}
+                      className={index < stepsDone[pair.stage] ? 'done' : index === stepsDone[pair.stage] ? 'current' : undefined}
+                    >
+                      {t(`app.pairSteps.${step}`)}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <p className={pair.stage === 'INTRODUCED' || pair.stage === 'ENGAGED' ? 'ok' : 'callout'}>{t(`pairs.stage.${pair.stage}`)}</p>
+
+              {pair.phone && (
+                <div className="phone-box">
+                  <div>
+                    <span className="field-label">{t('pairs.phone')}</span>
+                    <a className="phone-number" href={`tel:${pair.phone}`}>
+                      {pair.phone}
+                    </a>
+                  </div>
+                  <a className="button primary" href={`tel:${pair.phone}`}>
+                    <Phone />
+                    {t('app.call')}
+                  </a>
+                  {pair.companionPhone && (
+                    <div className="companion">
+                      <span className="field-label">{t('pairs.companion')}</span>
+                      <a href={`tel:${pair.companionPhone}`}>{pair.companionPhone}</a>
+                    </div>
+                  )}
                 </div>
               )}
-            </dl>
-          )}
-          {pair.phone && <p className="note">{t('pairs.safety')}</p>}
-          {pair.askMet && (
-            <div className="report">
-              <h4>{t('pairs.askMet')}</h4>
-              <span className="actions">
-                {(['YES', 'NOT_YET', 'NO'] as const).map((answer) => (
-                  <button
-                    key={answer}
-                    className="button small"
-                    type="button"
-                    onClick={() => void act(`/api/v1/pairs/${pair.id}/met`, { answer }, undefined, t('pairs.metSaved'))}
-                  >
-                    {t(`pairs.met.${answer}`)}
-                  </button>
+              {pair.phone && (
+                <p className="callout gold">
+                  <ShieldAlert aria-hidden="true" />
+                  <span>{t('pairs.safety')}</span>
+                </p>
+              )}
+
+              {pair.askMet && (
+                <div className="report">
+                  <h4>{t('pairs.askMet')}</h4>
+                  <span className="actions">
+                    {(['YES', 'NOT_YET', 'NO'] as const).map((answer) => (
+                      <button
+                        key={answer}
+                        className="button small"
+                        type="button"
+                        onClick={() => void act(`/api/v1/pairs/${pair.id}/met`, { answer }, undefined, t('pairs.metSaved'))}
+                      >
+                        {t(`pairs.met.${answer}`)}
+                      </button>
+                    ))}
+                  </span>
+                  <small className="note">{t('pairs.metNote')}</small>
+                </div>
+              )}
+
+              {pair.photoIds.length > 0 && (
+                <div className="photo-grid">
+                  {pair.photoIds.map((id, index) => (
+                    <figure key={id}>
+                      <img src={`/api/v1/photos/${id}`} alt={t('app.otherPhotoAlt', { id: pair.otherNumber, n: index + 1 })} />
+                    </figure>
+                  ))}
+                </div>
+              )}
+              {pair.other && <CandidateFacts profile={pair.other.general} paired={pair.other} />}
+              {pair.match && <MatchTopics key={myProfile ?? 0} match={pair.match} myProfile={myProfile} />}
+
+              {pair.other &&
+                (reporting === pair.id ? (
+                  <ReportForm
+                    profileNumber={pair.otherNumber}
+                    onCancel={() => setReporting(undefined)}
+                    onDone={() => {
+                      setReporting(undefined)
+                      setMessage(t('report.sent'))
+                      void load()
+                    }}
+                  />
+                ) : (
+                  <div className="actions person-actions">
+                    <button
+                      className="button small"
+                      type="button"
+                      onClick={() =>
+                        void act(`/api/v1/pairs/${pair.id}/stop`, undefined, {
+                          title: t('app.stopTitle'),
+                          text: t('app.stopText'),
+                          confirmLabel: t('pairs.stop'),
+                        })
+                      }
+                    >
+                      <CircleStop />
+                      {t('pairs.stop')}
+                    </button>
+                    <button
+                      className="button small"
+                      type="button"
+                      onClick={() =>
+                        void act(`/api/v1/blocks/${pair.otherNumber}`, undefined, {
+                          title: t('app.blockTitle'),
+                          text: t('app.blockText'),
+                          confirmLabel: t('pairs.block'),
+                        })
+                      }
+                    >
+                      <Ban />
+                      {t('pairs.block')}
+                    </button>
+                    <button className="button quiet small" type="button" onClick={() => setReporting(pair.id)}>
+                      <Flag />
+                      {t('pairs.report')}
+                    </button>
+                  </div>
                 ))}
-              </span>
-              <small>{t('pairs.metNote')}</small>
-            </div>
-          )}
-          {pair.photoIds.length > 0 && (
-            <div className="photos">
-              {pair.photoIds.map((id) => (
-                <figure key={id}>
-                  <img src={`/api/v1/photos/${id}`} alt="" />
-                </figure>
-              ))}
-            </div>
-          )}
-          {pair.other && <CandidateFacts profile={pair.other.general} paired={pair.other} />}
-          {pair.match && <MatchTopics key={myProfile ?? 0} match={pair.match} myProfile={myProfile} />}
-          {pair.other &&
-            (reporting === pair.id ? (
-              <ReportForm
-                profileNumber={pair.otherNumber}
-                onCancel={() => setReporting(undefined)}
-                onDone={() => {
-                  setReporting(undefined)
-                  setMessage(t('report.sent'))
-                  void load()
-                }}
-              />
-            ) : (
-              <span className="actions">
-                <button
-                  className="button small"
-                  type="button"
-                  onClick={() => void act(`/api/v1/pairs/${pair.id}/stop`, undefined, t('pairs.stopConfirm'))}
-                >
-                  {t('pairs.stop')}
-                </button>
-                <button
-                  className="button small"
-                  type="button"
-                  onClick={() => void act(`/api/v1/blocks/${pair.otherNumber}`, undefined, t('pairs.blockConfirm'))}
-                >
-                  {t('pairs.block')}
-                </button>
-                <button className="button small" type="button" onClick={() => setReporting(pair.id)}>
-                  {t('pairs.report')}
-                </button>
-              </span>
-            ))}
-        </article>
-      ))}
-      <p>
-        <Link to="/cabinet">{t('nav.cabinet')}</Link>
-      </p>
+            </article>
+          ))}
+        </div>
+      )}
     </>
   )
 }

@@ -2,8 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type ConsentText, type Purpose } from '../api'
+import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
-import { Check, ErrorText, Field, useErrorText } from '../ui'
+import { Check, ErrorText, Field, PasswordField, useErrorText } from '../ui'
 
 export default function Register() {
   const { t, i18n } = useTranslation()
@@ -46,77 +47,84 @@ export default function Register() {
   }
 
   return (
-    <form onSubmit={submit}>
-      <h2>{t('register.title')}</h2>
-      <Field
-        label={t('register.inviteCode')}
-        hint={t('register.inviteHint')}
-        value={inviteCode}
-        onChange={(e) => setInviteCode(e.target.value)}
-        autoCapitalize="characters"
-        autoComplete="off"
-        required
-      />
-      <Field
-        label={t('common.phone')}
-        type="tel"
-        placeholder="0700 123 456"
-        value={phone}
-        onChange={(e) => setPhone(e.target.value)}
-        autoComplete="tel"
-        required
-      />
-      <Field
-        label={t('common.password')}
-        hint={t('register.passwordHint')}
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        autoComplete="new-password"
-        minLength={8}
-        required
-      />
-      <fieldset>
-        <legend>{t('register.forWhom')}</legend>
-        <label className="check">
-          <input type="radio" name="forWhom" checked={!forRelative} onChange={() => setForRelative(false)} />
-          <span>{t('register.forSelf')}</span>
-        </label>
-        <label className="check">
-          <input type="radio" name="forWhom" checked={forRelative} onChange={() => setForRelative(true)} />
-          <span>{t('register.forRelative')}</span>
-        </label>
-      </fieldset>
-      <Check
-        label={forRelative ? t('register.adultRelative') : t('register.adult')}
-        checked={adult}
-        onChange={(e) => setAdult(e.target.checked)}
-        required
-      />
-      <Check
-        label={forRelative ? t('register.notMarriedRelative') : t('register.notMarried')}
-        checked={notMarried}
-        onChange={(e) => setNotMarried(e.target.checked)}
-        required
-      />
-      {profileText && (
+    <AuthShell title={t('register.title')} lead={t('auth.registerLead')} quote={t('auth.artRegister')}>
+      <form onSubmit={submit}>
+        <Field
+          label={t('register.inviteCode')}
+          hint={t('register.inviteHint')}
+          name="inviteCode"
+          value={inviteCode}
+          onChange={(e) => setInviteCode(e.target.value)}
+          autoCapitalize="characters"
+          autoComplete="off"
+          required
+        />
+        <Field
+          label={t('common.phone')}
+          name="phone"
+          type="tel"
+          placeholder="0700 123 456"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          autoComplete="tel"
+          required
+        />
+        <PasswordField
+          label={t('common.password')}
+          hint={t('register.passwordHint')}
+          name="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="new-password"
+          minLength={8}
+          required
+        />
         <fieldset>
-          <legend>{t('register.consent')}</legend>
+          <legend>{t('register.forWhom')}</legend>
+          <div className="chips">
+            <label className="chip">
+              <input type="radio" name="forWhom" checked={!forRelative} onChange={() => setForRelative(false)} />
+              <span>{t('register.forSelf')}</span>
+            </label>
+            <label className="chip">
+              <input type="radio" name="forWhom" checked={forRelative} onChange={() => setForRelative(true)} />
+              <span>{t('register.forRelative')}</span>
+            </label>
+          </div>
+        </fieldset>
+        <div className="stack tight">
           <Check
-            label={i18n.language === 'ky' ? profileText.textKy : profileText.textRu}
-            checked={consents.includes('PROFILE')}
-            onChange={(e) => setConsents(e.target.checked ? ['PROFILE'] : [])}
+            label={forRelative ? t('register.adultRelative') : t('register.adult')}
+            checked={adult}
+            onChange={(e) => setAdult(e.target.checked)}
             required
           />
-        </fieldset>
-      )}
-      <ErrorText>{error}</ErrorText>
-      <button className="button primary" type="submit" disabled={busy}>
-        {t('register.submit')}
-      </button>
+          <Check
+            label={forRelative ? t('register.notMarriedRelative') : t('register.notMarried')}
+            checked={notMarried}
+            onChange={(e) => setNotMarried(e.target.checked)}
+            required
+          />
+        </div>
+        {profileText && (
+          <fieldset className="callout gold consent-box">
+            <legend className="visually-hidden">{t('register.consent')}</legend>
+            <Check
+              label={i18n.language === 'ky' ? profileText.textKy : profileText.textRu}
+              checked={consents.includes('PROFILE')}
+              onChange={(e) => setConsents(e.target.checked ? ['PROFILE'] : [])}
+              required
+            />
+          </fieldset>
+        )}
+        <ErrorText>{error}</ErrorText>
+        <button className="button primary large wide" type="submit" disabled={busy}>
+          {t('register.submit')}
+        </button>
+      </form>
       <p className="note">
         {t('register.haveAccount')} <Link to="/login">{t('home.login')}</Link>
       </p>
-    </form>
+    </AuthShell>
   )
 }

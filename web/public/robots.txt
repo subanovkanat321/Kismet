@@ -1,0 +1,13 @@
+# Открытые страницы можно показывать в поиске. Личные разделы и API — нет:
+# без входа там всё равно пусто, а в выдаче они только путают.
+User-agent: *
+Disallow: /api/
+Disallow: /admin
+Disallow: /cabinet
+Disallow: /settings
+Disallow: /profile/
+Disallow: /candidates
+Disallow: /pairs
+Disallow: /inbox
+Disallow: /claim/
+Disallow: /reset

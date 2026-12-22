@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
-import { ErrorText, Field, useErrorText } from '../ui'
+import { ErrorText, Field, PasswordField, useErrorText } from '../ui'
 
 export default function Login() {
   const { t } = useTranslation()
@@ -31,36 +32,41 @@ export default function Login() {
   }
 
   return (
-    <form onSubmit={submit}>
-      <h2>{t('login.title')}</h2>
-      <Field
-        label={t('common.phone')}
-        type="tel"
-        placeholder="0700 123 456"
-        value={phone}
-        onChange={(e) => setPhone(e.target.value)}
-        autoComplete="tel"
-        required
-      />
-      <Field
-        label={t('common.password')}
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        autoComplete="current-password"
-        required
-      />
-      <ErrorText>{error}</ErrorText>
-      <button className="button primary" type="submit" disabled={busy}>
-        {t('login.submit')}
-      </button>
-      <p className="note">
-        {t('login.noAccount')} <Link to="/register">{t('home.register')}</Link>
-      </p>
-      <p className="note">{t('login.forgot')}</p>
-      <p>
-        <Link to="/reset">{t('reset.link')}</Link>
-      </p>
-    </form>
+    <AuthShell title={t('login.title')} lead={t('auth.loginLead')} quote={t('auth.artLogin')}>
+      <form onSubmit={submit}>
+        <Field
+          label={t('common.phone')}
+          name="phone"
+          type="tel"
+          placeholder="0700 123 456"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          autoComplete="tel"
+          required
+        />
+        <PasswordField
+          label={t('common.password')}
+          name="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          required
+        />
+        <ErrorText>{error}</ErrorText>
+        <button className="button primary large wide" type="submit" disabled={busy}>
+          {t('login.submit')}
+        </button>
+      </form>
+      <div className="stack tight">
+        <p>
+          <Link to="/reset">{t('reset.link')}</Link>
+        </p>
+        <p className="note">{t('login.forgot')}</p>
+      </div>
+      <p className="divider">{t('login.noAccount')}</p>
+      <Link className="button wide" to="/register">
+        {t('home.register')}
+      </Link>
+    </AuthShell>
   )
 }

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import i18n from './i18n'
@@ -10,15 +10,32 @@ function respond(status: number, body?: unknown) {
   return Promise.resolve(new Response(body === undefined ? null : JSON.stringify(body), { status }))
 }
 
+const nobody = { id: null, role: null, mustChangePassword: false }
+const participant = { id: 7, role: 'PARTICIPANT', mustChangePassword: false }
+const consentTexts = [
+  { purpose: 'RELIGION', version: 1, textRu: 'Согласен на ответы о религии', textKy: 'Дин жөнүндө жоопторго макулмун' },
+  { purpose: 'PROFILE', version: 1, textRu: 'Согласен на анкету', textKy: 'Анкетага макулмун' },
+]
+
+/** Открыть сайт по адресу так, как это сделал бы браузер. state — то, что передаёт переход внутри сайта. */
+function open(path: string, state?: unknown) {
+  window.history.pushState(state === undefined ? {} : { usr: state, key: 'test', idx: 0 }, '', path)
+  render(<App />)
+}
+
+function requestsTo(url: string, method?: string) {
+  return fetchMock.mock.calls.filter(([calledUrl, options]) => calledUrl === url && (!method || options?.method === method))
+}
+
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
+  // jsdom не умеет прокручивать страницу; сайт прокручивает её наверх при переходе
+  vi.stubGlobal('scrollTo', vi.fn())
   fetchMock.mockImplementation((url: string) => {
-    if (url === '/api/v1/auth/me') return respond(200, { id: null, role: null, mustChangePassword: false })
-    if (url === '/api/v1/consents/texts')
-      return respond(200, [{ purpose: 'PROFILE', version: 1, textRu: 'Согласен на анкету', textKy: 'Анкетага макулмун' }])
+    if (url === '/api/v1/auth/me') return respond(200, nobody)
+    if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
     return respond(404, {})
   })
-  window.history.pushState({}, '', '/')
 })
 
 afterEach(async () => {
@@ -28,23 +45,39 @@ afterEach(async () => {
 })
 
 test('по умолчанию русский, кнопка переключает на киргизский и запоминает выбор', async () => {
-  render(<App />)
-  expect(screen.getByText('Знакомства для брака')).toBeTruthy()
+  open('/')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Найдите того, с кем совпадает главное')
+  expect(screen.getByRole('button', { name: 'Русский' }).getAttribute('aria-pressed')).toBe('true')
 
   fireEvent.click(screen.getByRole('button', { name: 'Кыргызча' }))
 
   expect(await screen.findByText('Нике үчүн таанышуу')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Кыргызча' }).getAttribute('aria-pressed')).toBe('true')
   expect(document.documentElement.lang).toBe('ky')
+  expect(document.title).toBe('Kismet — Нике үчүн таанышуу')
   expect(localStorage.getItem('kismet.language')).toBe('ky')
 })
 
+test('на главной сказано, что анкеты вымышленные: сайт ещё в разработке', () => {
+  open('/')
+  expect(screen.getByText('Сайт в разработке. Все анкеты сейчас вымышленные.')).toBeTruthy()
+})
+
+test('после удаления аккаунта главная подтверждает, что данные стёрты', () => {
+  open('/', { deleted: true })
+  expect(screen.getByRole('status').textContent).toBe('Аккаунт удалён. Ваши данные стёрты.')
+})
+
+test('несуществующий адрес — страница «не найдено» со ссылкой на главную', () => {
+  open('/no-such-page')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Такой страницы нет')
+  expect(screen.getByRole('link', { name: 'На главную' }).getAttribute('href')).toBe('/')
+})
+
 test('ошибка входа показывается текстом на выбранном языке, а не кодом', async () => {
-  window.history.pushState({}, '', '/login')
-  render(<App />)
+  open('/login')
   fetchMock.mockImplementation((url: string) =>
-    url === '/api/v1/auth/login'
-      ? respond(429, { code: 'auth.too_many_attempts', retryAfterSeconds: 31 })
-      : respond(200, { id: null, role: null, mustChangePassword: false }),
+    url === '/api/v1/auth/login' ? respond(429, { code: 'auth.too_many_attempts', retryAfterSeconds: 31 }) : respond(200, nobody),
   )
 
   fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
@@ -52,35 +85,126 @@ test('ошибка входа показывается текстом на вы�
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
 
   expect((await screen.findByRole('alert')).textContent).toBe('Слишком много попыток. Подождите 31 с.')
-  const [, options] = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/login')!
+  const [[, options]] = requestsTo('/api/v1/auth/login')
   expect(JSON.parse(options.body)).toEqual({ phone: '0700123456', password: 'wrong-password' })
 })
 
+test('кнопка-глаз показывает и снова прячет пароль', () => {
+  open('/login')
+  const password = screen.getByLabelText('Пароль') as HTMLInputElement
+  expect(password.type).toBe('password')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Показать пароль' }))
+  expect(password.type).toBe('text')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Скрыть пароль' }))
+  expect(password.type).toBe('password')
+})
+
 test('регистрация отправляет согласие и ведёт в кабинет', async () => {
-  window.history.pushState({}, '', '/register')
-  render(<App />)
+  open('/register')
   let registered = false
   fetchMock.mockImplementation((url: string) => {
     if (url === '/api/v1/auth/register') {
       registered = true
-      return respond(201, { id: 7, role: 'PARTICIPANT', mustChangePassword: false })
+      return respond(201, participant)
     }
-    if (url === '/api/v1/auth/me')
-      return respond(200, registered ? { id: 7, role: 'PARTICIPANT', mustChangePassword: false } : { id: null, role: null })
-    if (url === '/api/v1/consents/texts')
-      return respond(200, [{ purpose: 'PROFILE', version: 1, textRu: 'Согласен на анкету', textKy: 'Анкетага макулмун' }])
+    if (url === '/api/v1/auth/me') return respond(200, registered ? participant : nobody)
+    if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
+    if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 0 })
     return respond(200, [])
   })
 
   fireEvent.change(screen.getByLabelText(/Код приглашения/), { target: { value: 'ABCD2345' } })
   fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
-  fireEvent.change(screen.getByLabelText(/Пароль/), { target: { value: 'long-password-1' } })
+  fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'long-password-1' } })
   fireEvent.click(screen.getByLabelText('Мне есть 18 лет'))
   fireEvent.click(screen.getByLabelText('Я сейчас не в браке'))
   fireEvent.click(await screen.findByLabelText('Согласен на анкету'))
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))
 
-  expect(await screen.findByText('Вы вошли как участник.')).toBeTruthy()
-  const [, options] = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/register')!
+  // Анкеты ещё нет — кабинет сразу говорит, с чего начать
+  expect(await screen.findByRole('heading', { name: 'Заполните анкету' })).toBeTruthy()
+  expect(window.location.pathname).toBe('/cabinet')
+  const [[, options]] = requestsTo('/api/v1/auth/register')
   expect(JSON.parse(options.body)).toMatchObject({ inviteCode: 'ABCD2345', forRelative: false, consents: ['PROFILE'] })
+})
+
+test('регистрация для родственника меняет вопросы и отправляет forRelative', async () => {
+  open('/register')
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/v1/auth/register') return respond(422, { code: 'invite.invalid' })
+    if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
+    return respond(200, nobody)
+  })
+
+  fireEvent.click(screen.getByLabelText('Для родственника'))
+  fireEvent.change(screen.getByLabelText(/Код приглашения/), { target: { value: 'ABCD2345' } })
+  fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
+  fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'long-password-1' } })
+  fireEvent.click(screen.getByLabelText('Моему родственнику есть 18 лет'))
+  fireEvent.click(screen.getByLabelText('Мой родственник сейчас не в браке'))
+  fireEvent.click(await screen.findByLabelText('Согласен на анкету'))
+  fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))
+
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  const [[, options]] = requestsTo('/api/v1/auth/register')
+  expect(JSON.parse(options.body)).toMatchObject({ forRelative: true })
+})
+
+test('кабинет без входа не открывается: человек попадает на страницу входа', async () => {
+  open('/cabinet')
+  expect(await screen.findByRole('heading', { name: 'Вход' })).toBeTruthy()
+  expect(window.location.pathname).toBe('/login')
+})
+
+test('согласие отзывается только после подтверждения в своём окне', async () => {
+  let given = ['PROFILE', 'RELIGION']
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/v1/auth/me') return respond(200, participant)
+    if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
+    if (url === '/api/v1/consents') return respond(200, given.map((purpose) => ({ purpose })))
+    if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 2 })
+    if (url === '/api/v1/consents/RELIGION' && options?.method === 'DELETE') {
+      given = ['PROFILE']
+      return respond(204)
+    }
+    return respond(200, [])
+  })
+  open('/settings')
+
+  // Обязательное согласие стоит первым, как бы ни ответил сервер
+  const items = await screen.findAllByRole('listitem')
+  const consents = items.filter((item) => within(item).queryByText(/Согласен на/))
+  expect(consents.map((item) => within(item).getByRole('strong').textContent)).toEqual(['Анкета и подбор', 'Ответы о религии'])
+
+  const religion = consents[1]
+  fireEvent.click(within(religion).getByRole('button', { name: 'Отозвать' }))
+  let dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByRole('heading').textContent).toBe('Отозвать согласие «Ответы о религии»?')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(requestsTo('/api/v1/consents/RELIGION', 'DELETE')).toHaveLength(0)
+
+  fireEvent.click(within(religion).getByRole('button', { name: 'Отозвать' }))
+  dialog = await screen.findByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Отозвать' }))
+  await waitFor(() => expect(requestsTo('/api/v1/consents/RELIGION', 'DELETE')).toHaveLength(1))
+  expect(await within(religion).findByText('Не дано')).toBeTruthy()
+})
+
+test('число непрочитанных сообщений видно в меню', async () => {
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/v1/auth/me') return respond(200, participant)
+    if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 2 })
+    if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
+    return respond(200, [])
+  })
+  open('/settings')
+  // Ссылок две: в верхнем меню и в нижней панели на телефоне — число должно быть на обеих
+  await waitFor(() => {
+    const links = screen.getAllByRole('link', { name: /Сообщения/ })
+    expect(links).toHaveLength(2)
+    for (const link of links) expect(link.textContent).toContain('2')
+  })
 })

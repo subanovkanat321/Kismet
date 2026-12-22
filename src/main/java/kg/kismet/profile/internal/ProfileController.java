@@ -59,6 +59,12 @@ class ProfileController {
 		return service.save(user, id, draft);
 	}
 
+	/** Что ещё нужно заполнить перед отправкой на проверку. */
+	@GetMapping("/{id}/missing")
+	List<java.util.Map<String, String>> missing(@AuthenticationPrincipal CurrentUser user, @PathVariable long id) {
+		return service.missing(user, id);
+	}
+
 	@PostMapping("/{id}/submit")
 	ProfileService.View submit(@AuthenticationPrincipal CurrentUser user, @PathVariable long id) {
 		return service.submit(user, id);

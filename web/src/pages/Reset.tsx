@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
-import { ErrorText, Field, useErrorText } from '../ui'
+import { AuthShell } from '../layout/auth'
+import { ErrorText, Field, OkText, PasswordField, useErrorText } from '../ui'
 
 /** Забытый пароль: код человеку называет менеджер после звонка. */
 export default function Reset() {
@@ -25,34 +26,56 @@ export default function Reset() {
     }
   }
 
-  if (done) {
-    return (
-      <p className="ok">
-        {t('reset.done')} <Link to="/login">{t('home.login')}</Link>
-      </p>
-    )
-  }
-
   return (
-    <form onSubmit={(event) => void submit(event)}>
-      <h2>{t('reset.title')}</h2>
-      <p className="note">{t('reset.lead')}</p>
-      <Field label={t('common.phone')} name="phone" type="tel" autoComplete="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <Field label={t('reset.code')} name="code" autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} />
-      <Field
-        label={t('reset.newPassword')}
-        name="newPassword"
-        type="password"
-        autoComplete="new-password"
-        minLength={8}
-        required
-        value={newPassword}
-        onChange={(e) => setNewPassword(e.target.value)}
-      />
-      <ErrorText>{error}</ErrorText>
-      <button className="button" type="submit">
-        {t('reset.submit')}
-      </button>
-    </form>
+    <AuthShell title={t('reset.title')} lead={done ? undefined : t('reset.lead')} quote={t('auth.artReset')}>
+      {done ? (
+        <>
+          <OkText>{t('reset.done')}</OkText>
+          <Link className="button primary large wide" to="/login">
+            {t('home.login')}
+          </Link>
+        </>
+      ) : (
+        <>
+          <form onSubmit={(event) => void submit(event)}>
+            <Field
+              label={t('common.phone')}
+              name="phone"
+              type="tel"
+              autoComplete="tel"
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            <Field
+              label={t('reset.code')}
+              name="code"
+              autoComplete="one-time-code"
+              autoCapitalize="characters"
+              required
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+            <PasswordField
+              label={t('reset.newPassword')}
+              hint={t('register.passwordHint')}
+              name="newPassword"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+            <ErrorText>{error}</ErrorText>
+            <button className="button primary large wide" type="submit">
+              {t('reset.submit')}
+            </button>
+          </form>
+          <p className="note">
+            <Link to="/login">{t('home.login')}</Link>
+          </p>
+        </>
+      )}
+    </AuthShell>
   )
 }
