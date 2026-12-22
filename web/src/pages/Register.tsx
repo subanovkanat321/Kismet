@@ -1,0 +1,122 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router-dom'
+import { api, type ConsentText, type Purpose } from '../api'
+import { useSession } from '../session'
+import { Check, ErrorText, Field, useErrorText } from '../ui'
+
+export default function Register() {
+  const { t, i18n } = useTranslation()
+  const errorText = useErrorText()
+  const navigate = useNavigate()
+  const { refresh } = useSession()
+
+  const [texts, setTexts] = useState<ConsentText[]>([])
+  const [inviteCode, setInviteCode] = useState('')
+  const [phone, setPhone] = useState('')
+  const [password, setPassword] = useState('')
+  const [forRelative, setForRelative] = useState(false)
+  const [adult, setAdult] = useState(false)
+  const [notMarried, setNotMarried] = useState(false)
+  const [consents, setConsents] = useState<Purpose[]>([])
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    api.get<ConsentText[]>('/api/v1/consents/texts').then(setTexts, () => setTexts([]))
+  }, [])
+
+  // При регистрации спрашиваем только обязательное согласие. Остальные (религия, здоровье,
+  // фото) человек даёт позже, там, где впервые вводит такие данные.
+  const profileText = texts.find((text) => text.purpose === 'PROFILE')
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(undefined)
+    try {
+      await api.post('/api/v1/auth/register', { inviteCode, phone, password, forRelative, adult, notMarried, consents })
+      await refresh()
+      navigate('/cabinet')
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <h2>{t('register.title')}</h2>
+      <Field
+        label={t('register.inviteCode')}
+        hint={t('register.inviteHint')}
+        value={inviteCode}
+        onChange={(e) => setInviteCode(e.target.value)}
+        autoCapitalize="characters"
+        autoComplete="off"
+        required
+      />
+      <Field
+        label={t('common.phone')}
+        type="tel"
+        placeholder="0700 123 456"
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        autoComplete="tel"
+        required
+      />
+      <Field
+        label={t('common.password')}
+        hint={t('register.passwordHint')}
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        autoComplete="new-password"
+        minLength={8}
+        required
+      />
+      <fieldset>
+        <legend>{t('register.forWhom')}</legend>
+        <label className="check">
+          <input type="radio" name="forWhom" checked={!forRelative} onChange={() => setForRelative(false)} />
+          <span>{t('register.forSelf')}</span>
+        </label>
+        <label className="check">
+          <input type="radio" name="forWhom" checked={forRelative} onChange={() => setForRelative(true)} />
+          <span>{t('register.forRelative')}</span>
+        </label>
+      </fieldset>
+      <Check
+        label={forRelative ? t('register.adultRelative') : t('register.adult')}
+        checked={adult}
+        onChange={(e) => setAdult(e.target.checked)}
+        required
+      />
+      <Check
+        label={forRelative ? t('register.notMarriedRelative') : t('register.notMarried')}
+        checked={notMarried}
+        onChange={(e) => setNotMarried(e.target.checked)}
+        required
+      />
+      {profileText && (
+        <fieldset>
+          <legend>{t('register.consent')}</legend>
+          <Check
+            label={i18n.language === 'ky' ? profileText.textKy : profileText.textRu}
+            checked={consents.includes('PROFILE')}
+            onChange={(e) => setConsents(e.target.checked ? ['PROFILE'] : [])}
+            required
+          />
+        </fieldset>
+      )}
+      <ErrorText>{error}</ErrorText>
+      <button className="button primary" type="submit" disabled={busy}>
+        {t('register.submit')}
+      </button>
+      <p className="note">
+        {t('register.haveAccount')} <Link to="/login">{t('home.login')}</Link>
+      </p>
+    </form>
+  )
+}

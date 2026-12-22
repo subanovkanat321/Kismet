@@ -1,26 +1,35 @@
 import { useTranslation } from 'react-i18next'
-import { languageNames, languages } from './i18n'
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
+import Admin from './admin/Admin'
+import Cabinet from './pages/Cabinet'
+import Home from './pages/Home'
+import Login from './pages/Login'
+import Register from './pages/Register'
+import { SessionProvider } from './session'
+import { LanguageSwitch } from './ui'
 
 export default function App() {
-  const { t, i18n } = useTranslation()
-
+  const { t } = useTranslation()
   return (
-    <main className="page">
-      <h1>{t('appName')}</h1>
-      <p className="tagline">{t('tagline')}</p>
-      <p>{t('inDevelopment')}</p>
-      <nav aria-label={t('language')} className="languages">
-        {languages.map((language) => (
-          <button
-            key={language}
-            type="button"
-            aria-pressed={i18n.language === language}
-            onClick={() => void i18n.changeLanguage(language)}
-          >
-            {languageNames[language]}
-          </button>
-        ))}
-      </nav>
-    </main>
+    <BrowserRouter>
+      <SessionProvider>
+        <main className="page">
+          <header>
+            <h1>
+              <Link to="/">{t('appName')}</Link>
+            </h1>
+            <LanguageSwitch />
+          </header>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/cabinet" element={<Cabinet />} />
+            <Route path="/admin/*" element={<Admin />} />
+            <Route path="*" element={<Home />} />
+          </Routes>
+        </main>
+      </SessionProvider>
+    </BrowserRouter>
   )
 }
