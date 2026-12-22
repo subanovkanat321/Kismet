@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import kg.kismet.profile.internal.ProfileRepository;
@@ -39,7 +40,10 @@ public class Profiles {
 
 	private final ProfileRepository profiles;
 
-	Profiles(ProfileRepository profiles) {
+	private final ApplicationEventPublisher events;
+
+	Profiles(ProfileRepository profiles, ApplicationEventPublisher events) {
+		this.events = events;
 		this.profiles = profiles;
 	}
 
@@ -94,6 +98,12 @@ public class Profiles {
 		return new PublicProfile.Candidate(profileId, d.sex(), Period.between(d.birthDate(), today).getYears(),
 				d.heightCm(), d.region(), d.birthRegion(), d.education(), d.workField(), d.maritalStatus(), d.children(),
 				d.languages(), d.readyToMarry(), d.futureLiving(), d.topValues());
+	}
+
+	/** Скрыть или вернуть анкету в подбор по решению системы (пара дошла до сватовства, блокировка). */
+	public void setHidden(long profileId, boolean hidden) {
+		profiles.setHiddenBySystem(profileId, hidden);
+		events.publishEvent(new ProfileChanged(profileId));
 	}
 
 	public Optional<Summary> summary(long profileId) {

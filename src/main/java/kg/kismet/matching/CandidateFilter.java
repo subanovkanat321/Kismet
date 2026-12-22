@@ -10,4 +10,12 @@ public interface CandidateFilter {
 
 	Set<Long> excludedFor(long profileId);
 
+	/**
+	 * Кого показать в первую очередь: тех, кто уже ответил этой анкете «интересно».
+	 * Человеку об этом не говорят — кандидат просто оказывается среди пяти.
+	 */
+	default Set<Long> prioritizedFor(long profileId) {
+		return Set.of();
+	}
+
 }

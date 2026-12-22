@@ -1,0 +1,99 @@
+package kg.kismet.pairing.internal;
+
+import java.time.OffsetDateTime;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class InterestRepository {
+
+	record Pending(long toProfileId, OffsetDateTime expiresAt) {
+	}
+
+	private final JdbcClient jdbc;
+
+	InterestRepository(JdbcClient jdbc) {
+		this.jdbc = jdbc;
+	}
+
+	/** @return false — этому кандидату человек уже отвечал */
+	boolean insert(long from, long to, boolean interested, OffsetDateTime now, OffsetDateTime expiresAt) {
+		return jdbc.sql("""
+				insert into interests (from_profile_id, to_profile_id, interested, status, created_at, expires_at)
+				values (:from, :to, :interested, :status, :now, :expires)
+				on conflict (from_profile_id, to_profile_id) do nothing""")
+			.param("from", from)
+			.param("to", to)
+			.param("interested", interested)
+			.param("status", interested ? "PENDING" : "DECLINED")
+			.param("now", now)
+			.param("expires", interested ? expiresAt : null)
+			.update() == 1;
+	}
+
+	int countPending(long from) {
+		return jdbc.sql("select count(*) from interests where from_profile_id = :from and status = 'PENDING'")
+			.param("from", from)
+			.query(Integer.class)
+			.single();
+	}
+
+	List<Pending> findPending(long from) {
+		return jdbc.sql("select to_profile_id, expires_at from interests where from_profile_id = :from and status = 'PENDING' order by expires_at")
+			.param("from", from)
+			.query((rs, n) -> new Pending(rs.getLong(1), rs.getObject(2, OffsetDateTime.class)))
+			.list();
+	}
+
+	/** Встречный интерес, который ещё ждёт ответа. Строка блокируется: два встречных ответа не создадут две пары. */
+	boolean hasPendingFrom(long from, long to) {
+		return !jdbc.sql("select id from interests where from_profile_id = :from and to_profile_id = :to and status = 'PENDING' for update")
+			.param("from", from)
+			.param("to", to)
+			.query(Long.class)
+			.list()
+			.isEmpty();
+	}
+
+	void markMutual(long a, long b) {
+		jdbc.sql("""
+				update interests set status = 'MUTUAL', expires_at = null
+				where (from_profile_id = :a and to_profile_id = :b) or (from_profile_id = :b and to_profile_id = :a)""")
+			.param("a", a)
+			.param("b", b)
+			.update();
+	}
+
+	int expire(OffsetDateTime now) {
+		return jdbc.sql("update interests set status = 'EXPIRED' where status = 'PENDING' and expires_at <= :now")
+			.param("now", now)
+			.update();
+	}
+
+	/** Все, кому человек уже ответил, и все, кто ответил ему «не подходит». */
+	Set<Long> decidedAbout(long profileId) {
+		var ids = new HashSet<Long>();
+		ids.addAll(jdbc.sql("select to_profile_id from interests where from_profile_id = :id").param("id", profileId).query(Long.class).list());
+		ids.addAll(jdbc.sql("select from_profile_id from interests where to_profile_id = :id and status = 'DECLINED'")
+			.param("id", profileId)
+			.query(Long.class)
+			.list());
+		return ids;
+	}
+
+	Set<Long> interestedIn(long profileId) {
+		return new HashSet<>(jdbc.sql("select from_profile_id from interests where to_profile_id = :id and status = 'PENDING'")
+			.param("id", profileId)
+			.query(Long.class)
+			.list());
+	}
+
+	void deleteAllOf(long profileId) {
+		jdbc.sql("delete from interests where from_profile_id = :id or to_profile_id = :id").param("id", profileId).update();
+	}
+
+}

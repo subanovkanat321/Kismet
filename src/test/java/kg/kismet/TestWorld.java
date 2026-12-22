@@ -28,6 +28,8 @@ public class TestWorld {
 
 	private final StaffFixture staff;
 
+	private static final java.util.concurrent.atomic.AtomicInteger COUPLES = new java.util.concurrent.atomic.AtomicInteger();
+
 	private StaffFixture.Staff inviter;
 
 	private Person chief;
@@ -85,10 +87,14 @@ public class TestWorld {
 	 * ещё не отправленной на проверку.
 	 */
 	public Person withFilledProfile(Sex sex, int answer) {
+		return withFilledProfile(sex, answer, fullProfileJson(sex));
+	}
+
+	public Person withFilledProfile(Sex sex, int answer, String profileJson) {
 		var person = participant();
 		long profileId = newProfile(person);
 		assertThat(person.browser().put("/api/v1/consents/RELIGION", null)).hasStatus(HttpStatus.NO_CONTENT);
-		assertThat(person.browser().put("/api/v1/profiles/" + profileId, fullProfileJson(sex))).hasStatusOk();
+		assertThat(person.browser().put("/api/v1/profiles/" + profileId, profileJson)).hasStatusOk();
 		answerAll(person, profileId, answer);
 		assertThat(person.browser().put("/api/v1/consents/PHOTO", null)).hasStatus(HttpStatus.NO_CONTENT);
 		assertThat(person.browser().upload("/api/v1/profiles/" + profileId + "/photos", picture(640, 480)))
@@ -101,6 +107,39 @@ public class TestWorld {
 	/** Номер своей анкеты человека. */
 	public long profileOf(Person person) {
 		return number(person.browser().get("/api/v1/profiles"), "id");
+	}
+
+	/** Двое, которые подходят только друг другу (у каждой такой пары свой возраст), и оба уже видят друг друга. */
+	public Person[] couple() {
+		int age = 36 + COUPLES.incrementAndGet();
+		var man = approve(withFilledProfile(Sex.MALE, 2, fullProfileJson(Sex.MALE, age)));
+		var woman = approve(withFilledProfile(Sex.FEMALE, 2, fullProfileJson(Sex.FEMALE, age)));
+		long womanId = profileOf(woman);
+		org.awaitility.Awaitility.await()
+			.atMost(java.time.Duration.ofSeconds(30))
+			.untilAsserted(() -> assertThat(body(man.browser().get("/api/v1/candidates"))).contains("\"number\":" + womanId + ","));
+		return new Person[] { man, woman };
+	}
+
+	/** Взаимный интерес двоих; возвращает номер пары. */
+	public long pair(Person man, Person woman) {
+		assertThat(man.browser().post("/api/v1/candidates/" + profileOf(woman) + "/interest", null)).hasStatusOk();
+		var answer = woman.browser().post("/api/v1/candidates/" + profileOf(man) + "/interest", null);
+		assertThat(answer).hasStatusOk().bodyJson().extractingPath("$.mutual").isEqualTo(true);
+		return number(answer, "pairId");
+	}
+
+	private Person approve(Person person) {
+		long id = profileOf(person);
+		assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk();
+		assertThat(chief().browser().post("/api/admin/v1/reviews/" + id + "/approve", null)).hasStatus(HttpStatus.NO_CONTENT);
+		return person;
+	}
+
+	/** Анкета человека заданного возраста, которому подходит только ровесник. */
+	public static String fullProfileJson(Sex sex, int age) {
+		return fullProfileJson(sex).replace("1998-05-20", (2026 - age) + "-08-15")
+			.replace("\"partnerAgeFrom\":20,\"partnerAgeTo\":35", "\"partnerAgeFrom\":" + age + ",\"partnerAgeTo\":" + age);
 	}
 
 	/** Участник, чья анкета отправлена на проверку. */

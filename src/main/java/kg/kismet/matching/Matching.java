@@ -81,12 +81,25 @@ public class Matching {
 			return List.of();
 		}
 		var excluded = new HashSet<Long>();
-		filters.forEach(filter -> excluded.addAll(filter.excludedFor(profileId)));
-		return scores.listFor(profileId)
-			.stream()
-			.filter(candidate -> !excluded.contains(candidate.profileId()))
-			.limit(SHOWN)
-			.toList();
+		var first = new HashSet<Long>();
+		filters.forEach(filter -> {
+			excluded.addAll(filter.excludedFor(profileId));
+			first.addAll(filter.prioritizedFor(profileId));
+		});
+		first.removeAll(excluded);
+		var stored = scores.listFor(profileId).stream().filter(candidate -> !excluded.contains(candidate.profileId())).toList();
+		var result = new ArrayList<Candidate>();
+		for (long id : first) {
+			// Мог не попасть в сохранённые 50 лучших — тогда считаем на месте
+			stored.stream()
+				.filter(candidate -> candidate.profileId() == id)
+				.findFirst()
+				.or(() -> inMatching(id) ? card(profileId, id).map(card -> new Candidate(id, card.percent())) : Optional.empty())
+				.ifPresent(result::add);
+		}
+		result.sort(java.util.Comparator.comparingInt(Candidate::percent).reversed());
+		stored.stream().filter(candidate -> !first.contains(candidate.profileId())).forEach(result::add);
+		return result.stream().limit(SHOWN).toList();
 	}
 
 	/** Карточка совпадения двух анкет по их текущим ответам; пусто — пара не проходит жёсткий фильтр. */

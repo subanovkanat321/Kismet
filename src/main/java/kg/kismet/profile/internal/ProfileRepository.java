@@ -165,6 +165,10 @@ public class ProfileRepository {
 			.update() == 1;
 	}
 
+	public void setHiddenBySystem(long id, boolean hidden) {
+		setHidden(id, hidden);
+	}
+
 	void setHidden(long id, boolean hidden) {
 		jdbc.sql("update profiles set hidden = :hidden where id = :id").param("id", id).param("hidden", hidden).update();
 	}

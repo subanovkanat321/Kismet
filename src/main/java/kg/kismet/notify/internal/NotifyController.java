@@ -1,0 +1,101 @@
+package kg.kismet.notify.internal;
+
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.util.List;
+
+import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import kg.kismet.notify.Notifications;
+import kg.kismet.pairing.PairChanged;
+import kg.kismet.profile.ProfileApproved;
+import kg.kismet.profile.ProfileDeleted;
+import kg.kismet.profile.ProfileReturned;
+import kg.kismet.profile.Profiles;
+import kg.kismet.shared.CurrentUser;
+
+/** Сообщения человека и правила «о чём сообщать». */
+@RestController
+class NotifyController {
+
+	record Item(long id, String code, Long subject, OffsetDateTime createdAt, boolean read) {
+	}
+
+	record Inbox(int unread, List<Item> items) {
+	}
+
+	private final JdbcClient jdbc;
+
+	private final Notifications notifications;
+
+	private final Profiles profiles;
+
+	private final Clock clock;
+
+	NotifyController(JdbcClient jdbc, Notifications notifications, Profiles profiles, Clock clock) {
+		this.jdbc = jdbc;
+		this.notifications = notifications;
+		this.profiles = profiles;
+		this.clock = clock;
+	}
+
+	@GetMapping("/api/v1/notifications")
+	Inbox inbox(@AuthenticationPrincipal CurrentUser user) {
+		var items = jdbc.sql("select id, code, subject, created_at, read_at is not null from notifications where user_id = :user order by id desc limit 50")
+			.param("user", user.id())
+			.query((rs, n) -> new Item(rs.getLong(1), rs.getString(2), (Long) rs.getObject(3),
+					rs.getObject(4, OffsetDateTime.class), rs.getBoolean(5)))
+			.list();
+		int unread = jdbc.sql("select count(*) from notifications where user_id = :user and read_at is null")
+			.param("user", user.id())
+			.query(Integer.class)
+			.single();
+		return new Inbox(unread, items);
+	}
+
+	@PostMapping("/api/v1/notifications/read")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void read(@AuthenticationPrincipal CurrentUser user) {
+		jdbc.sql("update notifications set read_at = :now where user_id = :user and read_at is null")
+			.param("user", user.id())
+			.param("now", OffsetDateTime.now(clock))
+			.update();
+	}
+
+	@EventListener
+	void on(ProfileApproved event) {
+		toOwner(event.profileId(), "profile.approved", event.profileId());
+	}
+
+	@EventListener
+	void on(ProfileReturned event) {
+		toOwner(event.profileId(), "profile.returned", event.profileId());
+	}
+
+	/** Обоим в паре — одно и то же сообщение; причина закрытия в нём не называется. */
+	@EventListener
+	void on(PairChanged event) {
+		var code = "pair." + event.what().toLowerCase();
+		toOwner(event.maleProfileId(), code, event.pairId());
+		toOwner(event.femaleProfileId(), code, event.pairId());
+	}
+
+	@EventListener
+	void on(ProfileDeleted event) {
+		// Сообщения аккаунта остаются: в них нет данных анкеты
+	}
+
+	private void toOwner(long profileId, String code, long subject) {
+		profiles.summary(profileId)
+			.map(Profiles.Summary::ownerUserId)
+			.ifPresent(owner -> notifications.send(owner, code, subject));
+	}
+
+}
