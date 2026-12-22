@@ -2,8 +2,11 @@ import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
 import Admin from './admin/Admin'
 import Cabinet from './pages/Cabinet'
+import Claim from './pages/Claim'
 import Home from './pages/Home'
 import Login from './pages/Login'
+import Profile from './pages/Profile'
+import Quiz from './pages/Quiz'
 import Register from './pages/Register'
 import { SessionProvider } from './session'
 import { LanguageSwitch } from './ui'
@@ -25,6 +28,9 @@ export default function App() {
             <Route path="/register" element={<Register />} />
             <Route path="/login" element={<Login />} />
             <Route path="/cabinet" element={<Cabinet />} />
+            <Route path="/profile/:id" element={<Profile />} />
+            <Route path="/profile/:id/test" element={<Quiz />} />
+            <Route path="/claim/:token" element={<Claim />} />
             <Route path="/admin/*" element={<Admin />} />
             <Route path="*" element={<Home />} />
           </Routes>

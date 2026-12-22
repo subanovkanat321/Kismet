@@ -1,9 +1,9 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate } from 'react-router-dom'
-import { api, type ConsentText, type Purpose } from '../api'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { api, type ConsentText, type ProfileView, type Purpose } from '../api'
 import { useSession } from '../session'
-import { ErrorText, Field, useErrorText, useOnMount } from '../ui'
+import { ErrorText, Field, useDateText, useErrorText, useOnMount } from '../ui'
 
 export default function Cabinet() {
   const { t } = useTranslation()
@@ -15,13 +15,90 @@ export default function Cabinet() {
     <>
       <h2>{t('cabinet.title')}</h2>
       <p>{me.role === 'REPRESENTATIVE' ? t('cabinet.representative') : t('cabinet.participant')}</p>
-      <p className="note">{t('cabinet.next')}</p>
+      <ProfileList representative={me.role === 'REPRESENTATIVE'} />
       <ConsentList />
       <PasswordForm />
       <button className="button" type="button" onClick={() => void logout()}>
         {t('common.logout')}
       </button>
     </>
+  )
+}
+
+/** Своя анкета участника или анкеты родных у представителя. */
+function ProfileList({ representative }: { representative: boolean }) {
+  const { t } = useTranslation()
+  const errorText = useErrorText()
+  const dateText = useDateText()
+  const navigate = useNavigate()
+  const [profiles, setProfiles] = useState<ProfileView[]>()
+  const [phone, setPhone] = useState('')
+  const [error, setError] = useState<string>()
+
+  useOnMount(() => {
+    api
+      .get<ProfileView[]>('/api/v1/profiles')
+      .then(setProfiles)
+      .catch((e: unknown) => setError(errorText(e)))
+  })
+
+  async function create(event?: FormEvent) {
+    event?.preventDefault()
+    setError(undefined)
+    try {
+      const created = await api.post<ProfileView>('/api/v1/profiles', representative ? { ownerPhone: phone } : undefined)
+      navigate(`/profile/${created.id}`)
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
+  if (!profiles) return <ErrorText>{error}</ErrorText>
+
+  return (
+    <section>
+      <h3>{representative ? t('profile.relatives.title') : t('profile.title')}</h3>
+      <ul className="list">
+        {profiles.map((profile) => (
+          <li key={profile.id}>
+            <strong>
+              {t('profile.number', { id: profile.id })}
+              {profile.fields.name ? ` · ${profile.fields.name}` : ''}
+            </strong>
+            <span>{t(`profile.status.${profile.status}`)}</span>
+            {!profile.claimed && profile.claimExpiresAt && (
+              <small>{t('profile.relatives.waiting', { date: dateText(profile.claimExpiresAt) })}</small>
+            )}
+            <span className="actions">
+              <Link to={`/profile/${profile.id}`}>{t('profile.open')}</Link>
+              <Link to={`/profile/${profile.id}/test`}>{t('profile.test')}</Link>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {!representative && profiles.length === 0 && (
+        <button className="button" type="button" onClick={() => void create()}>
+          {t('profile.create')}
+        </button>
+      )}
+      {representative && (
+        <form onSubmit={create}>
+          <Field
+            label={t('profile.relatives.phone')}
+            hint={t('profile.relatives.phoneHint')}
+            type="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="+996 700 123 456"
+            required
+          />
+          <button className="button" type="submit">
+            {t('profile.relatives.add')}
+          </button>
+        </form>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </section>
   )
 }
 

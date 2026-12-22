@@ -1,5 +1,7 @@
 // Русский — основной язык. Этот файл — образец: в ky.ts должны быть те же ключи
 // (это проверяют тип Messages при сборке и тест i18n.test.ts).
+import { profileRu } from './profile.ru'
+
 export const ru = {
   appName: 'Kismet',
   tagline: 'Знакомства для брака',
@@ -47,7 +49,6 @@ export const ru = {
     title: 'Кабинет',
     participant: 'Вы вошли как участник.',
     representative: 'Вы вошли как представитель родственника.',
-    next: 'Анкета и тест появятся на следующем этапе разработки.',
     consents: 'Мои согласия',
     consentGiven: 'Дано',
     consentNotGiven: 'Не дано',
@@ -93,6 +94,7 @@ export const ru = {
     totpOn: 'второй шаг настроен',
     totpOff: 'второй шаг не настроен',
   },
+  profile: profileRu,
   errors: {
     network: 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.',
     unknown: 'Что-то пошло не так. Попробуйте ещё раз.',
@@ -108,6 +110,14 @@ export const ru = {
     'consent.required': 'Без согласия на анкету зарегистрироваться нельзя.',
     'password.wrong': 'Текущий пароль неверный.',
     'validation.failed': 'Проверьте поля формы.',
+    'profile.incomplete': 'Анкета заполнена не полностью.',
+    'profile.under_review': 'Анкета на проверке, менять её пока нельзя.',
+    'profile.locked_field': 'После проверки пол и дату рождения меняет только менеджер.',
+    'profile.too_many': 'Больше анкет родственников открыть нельзя.',
+    'profile.not_found': 'Анкета не найдена.',
+    'consent.religion_required': 'Сначала дайте согласие на вопросы о религии.',
+    'consent.health_required': 'Сначала дайте согласие на ответ о здоровье.',
+    'claim.invalid': 'Ссылка не работает: она устарела или уже использована.',
   },
 }
 

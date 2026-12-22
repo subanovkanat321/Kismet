@@ -71,3 +71,15 @@ export function LanguageSwitch() {
     </nav>
   )
 }
+
+/** Словарь анкеты на выбранном языке — для ключей с точками и для списков вариантов. */
+export function useProfileTexts() {
+  const { i18n } = useTranslation()
+  return (i18n.language === 'ky' ? ky : ru).profile
+}
+
+/** Дата так, как её пишут на выбранном языке. */
+export function useDateText() {
+  const { i18n } = useTranslation()
+  return (iso: string) => new Date(iso).toLocaleDateString(i18n.language === 'ky' ? 'ky-KG' : 'ru-RU')
+}

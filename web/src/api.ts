@@ -89,3 +89,67 @@ export interface ConsentText {
   textRu: string
   textKy: string
 }
+
+export type ProfileStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'RETURNED'
+export type ProfileAccess = 'OWNER' | 'REPRESENTATIVE_EDIT' | 'REPRESENTATIVE_VIEW'
+
+/** Поля анкеты. Всё необязательно: анкета сохраняется по ходу заполнения. */
+export interface ProfileFields {
+  name: string | null
+  sex: Sex | null
+  birthDate: string | null
+  heightCm: number | null
+  weightKg: number | null
+  region: string | null
+  district: string | null
+  birthRegion: string | null
+  education: string | null
+  school: string | null
+  workField: string | null
+  occupation: string | null
+  languages: string[] | null
+  maritalStatus: string | null
+  children: string | null
+  readyToMarry: string | null
+  futureLiving: string | null
+  topValues: string[] | null
+  ownMeans: string | null
+  partnerMeans: string | null
+  partnerAgeFrom: number | null
+  partnerAgeTo: number | null
+  partnerMarital: string[] | null
+  partnerWithChildren: boolean | null
+  partnerReligionLevels: string[] | null
+  partnerRegions: string[] | null
+  about: string | null
+  healthNote: string | null
+}
+
+export interface ProfileView {
+  id: number
+  status: ProfileStatus
+  returnReason: string | null
+  hidden: boolean
+  access: ProfileAccess
+  claimed: boolean
+  claimExpiresAt: string | null
+  fields: ProfileFields
+}
+
+export interface Question {
+  id: number
+  section: 'RELIGION' | 'FAMILY' | 'CHARACTER' | 'COMMUNICATION' | 'LIVING' | 'DAILY'
+  kind: 'SCALE5' | 'CHOICE'
+  textRu: string
+  textKy: string
+  asksImportance: boolean
+  options: { value: number; textRu: string; textKy: string }[]
+}
+
+export interface TestView {
+  items: { question: Question; answer: { value: number; importance: number | null } | null }[]
+  total: number
+  answered: number
+  religionConsentNeeded: boolean
+  ownerOnlyHidden: boolean
+}

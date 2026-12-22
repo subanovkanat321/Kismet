@@ -185,3 +185,51 @@ code {
   font-size: 1.05em;
   letter-spacing: 0.05em;
 }
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+}
+
+.chip {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.field-error {
+  color: #8a1c1c;
+}
+
+legend {
+  padding: 0 0.4rem;
+  font-weight: 600;
+}
+
+fieldset.answered {
+  border-color: #9ccbab;
+}
+
+.importance {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--line);
+}
+
+progress {
+  width: 100%;
+  height: 0.6rem;
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.field input:disabled,
+.field select:disabled,
+.field textarea:disabled {
+  background: #f1efe9;
+}

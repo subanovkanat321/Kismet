@@ -1,3 +1,4 @@
+import { profileKy } from './profile.ky'
 import type { Messages } from './ru'
 
 export const ky: Messages = {
@@ -47,7 +48,6 @@ export const ky: Messages = {
     title: 'Кабинет',
     participant: 'Сиз катышуучу катары кирдиңиз.',
     representative: 'Сиз тууганыңыздын өкүлү катары кирдиңиз.',
-    next: 'Анкета жана тест иштеп чыгуунун кийинки этабында чыгат.',
     consents: 'Менин макулдуктарым',
     consentGiven: 'Берилген',
     consentNotGiven: 'Берилген эмес',
@@ -93,6 +93,7 @@ export const ky: Messages = {
     totpOn: 'экинчи кадам орнотулган',
     totpOff: 'экинчи кадам орнотулган эмес',
   },
+  profile: profileKy,
   errors: {
     network: 'Сервер менен байланыш жок. Интернетти текшерип, кайра аракет кылыңыз.',
     unknown: 'Бир нерсе туура эмес болду. Кайра аракет кылыңыз.',
@@ -108,5 +109,13 @@ export const ky: Messages = {
     'consent.required': 'Анкетага макулдук бербей катталууга болбойт.',
     'password.wrong': 'Азыркы сыр сөз туура эмес.',
     'validation.failed': 'Форманын талааларын текшериңиз.',
+    'profile.incomplete': 'Анкета толук толтурулган эмес.',
+    'profile.under_review': 'Анкета текшерилип жатат, азырынча өзгөртүүгө болбойт.',
+    'profile.locked_field': 'Текшерүүдөн кийин жынысты жана туулган күндү менеджер гана өзгөртөт.',
+    'profile.too_many': 'Туугандардын анкеталарын мындан ашык ачууга болбойт.',
+    'profile.not_found': 'Анкета табылган жок.',
+    'consent.religion_required': 'Адегенде дин боюнча суроолорго макулдук бериңиз.',
+    'consent.health_required': 'Адегенде ден соолук боюнча жоопко макулдук бериңиз.',
+    'claim.invalid': 'Шилтеме иштебейт: мөөнөтү өткөн же мурда колдонулган.',
   },
 }
