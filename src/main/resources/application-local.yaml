@@ -12,3 +12,13 @@ spring:
 logging:
   level:
     kg.kismet: debug
+
+kismet:
+  crypto:
+    # Только для ноутбука и вымышленных данных. На сервере этот файл не читается
+    data-key: ${KISMET_DATA_KEY:bG9jYWwtZGV2LWRhdGEta2V5LTMyLWJ5dGVzLWxvbmc=}
+    index-key: ${KISMET_INDEX_KEY:bG9jYWwtZGV2LWluZGV4LWtleS0zMi1ieXRlcy1sbmc=}
+  chief:
+    # Вход в локальную панель: +996700000001 / local-password
+    phone: ${KISMET_CHIEF_PHONE:+996700000001}
+    password: ${KISMET_CHIEF_PASSWORD:local-password}

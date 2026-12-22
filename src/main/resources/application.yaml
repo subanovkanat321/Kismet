@@ -21,14 +21,26 @@ spring:
     events:
       # После перезапуска сразу дослать события, не обработанные до остановки
       republish-outstanding-events-on-restart: true
-  jpa:
-    # Запросы к базе только в сервисах, не во время сборки ответа
-    open-in-view: false
-    hibernate:
-      # Схему создаёт только Flyway. Hibernate при старте сверяет с ней сущности
-      ddl-auto: validate
+  session:
+    # Сколько живёт вход без действий
+    timeout: 14d
+    jdbc:
+      # Таблицы сессий создаёт Flyway (V4), не библиотека
+      initialize-schema: never
 
 kismet:
+  crypto:
+    # Ключи только из окружения: 32 случайных байта в base64 (openssl rand -base64 32).
+    # data-key шифрует телефон и чувствительные ответы, index-key — отпечаток телефона для поиска.
+    # Пусто — приложение не запустится. Потерян ключ — данные не расшифровать: копию хранить отдельно
+    data-key: ${KISMET_DATA_KEY:}
+    index-key: ${KISMET_INDEX_KEY:}
+  chief:
+    # Первый главный менеджер создаётся при старте, если его ещё нет (только из окружения)
+    phone: ${KISMET_CHIEF_PHONE:}
+    password: ${KISMET_CHIEF_PASSWORD:}
+  invites:
+    valid-for: 30d
   # Сроки и время в панели менеджера — по Бишкеку, хотя сервер живёт в UTC
   time-zone: Asia/Bishkek
 

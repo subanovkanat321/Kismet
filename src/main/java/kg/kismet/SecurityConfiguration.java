@@ -2,20 +2,30 @@ package kg.kismet;
 
 import java.io.IOException;
 
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Кто куда может зайти. Принцип «запрещено всё, что не разрешено»: новый адрес закрыт,
- * пока его явно не открыли здесь. На этапе 0 входа ещё нет, поэтому открыта только
- * проверка здоровья. Вход, роли и CSRF для фронта появятся на этапе 1 (модуль identity).
+ * пока его явно не открыли здесь. Здесь проверяется только роль; право на конкретную анкету,
+ * фото или телефон проверяет модуль, которому они принадлежат.
  */
 @Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity
 class SecurityConfiguration {
 
 	@Bean
@@ -24,8 +34,29 @@ class SecurityConfiguration {
 				// /error: без него вместо 404 получился бы 401
 				.requestMatchers("/error", "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness")
 				.permitAll()
+				// Без входа: регистрация, вход, «кто я», тексты согласий
+				.requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
+						"/api/admin/v1/auth/login")
+				.permitAll()
+				.requestMatchers(HttpMethod.GET, "/api/v1/auth/me", "/api/admin/v1/auth/me", "/api/v1/consents/texts")
+				.permitAll()
+				// Менеджер с паролем, но без настроенного второго шага — только его настройка
+				.requestMatchers("/api/admin/v1/auth/totp", "/api/admin/v1/auth/totp/confirm")
+				.hasRole("TOTP_SETUP")
+				.requestMatchers("/api/admin/v1/**")
+				.hasAnyRole("MANAGER", "CHIEF_MANAGER")
+				.requestMatchers("/api/v1/**")
+				.hasAnyRole("PARTICIPANT", "REPRESENTATIVE")
 				.anyRequest()
 				.denyAll())
+			// Защита от CSRF (чужой сайт шлёт запрос от имени вошедшего человека): токен в cookie
+			// XSRF-TOKEN, её читает наш фронт и возвращает в заголовке X-XSRF-TOKEN. Чужой сайт
+			// cookie нашего домена прочитать не может, значит и заголовок не подделает
+			.csrf(csrf -> csrf.spa())
+			.addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
+			.logout(logout -> logout.logoutUrl("/api/v1/auth/logout")
+				.logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
+				.permitAll())
 			// Приложение — API для фронта: вместо редиректа на страницу входа отвечаем кодом 401
 			.exceptionHandling(errors -> errors
 				.authenticationEntryPoint(
@@ -33,8 +64,7 @@ class SecurityConfiguration {
 				.accessDeniedHandler(
 						(request, response, exception) -> problem(response, HttpStatus.FORBIDDEN, "access.denied")))
 			.formLogin(form -> form.disable())
-			.httpBasic(basic -> basic.disable())
-			.logout(logout -> logout.disable());
+			.httpBasic(basic -> basic.disable());
 		return http.build();
 	}
 
@@ -49,6 +79,24 @@ class SecurityConfiguration {
 		response.getWriter()
 			.write("{\"status\":%d,\"title\":\"%s\",\"code\":\"%s\"}".formatted(status.value(),
 					status.getReasonPhrase(), code));
+	}
+
+	/**
+	 * Выдаёт cookie XSRF-TOKEN с первым же ответом. Без этого Spring создаёт токен лениво —
+	 * когда его кто-то запросит, а для JSON-ответов никто не запрашивает, и первый POST
+	 * фронта получил бы 403.
+	 */
+	private static final class CsrfCookieFilter extends OncePerRequestFilter {
+
+		@Override
+		protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+				throws ServletException, IOException {
+			if (request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken token) {
+				token.getToken();
+			}
+			chain.doFilter(request, response);
+		}
+
 	}
 
 }
