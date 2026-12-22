@@ -19,8 +19,6 @@ export const moreKy: MoreMessages = {
   review: {
     title: 'Текшерүүдөгү анкеталар',
     empty: 'Кезек бош.',
-    due: '{{date}} чейин текшерүү керек',
-    overdue: 'мөөнөтү өттү',
     open: 'Ачуу',
     back: 'Кезекке',
     relativeStarted: 'Анкетаны тууганы баштаган; адам аны кабыл алган.',

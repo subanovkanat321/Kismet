@@ -93,6 +93,16 @@
   color: var(--danger);
 }
 
+/* Опасный выбор среди обычных кнопок: красный текст и красная рамка */
+.button.danger-text:not(.quiet) {
+  color: var(--danger);
+  border-color: var(--danger-line);
+}
+
+.button.danger-text:not(.quiet):hover {
+  background: var(--danger-bg);
+}
+
 .button.quiet.danger-text:hover {
   background: var(--danger-bg);
 }

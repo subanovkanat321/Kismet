@@ -149,7 +149,8 @@ class ModerationTests {
 		var metrics = world.manager(Sex.FEMALE).browser().get("/api/admin/v1/metrics");
 
 		assertThat(metrics).hasStatusOk().bodyJson().extractingPath("$.approvedWomen").asNumber().isNotNull();
-		assertThat(TestWorld.body(metrics)).contains("\"profiles\":", "\"introduced\":", "\"reportsOverdue\":", "\"reviewsOverdue\":");
+		assertThat(TestWorld.body(metrics)).contains("\"profiles\":", "\"introduced\":", "\"reportsOverdue\":", "\"reviewsOverdue\":",
+			"\"gateNeeded\":");
 		assertThat(world.participant().browser().get("/api/admin/v1/metrics")).hasStatus(HttpStatus.FORBIDDEN);
 	}
 

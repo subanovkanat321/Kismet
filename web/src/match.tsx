@@ -4,7 +4,7 @@ import { Flag } from 'lucide-react'
 import { api, type CandidateProfile, type MatchCard, type PairedProfile, type TestView, type Topic } from './api'
 import { AvatarMark } from './brand'
 import { fieldText } from './profileText'
-import { ErrorText, Ring, useErrorText, useOnMount, useProfileTexts } from './ui'
+import { ErrorText, Ring, useAgeText, useErrorText, useOnMount, useProfileTexts } from './ui'
 
 // Общие части экранов «Кандидаты» и «Мои пары»: сведения о человеке, карточка совпадения, жалоба.
 
@@ -40,6 +40,7 @@ function useTopicText(questionText: (id: number) => string | undefined) {
 /** Шапка карточки человека: знак вместо фото, заголовок, возраст с ростом и кольцо с процентом. */
 export function PersonHead(props: { title: string; profile?: CandidateProfile; percent?: number; children?: ReactNode }) {
   const { t } = useTranslation()
+  const ageText = useAgeText()
   const { profile, percent } = props
   return (
     <div className="candidate-head">
@@ -48,7 +49,7 @@ export function PersonHead(props: { title: string; profile?: CandidateProfile; p
         <h3>{props.title}</h3>
         {profile && (
           <p className="note">
-            {t('match.age', { age: profile.age })}
+            {ageText(profile.age)}
             {profile.heightCm ? ` · ${t('match.height', { cm: profile.heightCm })}` : ''}
           </p>
         )}

@@ -18,8 +18,6 @@ export const moreRu = {
   review: {
     title: 'Анкеты на проверке',
     empty: 'Очередь пуста.',
-    due: 'проверить до {{date}}',
-    overdue: 'срок вышел',
     open: 'Открыть',
     back: 'К очереди',
     relativeStarted: 'Анкету начал родственник; человек её принял.',

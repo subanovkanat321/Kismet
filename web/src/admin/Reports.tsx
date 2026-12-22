@@ -1,7 +1,10 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Flag, Scale } from 'lucide-react'
 import { api, type Penalty } from '../api'
-import { ErrorText, Field, useDateText, useErrorText, useOnMount } from '../ui'
+import { Empty, ErrorText, Field, Loading, PageHead, useConfirm, useErrorText, useOnMount } from '../ui'
+import { useAdmin } from './context'
+import { Due } from './parts'
 
 interface ReportView {
   report: { id: number; reporterProfileId: number; targetProfileId: number; reason: string; text: string | null; dueAt: string }
@@ -10,15 +13,20 @@ interface ReportView {
   earlier: Penalty[]
 }
 
+const kindTone = { WARNING: 'warn', RESTRICTION: 'warn', BAN: 'danger' } as const
+
 /** Жалобы (срок 24 часа) и обжалования мер. Меру по лестнице подсказывает сервер, решает человек. */
-export default function Reports({ chief }: { chief: boolean }) {
+export default function Reports() {
   const { t } = useTranslation()
+  const { chief, refreshWork } = useAdmin()
   const errorText = useErrorText()
-  const dateText = useDateText()
-  const [reports, setReports] = useState<ReportView[]>([])
+  const confirm = useConfirm()
+  const [reports, setReports] = useState<ReportView[]>()
   const [appeals, setAppeals] = useState<Penalty[]>([])
-  const [note, setNote] = useState('')
+  // Заметка у каждой жалобы своя: иначе текст, набранный в одной, появился бы во всех
+  const [notes, setNotes] = useState<Record<number, string>>({})
   const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -33,86 +41,155 @@ export default function Reports({ chief }: { chief: boolean }) {
 
   async function send(url: string, body: unknown) {
     setError(undefined)
+    setBusy(true)
     try {
       await api.post(url, body)
-      setNote('')
       await load()
+      refreshWork()
     } catch (e) {
       setError(errorText(e))
+    } finally {
+      setBusy(false)
     }
   }
 
+  async function resolve(view: ReportView, justified: boolean) {
+    const { id, targetProfileId } = view.report
+    if (justified) {
+      const agreed = await confirm({
+        title: t('adm.reports.applyTitle', { id: targetProfileId }),
+        text: t('adm.reports.applyText'),
+        confirmLabel: t('adm.reports.apply'),
+        danger: true,
+      })
+      if (!agreed) return
+    }
+    await send(`/api/admin/v1/reports/${id}/resolve`, { justified, note: notes[id] ?? '' })
+  }
+
   return (
-    <section>
-      <h3>{t('adminReports.title')}</h3>
-      {reports.length === 0 && <p className="note">{t('adminReports.empty')}</p>}
-      <ul className="list">
-        {reports.map(({ report, overdue, proposed, earlier }) => (
-          <li key={report.id}>
-            <strong>{t('adminReports.item', { id: report.id, from: report.reporterProfileId, to: report.targetProfileId })}</strong>
-            <span>{t(`report.reasons.${report.reason}`)}</span>
-            {report.text && <span>{report.text}</span>}
-            <span className={overdue ? 'error' : undefined}>
-              {overdue ? t('adminPairs.overdue') : t('adminPairs.due', { date: dateText(report.dueAt, true) })}
-            </span>
-            <small>
-              {proposed && `${t('adminReports.proposed')}: ${t(`inbox.kind.${proposed}`)}`}
-              {earlier.length > 0 && ` · ${t('adminReports.earlier', { count: earlier.length })}`}
-            </small>
-            <Field label={t('adminReports.note')} name={`note-${report.id}`} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-            <span className="actions">
-              <button
-                className="button small"
-                type="button"
-                onClick={() => void send(`/api/admin/v1/reports/${report.id}/resolve`, { justified: true, note })}
-              >
-                {t('adminReports.justified')}
-              </button>
-              <button
-                className="button small"
-                type="button"
-                onClick={() => void send(`/api/admin/v1/reports/${report.id}/resolve`, { justified: false, note })}
-              >
-                {t('adminReports.rejected')}
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {chief && (
-        <>
-          <h3>{t('adminReports.appeals')}</h3>
-          {appeals.length === 0 && <p className="note">{t('adminReports.appealsEmpty')}</p>}
-          <ul className="list">
-            {appeals.map((penalty) => (
-              <li key={penalty.id}>
-                <strong>{t('adminReports.appealItem', { id: penalty.id, profile: penalty.profileId })}</strong>
-                <span>
-                  {t(`inbox.kind.${penalty.kind}`)} · {t(`report.reasons.${penalty.reason}`, { defaultValue: penalty.reason })}
-                </span>
-                <span>{penalty.appealText}</span>
-                <span className="actions">
-                  <button
-                    className="button small"
-                    type="button"
-                    onClick={() => void send(`/api/admin/v1/penalties/${penalty.id}/decision`, { cancel: true })}
-                  >
-                    {t('adminReports.cancel')}
-                  </button>
-                  <button
-                    className="button small"
-                    type="button"
-                    onClick={() => void send(`/api/admin/v1/penalties/${penalty.id}/decision`, { cancel: false })}
-                  >
-                    {t('adminReports.uphold')}
-                  </button>
-                </span>
-              </li>
-            ))}
+    <>
+      <PageHead title={t('adminReports.title')} lead={t('adm.reports.lead')} />
+      <div className="stack loose">
+        <ErrorText>{error}</ErrorText>
+        {!reports && !error && <Loading />}
+        {reports?.length === 0 && <Empty icon={<Flag />}>{t('adminReports.empty')}</Empty>}
+        {reports && reports.length > 0 && (
+          <ul className="tasks">
+            {reports.map((view) => {
+              const { report, overdue, proposed, earlier } = view
+              return (
+                <li key={report.id} className={overdue ? 'overdue' : undefined}>
+                  <span className="icon-badge gold">
+                    <Flag aria-hidden="true" />
+                  </span>
+                  <div>
+                    <strong>{t('adminReports.item', { id: report.id, from: report.reporterProfileId, to: report.targetProfileId })}</strong>
+                    <span className="task-marks">
+                      <Due at={report.dueAt} overdue={overdue} />
+                      {earlier.length > 0 && <span className="badge warn">{t('adminReports.earlier', { count: earlier.length })}</span>}
+                    </span>
+                  </div>
+                  <div className="task-more stack">
+                    <dl className="facts">
+                      <div>
+                        <dt>{t('adm.reports.about')}</dt>
+                        <dd>{t(`report.reasons.${report.reason}`)}</dd>
+                      </div>
+                      {report.text && (
+                        <div>
+                          <dt>{t('adm.reports.words')}</dt>
+                          <dd>{report.text}</dd>
+                        </div>
+                      )}
+                      {proposed && (
+                        <div>
+                          <dt>{t('adminReports.proposed')}</dt>
+                          <dd>
+                            <span className={`badge ${kindTone[proposed]}`}>{t(`inbox.kind.${proposed}`)}</span>
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                    <Field
+                      label={t('adminReports.note')}
+                      name={`note-${report.id}`}
+                      maxLength={500}
+                      value={notes[report.id] ?? ''}
+                      onChange={(e) => setNotes((all) => ({ ...all, [report.id]: e.target.value }))}
+                    />
+                    <div className="actions">
+                      <button className="button small danger" type="button" disabled={busy} onClick={() => void resolve(view, true)}>
+                        {t('adminReports.justified')}
+                      </button>
+                      <button className="button small" type="button" disabled={busy} onClick={() => void resolve(view, false)}>
+                        {t('adminReports.rejected')}
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
-        </>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </section>
+        )}
+
+        {chief && (
+          <section className="stack" aria-labelledby="appeals-title">
+            <h2 className="section-title" id="appeals-title">
+              <Scale aria-hidden="true" />
+              {t('adminReports.appeals')}
+            </h2>
+            <p className="note">{t('adm.reports.appealsLead')}</p>
+            {appeals.length === 0 && <p className="note">{t('adminReports.appealsEmpty')}</p>}
+            {appeals.length > 0 && (
+              <ul className="tasks">
+                {appeals.map((penalty) => (
+                  <li key={penalty.id}>
+                    <span className="icon-badge teal">
+                      <Scale aria-hidden="true" />
+                    </span>
+                    <div>
+                      <strong>{t('adminReports.appealItem', { id: penalty.id, profile: penalty.profileId })}</strong>
+                      <span className="task-marks">
+                        <span className={`badge ${kindTone[penalty.kind]}`}>{t(`inbox.kind.${penalty.kind}`)}</span>
+                        <span className="badge">{t(`report.reasons.${penalty.reason}`, { defaultValue: penalty.reason })}</span>
+                      </span>
+                    </div>
+                    <div className="task-more stack">
+                      {penalty.appealText && (
+                        <dl className="facts">
+                          <div>
+                            <dt>{t('adm.reports.appealWords')}</dt>
+                            <dd>{penalty.appealText}</dd>
+                          </div>
+                        </dl>
+                      )}
+                      <div className="actions">
+                        <button
+                          className="button small teal"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void send(`/api/admin/v1/penalties/${penalty.id}/decision`, { cancel: true })}
+                        >
+                          {t('adminReports.cancel')}
+                        </button>
+                        <button
+                          className="button small"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void send(`/api/admin/v1/penalties/${penalty.id}/decision`, { cancel: false })}
+                        >
+                          {t('adminReports.uphold')}
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+      </div>
+    </>
   )
 }

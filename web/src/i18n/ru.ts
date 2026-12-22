@@ -1,5 +1,6 @@
 // Русский — основной язык. Этот файл — образец: в ky.ts должны быть те же ключи
 // (это проверяют тип Messages при сборке и тест i18n.test.ts).
+import { adminRu } from './admin.ru'
 import { flowErrorsRu, flowRu } from './flow.ru'
 import { moreErrorsRu, moreRu } from './more.ru'
 import { profileRu } from './profile.ru'
@@ -83,9 +84,7 @@ export const ru = {
     invites: 'Коды приглашения',
     newInvite: 'Создать код',
     inviteUsed: 'использован',
-    inviteFree: 'свободен',
     inviteUntil: 'до',
-    managers: 'Менеджеры',
     newManager: 'Добавить менеджера',
     managesSex: 'Ведёт анкеты',
     MALE: 'парней',
@@ -101,6 +100,7 @@ export const ru = {
   ...moreRu,
   ...flowRu,
   ...siteRu,
+  ...adminRu,
   errors: {
     ...moreErrorsRu,
     ...flowErrorsRu,

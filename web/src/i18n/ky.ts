@@ -1,3 +1,4 @@
+import { adminKy } from './admin.ky'
 import { flowErrorsKy, flowKy } from './flow.ky'
 import { moreErrorsKy, moreKy } from './more.ky'
 import { profileKy } from './profile.ky'
@@ -10,7 +11,7 @@ export const ky: Messages = {
   language: 'Тил',
   common: {
     phone: 'Телефон',
-    password: 'Сыр сөз',
+    password: 'Сырсөз',
     save: 'Сактоо',
     loading: 'Жүктөлүүдө…',
     logout: 'Чыгуу',
@@ -45,7 +46,7 @@ export const ky: Messages = {
     title: 'Кирүү',
     submit: 'Кирүү',
     noAccount: 'Аккаунтуңуз жокпу?',
-    forgot: 'Сыр сөздү унуттуңузбу? Менеджерге чалыңыз: ал бир жолку код берет.',
+    forgot: 'Сырсөздү унуттуңузбу? Менеджерге чалыңыз: ал бир жолку код берет.',
   },
   cabinet: {
     title: 'Кабинет',
@@ -57,10 +58,10 @@ export const ky: Messages = {
     give: 'Макул болуу',
     withdraw: 'Кайтарып алуу',
     withdrawWarning: 'Кайтарып алгандан кийин бул максат боюнча маалымат өчүрүлөт.',
-    changePassword: 'Сыр сөздү өзгөртүү',
-    currentPassword: 'Азыркы сыр сөз',
-    newPassword: 'Жаңы сыр сөз',
-    passwordChanged: 'Сыр сөз өзгөртүлдү. Башка түзмөктөрдө кайра кирүү керек.',
+    changePassword: 'Сырсөздү өзгөртүү',
+    currentPassword: 'Азыркы сырсөз',
+    newPassword: 'Жаңы сырсөз',
+    passwordChanged: 'Сырсөз өзгөртүлдү. Башка түзмөктөрдө кайра кирүү керек.',
   },
   purpose: {
     PROFILE: 'Анкета жана тандоо',
@@ -82,9 +83,7 @@ export const ky: Messages = {
     invites: 'Чакыруу коддору',
     newInvite: 'Код түзүү',
     inviteUsed: 'колдонулган',
-    inviteFree: 'бош',
     inviteUntil: 'чейин',
-    managers: 'Менеджерлер',
     newManager: 'Менеджер кошуу',
     managesSex: 'Кимдин анкеталарын жүргүзөт',
     MALE: 'жигиттердин',
@@ -100,12 +99,13 @@ export const ky: Messages = {
   ...moreKy,
   ...flowKy,
   ...siteKy,
+  ...adminKy,
   errors: {
     ...moreErrorsKy,
     ...flowErrorsKy,
     network: 'Сервер менен байланыш жок. Интернетти текшерип, кайра аракет кылыңыз.',
     unknown: 'Бир нерсе туура эмес болду. Кайра аракет кылыңыз.',
-    'auth.invalid': 'Телефон же сыр сөз туура эмес.',
+    'auth.invalid': 'Телефон же сырсөз туура эмес.',
     'auth.required': 'Кирүү керек.',
     'auth.too_many_attempts': 'Аракет өтө көп. {{seconds}} секунд күтүңүз.',
     'auth.totp_required': 'Тиркемедеги кодду жазыңыз.',
@@ -115,7 +115,7 @@ export const ky: Messages = {
     'phone.taken': 'Бул номер мурда катталган.',
     'phone.invalid': 'Телефон номерин текшериңиз.',
     'consent.required': 'Анкетага макулдук бербей катталууга болбойт.',
-    'password.wrong': 'Азыркы сыр сөз туура эмес.',
+    'password.wrong': 'Азыркы сырсөз туура эмес.',
     'validation.failed': 'Форманын талааларын текшериңиз.',
     'profile.incomplete': 'Анкета толук толтурулган эмес.',
     'profile.under_review': 'Анкета текшерилип жатат, азырынча өзгөртүүгө болбойт.',

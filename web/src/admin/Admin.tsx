@@ -1,16 +1,38 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, type AdminMe, type Role, type Sex } from '../api'
-import { ErrorText, Field, useErrorText, useOnMount } from '../ui'
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import {
+  ArrowLeft,
+  ClipboardCheck,
+  Flag,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  PhoneCall,
+  ShieldCheck,
+  Smartphone,
+  Ticket,
+  UsersRound,
+  type LucideIcon,
+} from 'lucide-react'
+import { api, type AdminMe } from '../api'
+import { LogoMark } from '../brand'
+import { ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, useErrorText } from '../ui'
+import { AdminProvider, type Work } from './context'
+import Invites from './Invites'
+import Managers from './Managers'
 import PairTasks from './PairTasks'
+import { CopyButton } from './parts'
+import PasswordReset from './PasswordReset'
+import { QrCode } from './QrCode'
 import Reports from './Reports'
+import Review from './Review'
 import Reviews from './Reviews'
-import Tools from './Tools'
+import Today from './Today'
 
 // Панель менеджера. Позже переедет на отдельный адрес (admin.…); пока живёт по пути /admin.
 
 export default function Admin() {
-  const { t } = useTranslation()
   const [me, setMe] = useState<AdminMe | null>(null)
 
   const refresh = useCallback(async () => {
@@ -25,31 +47,144 @@ export default function Admin() {
     void refresh()
   }, [refresh])
 
-  if (!me) return <p>{t('common.loading')}</p>
+  if (!me) return <Loading />
   if (!me.role) return <AdminLogin onDone={setMe} />
-  if (me.totpSetupRequired) return <TotpSetup onDone={() => void refresh()} />
+  if (me.totpSetupRequired) return <TotpSetup me={me} onDone={() => void refresh()} />
+  return <Shell me={me} onLogout={() => void api.post('/api/v1/auth/logout').then(() => refresh())} />
+}
+
+/** Оболочка панели: меню разделов слева (на телефоне — сверху) и сам раздел. */
+function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => void }) {
+  const { t } = useTranslation()
+  const { pathname } = useLocation()
+  const chief = me.role === 'CHIEF_MANAGER'
+  const [work, setWork] = useState<Work>()
+
+  // Числа в меню — подсказка. Если они не загрузились, сам раздел покажет ошибку.
+  const refreshWork = useCallback(() => {
+    void (async () => {
+      try {
+        const [reviews, claims, calls, reports, appeals] = await Promise.all([
+          api.get<{ overdue: boolean }[]>('/api/admin/v1/reviews'),
+          api.get<unknown[]>('/api/admin/v1/claims'),
+          api.get<{ overdue: boolean }[]>('/api/admin/v1/pairs'),
+          api.get<{ overdue: boolean }[]>('/api/admin/v1/reports'),
+          chief ? api.get<unknown[]>('/api/admin/v1/appeals') : Promise.resolve([]),
+        ])
+        const overdue = (items: { overdue: boolean }[]) => items.filter((item) => item.overdue).length
+        setWork({
+          reviews: reviews.length,
+          reviewsOverdue: overdue(reviews),
+          claims: claims.length,
+          calls: calls.length,
+          callsOverdue: overdue(calls),
+          reports: reports.length,
+          reportsOverdue: overdue(reports),
+          appeals: appeals.length,
+        })
+      } catch {
+        setWork(undefined)
+      }
+    })()
+  }, [chief])
+
+  useEffect(() => {
+    refreshWork()
+  }, [refreshWork, pathname])
+
+  // На телефоне меню — лента, которая листается вбок: открытый раздел держим на виду
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const bar = nav.current
+    const current = bar?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (bar && current) bar.scrollTo({ left: current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2 })
+  }, [pathname])
+
+  const links: { to: string; label: string; icon: LucideIcon; count?: number; end?: boolean }[] = [
+    { to: '/admin', label: t('adm.nav.today'), icon: LayoutDashboard, end: true },
+    { to: '/admin/reviews', label: t('adm.nav.reviews'), icon: ClipboardCheck, count: work?.reviews },
+    { to: '/admin/pairs', label: t('adm.nav.pairs'), icon: PhoneCall, count: work?.calls },
+    { to: '/admin/reports', label: t('adm.nav.reports'), icon: Flag, count: work ? work.reports + work.appeals : undefined },
+    { to: '/admin/invites', label: t('adm.nav.invites'), icon: Ticket },
+    ...(chief ? [{ to: '/admin/team', label: t('adm.nav.team'), icon: UsersRound }] : []),
+    { to: '/admin/reset', label: t('adm.nav.reset'), icon: KeyRound },
+  ]
 
   return (
-    <>
-      <h2>{t('admin.title')}</h2>
-      <p className="note">
-        {t(`admin.role${me.role as 'MANAGER' | 'CHIEF_MANAGER'}`)}
-        {me.managesSex && ` · ${t('admin.managesSex')}: ${t(`admin.${me.managesSex}`)}`}
-      </p>
-      <Reviews chief={me.role === 'CHIEF_MANAGER'} />
-      <PairTasks chief={me.role === 'CHIEF_MANAGER'} />
-      <Reports chief={me.role === 'CHIEF_MANAGER'} />
-      <Tools />
-      <Invites />
-      {me.role === 'CHIEF_MANAGER' && <Managers />}
-      <button
-        className="button"
-        type="button"
-        onClick={() => void api.post('/api/v1/auth/logout').then(() => void refresh())}
-      >
-        {t('common.logout')}
-      </button>
-    </>
+    <AdminProvider value={{ me, chief, work, refreshWork }}>
+      <div className="admin">
+        <a className="skip-link" href="#main">
+          {t('ui.skip')}
+        </a>
+        <aside className="admin-side on-dark">
+          <Link className="brand" to="/admin">
+            <LogoMark />
+            <span>
+              {t('appName')}
+              <small>{t('admin.title')}</small>
+            </span>
+          </Link>
+          <nav className="admin-nav" aria-label={t('adm.nav.label')} ref={nav}>
+            {links.map(({ to, label, icon: Icon, count, end }) => (
+              <NavLink key={to} to={to} end={end}>
+                <Icon aria-hidden="true" />
+                <span>{label}</span>
+                {count ? (
+                  <span className="badge count" aria-label={t('adm.nav.count', { count })}>
+                    {count}
+                  </span>
+                ) : null}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="admin-who">
+            <p>
+              <strong>{t(`admin.role${me.role as 'MANAGER' | 'CHIEF_MANAGER'}`)}</strong>
+              {me.managesSex && (
+                <small>
+                  {t('admin.managesSex')}: {t(`admin.${me.managesSex}`)}
+                </small>
+              )}
+            </p>
+            <LanguageSwitch />
+            <button className="button glass small" type="button" onClick={onLogout}>
+              <LogOut aria-hidden="true" />
+              <span>{t('common.logout')}</span>
+            </button>
+          </div>
+        </aside>
+        <main id="main" className="admin-main">
+          <Routes>
+            <Route index element={<Today />} />
+            <Route path="reviews" element={<Reviews />} />
+            <Route path="reviews/:id" element={<Review />} />
+            <Route path="pairs" element={<PairTasks />} />
+            <Route path="reports" element={<Reports />} />
+            <Route path="invites" element={<Invites />} />
+            <Route path="team" element={chief ? <Managers /> : <Navigate to="/admin" replace />} />
+            <Route path="reset" element={<PasswordReset />} />
+            <Route path="*" element={<Navigate to="/admin" replace />} />
+          </Routes>
+        </main>
+      </div>
+    </AdminProvider>
+  )
+}
+
+/** Страница входа и настройки второго шага: тёмный фон с узором, форма в карточке. */
+function Gate({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <div className="admin-gate">
+      <header className="on-dark">
+        <Link className="brand" to="/">
+          <LogoMark />
+          {t('appName')}
+        </Link>
+        <LanguageSwitch />
+      </header>
+      <main id="main">{children}</main>
+    </div>
   )
 }
 
@@ -60,46 +195,70 @@ function AdminLogin({ onDone }: { onDone: (me: AdminMe) => void }) {
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     setError(undefined)
+    setBusy(true)
     try {
       onDone(await api.post<AdminMe>('/api/admin/v1/auth/login', { phone, password, code }))
     } catch (e) {
       setError(errorText(e))
+    } finally {
+      setBusy(false)
     }
   }
 
   return (
-    <form onSubmit={submit}>
-      <h2>{t('admin.loginTitle')}</h2>
-      <Field label={t('common.phone')} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required />
-      <Field
-        label={t('common.password')}
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        autoComplete="current-password"
-        required
-      />
-      <Field
-        label={t('admin.code')}
-        hint={t('admin.codeHint')}
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-      />
-      <ErrorText>{error}</ErrorText>
-      <button className="button primary" type="submit">
-        {t('login.submit')}
-      </button>
-    </form>
+    <Gate>
+      <form className="card stack admin-gate-card" onSubmit={(event) => void submit(event)}>
+        <span className="icon-badge teal">
+          <ShieldCheck aria-hidden="true" />
+        </span>
+        <h1>{t('admin.loginTitle')}</h1>
+        <p className="note">{t('adm.loginLead')}</p>
+        <Field
+          label={t('common.phone')}
+          type="tel"
+          name="phone"
+          autoComplete="username"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          required
+        />
+        <PasswordField
+          label={t('common.password')}
+          name="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          required
+        />
+        <Field
+          label={t('admin.code')}
+          hint={t('admin.codeHint')}
+          name="code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+        />
+        <ErrorText>{error}</ErrorText>
+        <button className="button primary wide" type="submit" disabled={busy}>
+          {t('login.submit')}
+        </button>
+        <Link className="back-link" to="/">
+          <ArrowLeft aria-hidden="true" />
+          {t('adm.toSite')}
+        </Link>
+      </form>
+    </Gate>
   )
 }
 
-function TotpSetup({ onDone }: { onDone: () => void }) {
+function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const [secret, setSecret] = useState<string>()
@@ -129,161 +288,66 @@ function TotpSetup({ onDone }: { onDone: () => void }) {
 
   if (done) {
     return (
-      <>
-        <p className="ok">{t('admin.setupDone')}</p>
-        <button className="button primary" type="button" onClick={onDone}>
-          {t('login.submit')}
-        </button>
-      </>
+      <Gate>
+        <div className="card stack admin-gate-card">
+          <OkText>{t('admin.setupDone')}</OkText>
+          <button className="button primary wide" type="button" onClick={onDone}>
+            {t('login.submit')}
+          </button>
+        </div>
+      </Gate>
     )
   }
 
+  // Ссылка открывает приложение с кодами (Google Authenticator и похожие) и сама добавляет ключ
+  const appLink = secret && `otpauth://totp/Kismet:manager-${me.id}?secret=${secret}&issuer=Kismet`
+
   return (
-    <form onSubmit={confirm}>
-      <h2>{t('admin.setupTitle')}</h2>
-      <p>{t('admin.setupLead')}</p>
-      {!secret && (
-        <button className="button primary" type="button" onClick={() => void start()}>
-          {t('admin.setupStart')}
-        </button>
-      )}
-      {secret && (
-        <>
-          <p>
-            {t('admin.setupKey')}: <code>{secret}</code>
-          </p>
-          <Field
-            label={t('admin.code')}
-            inputMode="numeric"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            required
-          />
-          <button className="button primary" type="submit">
-            {t('admin.setupConfirm')}
+    <Gate>
+      <form className="card stack admin-gate-card" onSubmit={(event) => void confirm(event)}>
+        <span className="icon-badge teal">
+          <Smartphone aria-hidden="true" />
+        </span>
+        <h1>{t('admin.setupTitle')}</h1>
+        <p className="note">{t('admin.setupLead')}</p>
+        <h2 className="step-title">{t('adm.setupStep1')}</h2>
+        {!secret && (
+          <button className="button teal" type="button" onClick={() => void start()}>
+            {t('admin.setupStart')}
           </button>
-        </>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </form>
-  )
-}
-
-interface Invite {
-  code: string
-  expiresAt: string
-  used: boolean
-}
-
-function Invites() {
-  const { t, i18n } = useTranslation()
-  const errorText = useErrorText()
-  const [invites, setInvites] = useState<Invite[]>([])
-  const [error, setError] = useState<string>()
-
-  const load = useCallback(() => api.get<Invite[]>('/api/admin/v1/invites').then(setInvites), [])
-
-  useOnMount(() => void load().catch((e: unknown) => setError(errorText(e))))
-
-  async function create() {
-    setError(undefined)
-    try {
-      await api.post('/api/admin/v1/invites')
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
-
-  return (
-    <section>
-      <h3>{t('admin.invites')}</h3>
-      <button className="button primary" type="button" onClick={() => void create()}>
-        {t('admin.newInvite')}
-      </button>
-      <ErrorText>{error}</ErrorText>
-      <ul className="list">
-        {invites.map((invite) => (
-          <li key={invite.code}>
-            <code>{invite.code}</code> · {invite.used ? t('admin.inviteUsed') : t('admin.inviteFree')} ·{' '}
-            {t('admin.inviteUntil')} {new Date(invite.expiresAt).toLocaleDateString(i18n.language)}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-interface StaffMember {
-  id: number
-  role: Role
-  managesSex: Sex | null
-  totpConfirmed: boolean
-}
-
-function Managers() {
-  const { t } = useTranslation()
-  const errorText = useErrorText()
-  const [staff, setStaff] = useState<StaffMember[]>([])
-  const [phone, setPhone] = useState('')
-  const [password, setPassword] = useState('')
-  const [managesSex, setManagesSex] = useState<Sex>('FEMALE')
-  const [error, setError] = useState<string>()
-
-  const load = useCallback(() => api.get<StaffMember[]>('/api/admin/v1/managers').then(setStaff), [])
-
-  useOnMount(() => void load().catch((e: unknown) => setError(errorText(e))))
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    setError(undefined)
-    try {
-      await api.post('/api/admin/v1/managers', { phone, password, managesSex })
-      setPhone('')
-      setPassword('')
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
-
-  return (
-    <section>
-      <h3>{t('admin.managers')}</h3>
-      <ul className="list">
-        {staff.map((member) => (
-          <li key={member.id}>
-            №{member.id} · {t(`admin.role${member.role as 'MANAGER' | 'CHIEF_MANAGER'}`)}
-            {member.managesSex && ` · ${t('admin.managesSex')}: ${t(`admin.${member.managesSex}`)}`} ·{' '}
-            {member.totpConfirmed ? t('admin.totpOn') : t('admin.totpOff')}
-          </li>
-        ))}
-      </ul>
-      <form onSubmit={submit}>
-        <h4>{t('admin.newManager')}</h4>
-        <Field label={t('common.phone')} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required />
-        <Field
-          label={t('common.password')}
-          hint={t('admin.managerPasswordHint')}
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="new-password"
-          minLength={10}
-          required
-        />
-        <label className="field">
-          <span>{t('admin.managesSex')}</span>
-          <select value={managesSex} onChange={(e) => setManagesSex(e.target.value as Sex)}>
-            <option value="FEMALE">{t('admin.FEMALE')}</option>
-            <option value="MALE">{t('admin.MALE')}</option>
-          </select>
-        </label>
+        )}
+        {secret && appLink && (
+          <>
+            <p className="note">{t('adm.setupScan')}</p>
+            <QrCode text={appLink} label={t('adm.setupQr')} />
+            <p className="note">{t('adm.setupManual')}</p>
+            <p className="secret">
+              <span className="visually-hidden">{t('admin.setupKey')}: </span>
+              <code>{secret.match(/.{1,4}/g)?.join(' ')}</code>
+              <CopyButton text={secret} />
+            </p>
+            <a className="button small" href={appLink}>
+              <Smartphone aria-hidden="true" />
+              {t('adm.setupOpenApp')}
+            </a>
+            <h2 className="step-title">{t('adm.setupStep2')}</h2>
+            <Field
+              label={t('admin.code')}
+              name="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+            />
+            <button className="button primary wide" type="submit">
+              {t('admin.setupConfirm')}
+            </button>
+          </>
+        )}
         <ErrorText>{error}</ErrorText>
-        <button className="button" type="submit">
-          {t('admin.add')}
-        </button>
       </form>
-    </section>
+    </Gate>
   )
 }

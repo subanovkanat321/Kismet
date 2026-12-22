@@ -1,0 +1,855 @@
+/* Панель менеджера: меню разделов, плитки с числами, списки дел, проверка анкеты. */
+:root {
+  /* Цвет полос и шкал. Проверен на различимость и контраст с белой карточкой
+     (обычный бирюзовый сайта для полос слишком тёмный и «сереет»). */
+  --chart: #0e8f7e;
+  --chart-track: #d8eeea;
+  --admin-side: 17rem;
+}
+
+/* ── Оболочка ───────────────────────────────────────────── */
+.admin {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+}
+
+.admin-side {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  padding: 0.7rem var(--gutter) 0;
+  color: #e3ecea;
+  background-color: var(--teal-900);
+  background-image: var(--pattern);
+}
+
+/* Телефон: в первой строке название и кнопки, во второй — лента разделов */
+.admin-side .brand {
+  grid-row: 1;
+  grid-column: 1;
+  gap: 0.65rem;
+  margin: 0;
+  font-size: 1.45rem;
+}
+
+.admin-side .brand small {
+  display: block;
+  margin-top: 0.2rem;
+  font-family: var(--font-body);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--gold-300);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.admin-side .languages,
+.admin-gate .languages {
+  background: rgb(255 255 255 / 16%);
+}
+
+.admin-nav {
+  position: relative;
+  display: flex;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  gap: 0.2rem;
+  padding: 0 var(--gutter) 0.6rem;
+  margin-inline: calc(-1 * var(--gutter));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.admin-nav::-webkit-scrollbar {
+  display: none;
+}
+
+/* Лента на телефоне тает у правого края: видно, что разделов больше, чем поместилось */
+@media (max-width: 63.99rem) {
+  .admin-nav {
+    padding-right: calc(var(--gutter) + 2rem);
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+}
+
+.admin-nav a {
+  display: inline-flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0.8rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  border-radius: var(--radius-pill);
+  opacity: 0.82;
+}
+
+.admin-nav a:hover {
+  background: rgb(255 255 255 / 9%);
+  opacity: 1;
+}
+
+.admin-nav a[aria-current='page'] {
+  color: #fff;
+  background: rgb(255 255 255 / 15%);
+  opacity: 1;
+}
+
+.admin-nav svg {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.admin-nav .badge.count {
+  color: var(--teal-900);
+  background: var(--gold-300);
+  border-color: var(--gold-300);
+}
+
+.admin-who {
+  display: flex;
+  grid-row: 1;
+  grid-column: 2;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.admin-who p {
+  display: none;
+}
+
+.admin-who .button {
+  padding-inline: 0.6rem;
+}
+
+/* На телефоне от кнопки «Выйти» остаётся значок; слово читает программа чтения с экрана */
+.admin-who .button span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.admin-main {
+  width: 100%;
+  min-width: 0;
+  max-width: 76rem;
+  padding: 1.5rem var(--gutter) 4rem;
+}
+
+.admin-main .section-title {
+  margin-bottom: 0.9rem;
+}
+
+.admin-main .card .section-title {
+  margin-bottom: 0;
+}
+
+@media (min-width: 64rem) {
+  .admin {
+    grid-template-rows: none;
+    grid-template-columns: var(--admin-side) minmax(0, 1fr);
+  }
+
+  .admin-side {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    align-items: stretch;
+    height: 100dvh;
+    padding: 1.5rem 1rem;
+    overflow-y: auto;
+  }
+
+  .admin-side .brand {
+    padding-inline: 0.5rem;
+  }
+
+  .admin-nav {
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0;
+    margin: 0;
+    overflow: visible;
+  }
+
+  .admin-nav a {
+    padding: 0.65rem 0.8rem;
+    border-radius: var(--radius);
+  }
+
+  .admin-nav a[aria-current='page'] {
+    box-shadow: inset 3px 0 0 var(--gold-300);
+  }
+
+  .admin-nav .badge.count {
+    margin-left: auto;
+  }
+
+  .admin-who {
+    flex-direction: column;
+    gap: 0.75rem;
+    align-items: stretch;
+    padding-top: 1rem;
+    margin-top: auto;
+    border-top: 1px solid rgb(255 255 255 / 14%);
+  }
+
+  .admin-who p {
+    display: grid;
+    gap: 0.1rem;
+    padding-inline: 0.5rem;
+  }
+
+  .admin-who p small {
+    color: #b9cbc7;
+  }
+
+  .admin-who .languages {
+    align-self: flex-start;
+    margin-left: 0.5rem;
+  }
+
+  .admin-who .button span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .admin-main {
+    padding: 2.25rem clamp(1.5rem, 3vw, 3rem) 4rem;
+  }
+}
+
+/* ── Вход в панель ──────────────────────────────────────── */
+.admin-gate {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+  background-color: var(--teal-900);
+  background-image:
+    radial-gradient(60rem 30rem at 50% -10%, rgb(184 138 62 / 24%), transparent 60%), var(--pattern);
+}
+
+.admin-gate > header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem var(--gutter);
+  color: #e3ecea;
+}
+
+.admin-gate > main {
+  display: grid;
+  place-items: center;
+  padding: 1rem var(--gutter) 3rem;
+}
+
+.admin-gate-card {
+  width: min(100%, 26rem);
+  padding: clamp(1.5rem, 5vw, 2.25rem);
+  box-shadow: var(--shadow-3);
+}
+
+.admin-gate-card h1 {
+  font-size: 1.9rem;
+  line-height: 1.15;
+}
+
+.admin-gate-card .back-link {
+  justify-self: center;
+}
+
+.step-title {
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.qr {
+  justify-self: center;
+  width: min(100%, 13rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+}
+
+/* Ключ или код, который нужно переписать: крупно, с кнопкой «Скопировать» */
+.secret {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1rem;
+  background: var(--gold-50);
+  border: 1px dashed var(--gold);
+  border-radius: var(--radius);
+}
+
+.secret code {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  overflow-wrap: anywhere;
+}
+
+/* ── Числа: плитки, шкалы, полосы ───────────────────────── */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (min-width: 40rem) {
+  .stats {
+    grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  }
+}
+
+.stat {
+  display: grid;
+  gap: 0.35rem;
+  align-content: start;
+  min-width: 0;
+  padding: 1rem 1.1rem;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-1);
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+
+a.stat:hover {
+  color: var(--ink);
+  border-color: var(--gold-300);
+  box-shadow: var(--shadow-2);
+  transform: translateY(-2px);
+}
+
+.stat-label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.stat-label svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--gold-700);
+}
+
+/* Число — тем же шрифтом, что и весь текст панели: заголовочный шрифт здесь читался бы как украшение */
+.stat-value {
+  font-family: var(--font-body);
+  font-size: 2.1rem;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.stat-note {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.stat-note svg {
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.stat-note.late {
+  color: var(--danger);
+}
+
+.stat-note.in-time {
+  color: var(--ok);
+}
+
+.panels {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.75rem;
+}
+
+.page-head + .panels {
+  margin-top: 0;
+}
+
+@media (min-width: 48rem) {
+  .panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.figures dt {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.figures dd {
+  font-size: 1.7rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.meters {
+  display: grid;
+  gap: 0.9rem;
+  list-style: none;
+}
+
+.meters li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+/* Дорожка шкалы — светлый оттенок того же цвета, что и заполнение */
+.meter {
+  height: 0.6rem;
+  overflow: hidden;
+  background: var(--chart-track);
+  border-radius: var(--radius-pill);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  background: var(--chart);
+  border-radius: inherit;
+}
+
+.meter-figure {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.meter-reached {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--ok);
+}
+
+.meter-reached svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+@media (max-width: 26rem) {
+  .meters li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .meter {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+.bars {
+  display: grid;
+  gap: 0.15rem;
+  list-style: none;
+}
+
+.bars li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.45rem 0.5rem;
+  margin-inline: -0.5rem;
+  border-radius: var(--radius-s);
+}
+
+.bars li:hover,
+.bars li:focus-visible {
+  background: var(--paper);
+}
+
+.bar-name {
+  font-size: 0.92rem;
+  color: var(--ink-2);
+}
+
+.bar-plot {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-width: 0;
+}
+
+/* Полоса растёт от общей левой границы; конец скруглён, начало прямое.
+   3.5rem справа оставлены числу, чтобы оно не вылезало за карточку. */
+.bar {
+  flex: none;
+  width: calc((100% - 3.5rem) * var(--share));
+  height: 18px;
+  background: var(--chart);
+  border-radius: 0 4px 4px 0;
+}
+
+.bar-plot b {
+  font-weight: 650;
+}
+
+.bar-tip {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--ink);
+  border-radius: var(--radius-s);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.15s;
+}
+
+.bars li:hover .bar-tip,
+.bars li:focus-visible .bar-tip {
+  opacity: 1;
+}
+
+@media (max-width: 30rem) {
+  .bars li {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+
+  .bar-tip {
+    top: 0.3rem;
+    transform: none;
+  }
+}
+
+/* ── Списки дел ─────────────────────────────────────────── */
+.tasks {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+}
+
+.tasks > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  padding: 1rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-1);
+}
+
+/* Просроченное дело: красная полоса слева (и метка «срок вышел» внутри) */
+.tasks > li.overdue {
+  border-color: var(--danger-line);
+  box-shadow:
+    inset 4px 0 0 var(--danger),
+    var(--shadow-1);
+}
+
+.tasks > li > div:not(.task-more) {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+  min-width: 0;
+}
+
+.tasks .badge {
+  white-space: normal;
+}
+
+.task-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.task-more {
+  grid-column: 1 / -1;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+p.task-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid #ecdcb6;
+}
+
+p.task-more > span {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.task-more code {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 30rem) {
+  .tasks > li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .tasks > li > .button {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Имя и телефон человека в открытом деле */
+.contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  padding: 0.9rem 1rem;
+  background: var(--teal-50);
+  border: 1px solid var(--info-line);
+  border-radius: var(--radius);
+}
+
+.contact > div {
+  display: grid;
+  margin-right: auto;
+}
+
+.contact small {
+  color: var(--muted);
+}
+
+.contact strong {
+  font-size: 1.15rem;
+}
+
+/* ── Проверка анкеты ────────────────────────────────────── */
+.review {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 60rem) {
+  .review {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+
+  .review .decision {
+    grid-column: 1 / -1;
+  }
+}
+
+.review-photos figcaption {
+  position: absolute;
+  bottom: 0.4rem;
+  left: 0.4rem;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #fff;
+  background: rgb(20 12 8 / 66%);
+  border-radius: var(--radius-pill);
+}
+
+/* Селфи выделено рамкой: с ним сверяют остальные фото */
+.review-photos .selfie {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.review-photos figure > span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Решение всегда под рукой: полоса «прилипает» к низу экрана, пока менеджер читает анкету */
+.decision {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 5;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-3);
+}
+
+.decision > .actions > .button {
+  flex: 1 1 8rem;
+}
+
+.decision form {
+  padding: 0.25rem 0.35rem 0.35rem;
+}
+
+@media (min-width: 60rem) {
+  /* Фото остаются перед глазами, пока справа листается анкета */
+  .review > .card:first-child {
+    position: sticky;
+    top: 1.5rem;
+  }
+
+  .decision > .actions {
+    justify-content: flex-end;
+  }
+
+  .decision > .actions > .button {
+    flex: 0 1 14rem;
+  }
+}
+
+/* ── Коды приглашения ───────────────────────────────────── */
+.codes {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.codes li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: center;
+  padding: 0.5rem 0.5rem 0.5rem 0.9rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.codes code {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.codes .note {
+  margin-right: auto;
+}
+
+.codes.spent {
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+}
+
+.codes.spent li {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  padding: 0.4rem 0.8rem;
+}
+
+.codes.spent code {
+  font-size: 0.92rem;
+  color: var(--muted);
+  text-decoration: line-through;
+  letter-spacing: 0.06em;
+}
+
+.codes.spent small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Сворачиваемая карточка: заголовок-кнопка со стрелкой */
+.fold {
+  display: block;
+}
+
+.fold > summary {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+  line-height: 1.15;
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary::after {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin: 0 0.25rem 0 auto;
+  content: '';
+  border-right: 2px solid var(--wine);
+  border-bottom: 2px solid var(--wine);
+  transform: rotate(45deg) translate(-2px, -2px);
+  transition: transform 0.2s;
+}
+
+.fold[open] > summary::after {
+  transform: rotate(225deg) translate(-2px, -2px);
+}
+
+.fold > summary .badge {
+  font-family: var(--font-body);
+}
+
+.fold[open] > summary {
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 40rem) {
+  .codes:not(.spent) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

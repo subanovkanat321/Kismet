@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Ban, CircleStop, Flag, HeartHandshake, Phone, ShieldAlert } from 'lucide-react'
 import { api, type PairStage, type PairView, type ProfileView } from '../api'
 import { CandidateFacts, PersonHead, ReportForm } from '../match'
+import { phoneText } from '../text'
 import { Empty, ErrorText, Loading, OkText, PageHead, useConfirm, useErrorText, useOnMount } from '../ui'
 import { MatchTopics } from './Candidates'
 
@@ -104,7 +105,7 @@ export default function Pairs() {
                   <div>
                     <span className="field-label">{t('pairs.phone')}</span>
                     <a className="phone-number" href={`tel:${pair.phone}`}>
-                      {pair.phone}
+                      {phoneText(pair.phone)}
                     </a>
                   </div>
                   <a className="button primary" href={`tel:${pair.phone}`}>
@@ -114,7 +115,7 @@ export default function Pairs() {
                   {pair.companionPhone && (
                     <div className="companion">
                       <span className="field-label">{t('pairs.companion')}</span>
-                      <a href={`tel:${pair.companionPhone}`}>{pair.companionPhone}</a>
+                      <a href={`tel:${pair.companionPhone}`}>{phoneText(pair.companionPhone)}</a>
                     </div>
                   )}
                 </div>

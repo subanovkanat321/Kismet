@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import kg.kismet.matching.Matching;
 import kg.kismet.moderation.Moderation;
 import kg.kismet.pairing.Pairs;
 import kg.kismet.profile.Profiles;
@@ -24,10 +25,13 @@ class MetricsController {
 
 	private final Moderation moderation;
 
-	MetricsController(Profiles profiles, Pairs pairs, Moderation moderation) {
+	private final Matching matching;
+
+	MetricsController(Profiles profiles, Pairs pairs, Moderation moderation, Matching matching) {
 		this.profiles = profiles;
 		this.pairs = pairs;
 		this.moderation = moderation;
+		this.matching = matching;
 	}
 
 	@GetMapping("/api/admin/v1/metrics")
@@ -36,6 +40,8 @@ class MetricsController {
 		all.putAll(profiles.stats());
 		all.putAll(pairs.stats());
 		all.putAll(moderation.stats());
+		// Сколько одобренных анкет каждого пола нужно, чтобы подбор открылся: панель рисует шкалу «4 из 30»
+		all.put("gateNeeded", matching.gate().needed());
 		return all;
 	}
 

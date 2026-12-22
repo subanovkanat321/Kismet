@@ -16,6 +16,7 @@ import { ApiError } from './api'
 import { languages, type Language } from './i18n'
 import { ky } from './i18n/ky'
 import { ru } from './i18n/ru'
+import { ageKey, dateText } from './text'
 
 /**
  * Текст ошибки для человека: по коду с сервера, на выбранном языке. Берём прямо из словаря,
@@ -141,13 +142,13 @@ export function useProfileTexts() {
 /** Дата так, как её пишут на выбранном языке. */
 export function useDateText() {
   const { i18n } = useTranslation()
-  return (iso: string, withTime = false) => {
-    const locale = i18n.language === 'ky' ? 'ky-KG' : 'ru-RU'
-    const date = new Date(iso)
-    return withTime
-      ? date.toLocaleString(locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
-      : date.toLocaleDateString(locale)
-  }
+  return (iso: string, withTime = false) => dateText(new Date(iso), i18n.language === 'ky' ? 'ky' : 'ru', withTime)
+}
+
+/** Возраст словами на выбранном языке: «21 год», «22 года», «25 лет». */
+export function useAgeText() {
+  const { t } = useTranslation()
+  return (age: number) => t(ageKey(age), { age })
 }
 
 /** Заголовок страницы кабинета: ссылка назад, название, пояснение и кнопки справа. */

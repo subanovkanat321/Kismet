@@ -1,8 +1,11 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, type PhotoItem, type ProfileFields, type Sex } from '../api'
-import { fieldOrder, fieldText } from '../profileText'
-import { ErrorText, useDateText, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import { Link } from 'react-router-dom'
+import { ClipboardCheck, Link2, UserRoundCheck } from 'lucide-react'
+import { api, type Sex } from '../api'
+import { phoneText } from '../text'
+import { Empty, ErrorText, Loading, PageHead, useDateText, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import { CopyButton, Due } from './parts'
 
 interface QueueItem {
   id: number
@@ -11,32 +14,20 @@ interface QueueItem {
   overdue: boolean
 }
 
-interface Detail {
-  id: number
-  relativeStarted: boolean
-  hasHealthNote: boolean
-  fields: ProfileFields
-}
-
-interface TestCheck {
-  tooFast: boolean
-  sameAnswers: boolean
-  seconds: number
-}
-
 interface Awaiting {
   id: number
   sex: Sex | null
   at: string
 }
 
-/** Проверка анкет: очередь, просмотр с фото и селфи, одобрение или возврат. */
-export default function Reviews({ chief }: { chief: boolean }) {
+/** Очередь анкет на проверку и анкеты от родственников, которые человек ещё не принял. */
+export default function Reviews() {
   const { t } = useTranslation()
+  const texts = useProfileTexts()
   const errorText = useErrorText()
-  const [queue, setQueue] = useState<QueueItem[]>([])
+  const dateText = useDateText()
+  const [queue, setQueue] = useState<QueueItem[]>()
   const [claims, setClaims] = useState<Awaiting[]>([])
-  const [opened, setOpened] = useState<number>()
   const [link, setLink] = useState<{ id: number; path: string; phone: string }>()
   const [error, setError] = useState<string>()
 
@@ -64,192 +55,70 @@ export default function Reviews({ chief }: { chief: boolean }) {
     }
   }
 
-  if (opened !== undefined) {
-    return (
-      <ReviewDetail
-        id={opened}
-        chief={chief}
-        onClose={() => {
-          setOpened(undefined)
-          void load()
-        }}
-      />
-    )
-  }
-
   return (
     <>
-      <section>
-        <h3>{t('review.title')}</h3>
-        {queue.length === 0 && <p className="note">{t('review.empty')}</p>}
-        <ul className="list">
-          {queue.map((item) => (
-            <QueueRow key={item.id} item={item} onOpen={() => setOpened(item.id)} />
-          ))}
-        </ul>
-      </section>
-      <section>
-        <h3>{t('review.claims')}</h3>
-        {claims.length === 0 && <p className="note">{t('review.claimsEmpty')}</p>}
-        <ul className="list">
-          {claims.map((item) => (
-            <ClaimRow key={item.id} item={item} link={link?.id === item.id ? link : undefined} onLink={() => void claimLink(item.id)} />
-          ))}
-        </ul>
+      <PageHead title={t('review.title')} lead={t('adm.reviews.lead')} />
+      <div className="stack loose">
         <ErrorText>{error}</ErrorText>
-      </section>
-    </>
-  )
-}
+        {!queue && !error && <Loading />}
+        {queue?.length === 0 && <Empty icon={<ClipboardCheck />}>{t('review.empty')}</Empty>}
+        {queue && queue.length > 0 && (
+          <ul className="tasks">
+            {queue.map((item) => (
+              <li key={item.id} className={item.overdue ? 'overdue' : undefined}>
+                <span className="icon-badge teal">
+                  <ClipboardCheck aria-hidden="true" />
+                </span>
+                <div>
+                  <strong>
+                    {t('profile.number', { id: item.id })} · {texts.options.sex[item.sex]}
+                  </strong>
+                  <Due at={item.dueAt} overdue={item.overdue} />
+                </div>
+                <Link className="button small teal" to={`/admin/reviews/${item.id}`}>
+                  {t('review.open')}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
 
-function QueueRow({ item, onOpen }: { item: QueueItem; onOpen: () => void }) {
-  const { t } = useTranslation()
-  const texts = useProfileTexts()
-  const dateText = useDateText()
-  return (
-    <li>
-      <strong>
-        {t('profile.number', { id: item.id })} · {texts.options.sex[item.sex]}
-      </strong>
-      <span className={item.overdue ? 'field-error' : undefined}>
-        {item.overdue ? t('review.overdue') : t('review.due', { date: dateText(item.dueAt, true) })}
-      </span>
-      <button className="button small" type="button" onClick={onOpen}>
-        {t('review.open')}
-      </button>
-    </li>
-  )
-}
-
-function ClaimRow(props: { item: Awaiting; link?: { path: string; phone: string }; onLink: () => void }) {
-  const { t } = useTranslation()
-  const dateText = useDateText()
-  return (
-    <li>
-      <strong>{t('profile.number', { id: props.item.id })}</strong>
-      <span>{t('review.claimUntil', { date: dateText(props.item.at) })}</span>
-      <button className="button small" type="button" onClick={props.onLink}>
-        {t('review.claimLink')}
-      </button>
-      {props.link && (
-        <small>
-          {t('review.claimSend', { phone: props.link.phone })} <code>{window.location.origin + props.link.path}</code>
-        </small>
-      )}
-    </li>
-  )
-}
-
-function ReviewDetail({ id, chief, onClose }: { id: number; chief: boolean; onClose: () => void }) {
-  const { t } = useTranslation()
-  const texts = useProfileTexts()
-  const errorText = useErrorText()
-  const [detail, setDetail] = useState<Detail>()
-  const [photos, setPhotos] = useState<PhotoItem[]>([])
-  const [health, setHealth] = useState<string>()
-  const [check, setCheck] = useState<TestCheck>()
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState<string>()
-
-  useOnMount(() => {
-    void (async () => {
-      try {
-        const [profile, items] = await Promise.all([
-          api.get<Detail>(`/api/admin/v1/reviews/${id}`),
-          api.get<PhotoItem[]>(`/api/admin/v1/profiles/${id}/photos`),
-        ])
-        setDetail(profile)
-        setPhotos(items)
-        // Подсказка, а не решение: тест пройден слишком быстро или ответы одинаковые
-        setCheck(await api.get<TestCheck>(`/api/admin/v1/profiles/${id}/test-check`).catch(() => undefined))
-      } catch (e) {
-        setError(errorText(e))
-      }
-    })()
-  })
-
-  async function act(action: () => Promise<unknown>) {
-    setError(undefined)
-    try {
-      await action()
-      onClose()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
-
-  async function showHealth() {
-    try {
-      setHealth((await api.get<{ healthNote: string }>(`/api/admin/v1/reviews/${id}/health`)).healthNote)
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
-
-  function giveBack(event: FormEvent) {
-    event.preventDefault()
-    void act(() => api.post(`/api/admin/v1/reviews/${id}/return`, { reason }))
-  }
-
-  if (!detail) return error ? <ErrorText>{error}</ErrorText> : <p>{t('common.loading')}</p>
-  const selfie = photos.find((photo) => photo.selfie)
-
-  return (
-    <section>
-      <h3>{t('profile.number', { id })}</h3>
-      {detail.relativeStarted && <p className="note">{t('review.relativeStarted')}</p>}
-      <div className="photos">
-        {photos
-          .filter((photo) => !photo.selfie)
-          .map((photo) => (
-            <figure key={photo.id}>
-              <img src={`/api/admin/v1/photos/${photo.id}`} alt="" />
-            </figure>
-          ))}
-        <figure>
-          {selfie?.present ? <img src={`/api/admin/v1/photos/${selfie.id}`} alt="" /> : <span>{t('review.noSelfie')}</span>}
-          <figcaption>{t('review.selfie')}</figcaption>
-        </figure>
+        <section className="stack" aria-labelledby="claims-title">
+          <h2 className="section-title" id="claims-title">
+            <UserRoundCheck aria-hidden="true" />
+            {t('review.claims')}
+          </h2>
+          <p className="note">{t('adm.reviews.claimsLead')}</p>
+          {claims.length === 0 && <p className="note">{t('review.claimsEmpty')}</p>}
+          {claims.length > 0 && (
+            <ul className="tasks">
+              {claims.map((item) => (
+                <li key={item.id}>
+                  <span className="icon-badge gold">
+                    <UserRoundCheck aria-hidden="true" />
+                  </span>
+                  <div>
+                    <strong>{t('profile.number', { id: item.id })}</strong>
+                    <span className="badge">{t('review.claimUntil', { date: dateText(item.at) })}</span>
+                  </div>
+                  <button className="button small" type="button" onClick={() => void claimLink(item.id)}>
+                    <Link2 aria-hidden="true" />
+                    {t('review.claimLink')}
+                  </button>
+                  {link?.id === item.id && (
+                    <p className="task-more callout gold">
+                      <span>
+                        {t('review.claimSend', { phone: phoneText(link.phone) })} <code>{window.location.origin + link.path}</code>
+                      </span>
+                      <CopyButton text={window.location.origin + link.path} />
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
-      {check?.tooFast && <p className="error">{t('tools.testFast', { seconds: check.seconds })}</p>}
-      {check?.sameAnswers && <p className="error">{t('tools.testSame')}</p>}
-      <dl className="facts">
-        {fieldOrder.map((key) => (
-          <div key={key}>
-            <dt>{(texts.fields as Record<string, string>)[key]}</dt>
-            <dd>{fieldText(texts, key, detail.fields[key]) || '—'}</dd>
-          </div>
-        ))}
-      </dl>
-      {detail.hasHealthNote &&
-        (health !== undefined ? (
-          <p className="note">
-            {t('review.health')}: {health}
-          </p>
-        ) : chief ? (
-          <button className="button small" type="button" onClick={() => void showHealth()}>
-            {t('review.healthShow')}
-          </button>
-        ) : (
-          <p className="note">{t('review.healthHidden')}</p>
-        ))}
-      <ErrorText>{error}</ErrorText>
-      <button className="button primary" type="button" onClick={() => void act(() => api.post(`/api/admin/v1/reviews/${id}/approve`))}>
-        {t('review.approve')}
-      </button>
-      <form onSubmit={giveBack}>
-        <h4>{t('review.returnTitle')}</h4>
-        <label className="field">
-          <span>{t('review.reason')}</span>
-          <textarea name="reason" rows={3} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} required />
-        </label>
-        <button className="button" type="submit">
-          {t('review.giveBack')}
-        </button>
-      </form>
-      <button className="button small" type="button" onClick={onClose}>
-        {t('review.back')}
-      </button>
-    </section>
+    </>
   )
 }
