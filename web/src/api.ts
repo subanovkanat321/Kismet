@@ -59,7 +59,28 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   return json as T
 }
 
+async function upload<T>(url: string, file: File): Promise<T> {
+  const form = new FormData()
+  form.append('file', file)
+  const token = csrfToken()
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {},
+      credentials: 'same-origin',
+      body: form,
+    })
+  } catch {
+    throw new ApiError(0, { code: 'network' })
+  }
+  const json: unknown = await response.json().catch(() => ({}))
+  if (!response.ok) throw new ApiError(response.status, (json ?? {}) as Record<string, unknown>)
+  return json as T
+}
+
 export const api = {
+  upload,
   get: <T>(url: string) => request<T>('GET', url),
   post: <T>(url: string, body?: unknown) => request<T>('POST', url, body),
   put: <T>(url: string, body?: unknown) => request<T>('PUT', url, body),
@@ -152,4 +173,10 @@ export interface TestView {
   answered: number
   religionConsentNeeded: boolean
   ownerOnlyHidden: boolean
+}
+
+export interface PhotoItem {
+  id: number
+  selfie: boolean
+  present: boolean
 }

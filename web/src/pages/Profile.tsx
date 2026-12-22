@@ -134,6 +134,12 @@ export default function Profile() {
         {editable && <> · {t(`profile.${saveState}`)}</>}
         {' · '}
         <Link to={`/profile/${profile.id}/test`}>{t('profile.test')}</Link>
+        {owner && (
+          <>
+            {' · '}
+            <Link to={`/profile/${profile.id}/photos`}>{t('photos.title')}</Link>
+          </>
+        )}
       </p>
       {profile.access === 'REPRESENTATIVE_VIEW' && <p className="note">{t('profile.readOnly')}</p>}
       {profile.access === 'REPRESENTATIVE_EDIT' && <p className="note">{t('profile.relatives.limitedNote')}</p>}

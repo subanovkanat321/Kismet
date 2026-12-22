@@ -1,3 +1,4 @@
+import { moreErrorsKy, moreKy } from './more.ky'
 import { profileKy } from './profile.ky'
 import type { Messages } from './ru'
 
@@ -94,7 +95,9 @@ export const ky: Messages = {
     totpOff: 'экинчи кадам орнотулган эмес',
   },
   profile: profileKy,
+  ...moreKy,
   errors: {
+    ...moreErrorsKy,
     network: 'Сервер менен байланыш жок. Интернетти текшерип, кайра аракет кылыңыз.',
     unknown: 'Бир нерсе туура эмес болду. Кайра аракет кылыңыз.',
     'auth.invalid': 'Телефон же сыр сөз туура эмес.',

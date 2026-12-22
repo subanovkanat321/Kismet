@@ -81,5 +81,11 @@ export function useProfileTexts() {
 /** Дата так, как её пишут на выбранном языке. */
 export function useDateText() {
   const { i18n } = useTranslation()
-  return (iso: string) => new Date(iso).toLocaleDateString(i18n.language === 'ky' ? 'ky-KG' : 'ru-RU')
+  return (iso: string, withTime = false) => {
+    const locale = i18n.language === 'ky' ? 'ky-KG' : 'ru-RU'
+    const date = new Date(iso)
+    return withTime
+      ? date.toLocaleString(locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+      : date.toLocaleDateString(locale)
+  }
 }

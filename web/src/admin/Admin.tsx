@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, type AdminMe, type Role, type Sex } from '../api'
 import { ErrorText, Field, useErrorText, useOnMount } from '../ui'
+import Reviews from './Reviews'
 
 // Панель менеджера. Позже переедет на отдельный адрес (admin.…); пока живёт по пути /admin.
 
@@ -32,6 +33,7 @@ export default function Admin() {
         {t(`admin.role${me.role as 'MANAGER' | 'CHIEF_MANAGER'}`)}
         {me.managesSex && ` · ${t('admin.managesSex')}: ${t(`admin.${me.managesSex}`)}`}
       </p>
+      <Reviews chief={me.role === 'CHIEF_MANAGER'} />
       <Invites />
       {me.role === 'CHIEF_MANAGER' && <Managers />}
       <button

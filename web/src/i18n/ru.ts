@@ -1,5 +1,6 @@
 // Русский — основной язык. Этот файл — образец: в ky.ts должны быть те же ключи
 // (это проверяют тип Messages при сборке и тест i18n.test.ts).
+import { moreErrorsRu, moreRu } from './more.ru'
 import { profileRu } from './profile.ru'
 
 export const ru = {
@@ -95,7 +96,9 @@ export const ru = {
     totpOff: 'второй шаг не настроен',
   },
   profile: profileRu,
+  ...moreRu,
   errors: {
+    ...moreErrorsRu,
     network: 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.',
     unknown: 'Что-то пошло не так. Попробуйте ещё раз.',
     'auth.invalid': 'Неверный телефон или пароль.',

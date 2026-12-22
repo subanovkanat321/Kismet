@@ -233,3 +233,62 @@ progress {
 .field textarea:disabled {
   background: #f1efe9;
 }
+
+.photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.photos figure {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+  margin: 0;
+}
+
+.photos img {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  /* Фото нельзя перетащить или сохранить через меню; от снимка экрана это не спасает */
+  pointer-events: none;
+  user-select: none;
+}
+
+.button.file {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.button.file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.facts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 2fr) 3fr;
+  gap: 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.facts dt {
+  color: var(--muted, #6b6558);
+}
+
+.facts dd {
+  margin: 0;
+}

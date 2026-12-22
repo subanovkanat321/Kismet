@@ -5,6 +5,7 @@ import Cabinet from './pages/Cabinet'
 import Claim from './pages/Claim'
 import Home from './pages/Home'
 import Login from './pages/Login'
+import Photos from './pages/Photos'
 import Profile from './pages/Profile'
 import Quiz from './pages/Quiz'
 import Register from './pages/Register'
@@ -30,6 +31,7 @@ export default function App() {
             <Route path="/cabinet" element={<Cabinet />} />
             <Route path="/profile/:id" element={<Profile />} />
             <Route path="/profile/:id/test" element={<Quiz />} />
+            <Route path="/profile/:id/photos" element={<Photos />} />
             <Route path="/claim/:token" element={<Claim />} />
             <Route path="/admin/*" element={<Admin />} />
             <Route path="*" element={<Home />} />
