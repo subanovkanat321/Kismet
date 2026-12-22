@@ -1,0 +1,11 @@
+# Профиль prod — сервер. Адрес сайта, пароли и ключи — переменные окружения.
+
+server:
+  # Приложение за nginx: доверяем его X-Forwarded-*, иначе Spring видит IP nginx вместо человека
+  forward-headers-strategy: native
+
+logging:
+  structured:
+    format:
+      # JSON, одна строка = одно событие
+      console: ecs

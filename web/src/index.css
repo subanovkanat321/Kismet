@@ -1,0 +1,48 @@
+:root {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  color: #1f2933;
+  background: #faf8f5;
+}
+
+body {
+  margin: 0;
+}
+
+.page {
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2.25rem;
+}
+
+.tagline {
+  margin-top: 0.25rem;
+  color: #52606d;
+}
+
+.languages {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 2rem;
+}
+
+.languages button {
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #cbd2d9;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.languages button[aria-pressed='true'] {
+  color: #fff;
+  background: #1f2933;
+  border-color: #1f2933;
+}

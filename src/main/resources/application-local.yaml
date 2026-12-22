@@ -1,0 +1,14 @@
+# Профиль local — разработка на ноутбуке. Включается сам при ./mvnw spring-boot:run.
+# База — Postgres 18 из compose.yaml: Spring Boot запускает контейнер при старте приложения.
+# Подключиться из DBeaver / IntelliJ: localhost:5432, база kismet, логин и пароль kismet.
+# Начать с чистой базы: docker compose down -v
+
+spring:
+  docker:
+    compose:
+      # Не останавливать базу вместе с приложением
+      lifecycle-management: start-only
+
+logging:
+  level:
+    kg.kismet: debug

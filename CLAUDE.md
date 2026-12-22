@@ -19,3 +19,10 @@
 - Тесты с базой — на Testcontainers и настоящем PostgreSQL.
 - Тексты интерфейса и вопросы — на русском (основной) и киргизском.
 - Мутации сервера и всё необратимое — только с явного согласия владельца.
+
+## Команды
+
+- Сервер: `./mvnw verify` (нужен Docker), `./mvnw spring-boot:run` (профиль `local`).
+- Фронт (`web/`): `npm run lint`, `npm test`, `npm run build`.
+- То же самое запускает GitHub Actions (`.github/workflows/ci.yml`).
+- Код модулей: `src/main/java/kg/kismet/<модуль>`; внутренние классы — в подпакетах модуля.

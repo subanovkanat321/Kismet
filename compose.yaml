@@ -1,0 +1,18 @@
+# Локальное окружение (профиль Spring local). Spring Boot поднимает контейнер сам
+# при запуске приложения. Пароль только для ноутбука.
+services:
+  postgres:
+    image: 'postgres:18'
+    environment:
+      - 'POSTGRES_DB=kismet'
+      - 'POSTGRES_USER=kismet'
+      - 'POSTGRES_PASSWORD=kismet'
+    ports:
+      # Только 127.0.0.1: база не видна другим компьютерам в сети.
+      # Порт занят — задайте другой: KISMET_LOCAL_DB_PORT=5433 (в .env рядом с compose.yaml)
+      - '127.0.0.1:${KISMET_LOCAL_DB_PORT:-5432}:5432'
+    volumes:
+      - 'pgdata:/var/lib/postgresql'
+
+volumes:
+  pgdata:

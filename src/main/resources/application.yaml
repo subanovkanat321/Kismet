@@ -1,0 +1,47 @@
+# Общие настройки для всех окружений. Отличия — в профилях (spring.profiles.active):
+#   local — ноутбук: application-local.yaml (./mvnw spring-boot:run включает его сам);
+#   prod  — сервер: application-prod.yaml.
+# Секреты (пароли, ключи шифрования) — только переменными окружения, ни в одном из этих файлов.
+
+server:
+  # Плавная остановка: на SIGTERM приложение дописывает начатые запросы и только потом завершается
+  shutdown: graceful
+
+spring:
+  application:
+    name: kismet
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  modulith:
+    events:
+      # После перезапуска сразу дослать события, не обработанные до остановки
+      republish-outstanding-events-on-restart: true
+  jpa:
+    # Запросы к базе только в сервисах, не во время сборки ответа
+    open-in-view: false
+    hibernate:
+      # Схему создаёт только Flyway. Hibernate при старте сверяет с ней сущности
+      ddl-auto: validate
+
+kismet:
+  # Сроки и время в панели менеджера — по Бишкеку, хотя сервер живёт в UTC
+  time-zone: Asia/Bishkek
+
+# Actuator — служебные адреса. Наружу открыт только /actuator/health и две пробы
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        # liveness — «процесс жив»: нет — перезапустить.
+        # readiness — «готов принимать запросы»: нет — не слать трафик, но не убивать
+        enabled: true
+      group:
+        readiness:
+          include: readinessState, db
+        liveness:
+          # Базу в liveness не кладём: упала база — перезапуск приложения не поможет
+          include: livenessState

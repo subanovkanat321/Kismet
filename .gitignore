@@ -1,9 +1,14 @@
 target/
+.mvn/wrapper/maven-wrapper.jar
 node_modules/
 dist/
+
+### Секреты ###
 .env
 .env.*
 !.env.example
+
+### IDE ###
 .idea/
 *.iml
 .vscode/
