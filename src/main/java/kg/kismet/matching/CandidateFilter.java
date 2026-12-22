@@ -14,6 +14,11 @@ public interface CandidateFilter {
 	 * Кого показать в первую очередь: тех, кто уже ответил этой анкете «интересно».
 	 * Человеку об этом не говорят — кандидат просто оказывается среди пяти.
 	 */
+	/** Анкете сейчас никого не предлагают (например, действует ограничение от менеджера). */
+	default boolean suspended(long profileId) {
+		return false;
+	}
+
 	default Set<Long> prioritizedFor(long profileId) {
 		return Set.of();
 	}

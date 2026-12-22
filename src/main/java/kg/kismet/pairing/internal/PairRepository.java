@@ -93,6 +93,26 @@ public class PairRepository {
 			.list();
 	}
 
+	public java.util.Map<String, Integer> stats() {
+		var stats = new java.util.LinkedHashMap<String, Integer>();
+		jdbc.sql("""
+				select count(*), count(*) filter (where introduced_at is not null),
+				       count(*) filter (where male_met = 'YES' or female_met = 'YES'),
+				       count(*) filter (where stage = 'ENGAGED'),
+				       count(*) filter (where stage = 'CALLING' and call_due_at < now())
+				from pairs""")
+			.query((rs, n) -> {
+				stats.put("pairs", rs.getInt(1));
+				stats.put("introduced", rs.getInt(2));
+				stats.put("met", rs.getInt(3));
+				stats.put("engaged", rs.getInt(4));
+				stats.put("callsOverdue", rs.getInt(5));
+				return 0;
+			})
+			.single();
+		return stats;
+	}
+
 	void setStage(long id, PairStage stage) {
 		jdbc.sql("update pairs set stage = :stage where id = :id").param("id", id).param("stage", stage.name()).update();
 	}

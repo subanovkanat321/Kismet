@@ -37,6 +37,11 @@ class MediaController {
 		return media.list(user, profileId);
 	}
 
+	@GetMapping("/api/v1/profiles/{profileId}/photo-views")
+	List<MediaService.Viewed> views(@AuthenticationPrincipal CurrentUser user, @PathVariable long profileId) {
+		return media.views(user, profileId);
+	}
+
 	@PostMapping("/api/v1/profiles/{profileId}/photos")
 	@ResponseStatus(HttpStatus.CREATED)
 	MediaService.Item upload(@AuthenticationPrincipal CurrentUser user, @PathVariable long profileId,

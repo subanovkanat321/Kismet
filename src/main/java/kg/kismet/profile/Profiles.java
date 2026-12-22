@@ -76,6 +76,11 @@ public class Profiles {
 		return profiles.findApprovedVisible(sex);
 	}
 
+	/** Числа для показателей: сколько анкет создано, отправлено, одобрено, ждёт проверки дольше срока. */
+	public Map<String, Integer> stats() {
+		return profiles.stats();
+	}
+
 	/** Сколько одобренных анкет каждого пола. */
 	public Map<Sex, Integer> approvedCounts() {
 		return profiles.countApproved();

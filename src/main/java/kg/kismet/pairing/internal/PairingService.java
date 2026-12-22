@@ -36,7 +36,7 @@ import kg.kismet.shared.Sex;
 
 /** Что делает сам участник: отвечает кандидату, видит свои пары, останавливает пару. */
 @Service
-class PairingService implements CandidateFilter, PhotoAccess {
+class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 
 	/** Сколько интересов одновременно ждут ответа. */
 	static final int MAX_PENDING = 3;
@@ -197,7 +197,8 @@ class PairingService implements CandidateFilter, PhotoAccess {
 		pairs.addEvent(pairId, user.id(), "MET_" + answer, null, OffsetDateTime.now(clock));
 	}
 
-	void close(Pair pair, Long actorId, String reason) {
+	@Override
+	public void close(Pair pair, Long actorId, String reason) {
 		var now = OffsetDateTime.now(clock);
 		pairs.close(pair.id(), reason, now);
 		pairs.addEvent(pair.id(), actorId, "CLOSED", reason, now);

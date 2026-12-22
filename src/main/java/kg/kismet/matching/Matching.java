@@ -77,7 +77,7 @@ public class Matching {
 	 * на их место встают следующие по проценту.
 	 */
 	public List<Candidate> current(long profileId) {
-		if (!gate().open() || !inMatching(profileId)) {
+		if (!gate().open() || !inMatching(profileId) || filters.stream().anyMatch(filter -> filter.suspended(profileId))) {
 			return List.of();
 		}
 		var excluded = new HashSet<Long>();

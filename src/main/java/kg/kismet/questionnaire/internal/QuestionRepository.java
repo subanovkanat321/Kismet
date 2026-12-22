@@ -111,6 +111,14 @@ public class QuestionRepository {
 		return counts;
 	}
 
+	/** За сколько секунд человек прошёл тест: от первого сохранённого ответа до последнего. */
+	long secondsSpent(long profileId) {
+		return jdbc.sql("select coalesce(extract(epoch from max(updated_at) - min(updated_at)), 0)::bigint from answers where profile_id = :profile")
+			.param("profile", profileId)
+			.query(Long.class)
+			.single();
+	}
+
 	long insertQuestion(Question q, OffsetDateTime now) {
 		long id = jdbc.sql("""
 				insert into questions (section, kind, text_ru, text_ky, asks_importance, ordinal, position, created_at)

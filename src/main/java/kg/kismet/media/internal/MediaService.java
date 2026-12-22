@@ -72,6 +72,21 @@ class MediaService {
 			.toList();
 	}
 
+	/** @param viewerNumber номер анкеты смотревшего; {@code null} — менеджер сервиса */
+	record Viewed(Long viewerNumber, OffsetDateTime at) {
+	}
+
+	/** «Кто смотрел мои фото»: человек видит номера анкет и время, менеджера — как «менеджер». */
+	List<Viewed> views(CurrentUser user, long profileId) {
+		if (profiles.access(user, profileId).filter(access -> access == Access.OWNER).isEmpty()) {
+			throw notFound();
+		}
+		return repository.views(profileId)
+			.stream()
+			.map(view -> new Viewed(profiles.ofOwner(view.viewerUserId()).map(Profiles.Summary::id).orElse(null), view.at()))
+			.toList();
+	}
+
 	List<Item> listForManager(CurrentUser manager, long profileId) {
 		profiles.forManager(manager, profileId).orElseThrow(MediaService::notFound);
 		return repository.list(profileId).stream().map(photo -> new Item(photo.id(), photo.selfie(), photo.present())).toList();

@@ -244,6 +244,28 @@ public class ProfileRepository {
 		return counts;
 	}
 
+	public java.util.Map<String, Integer> stats() {
+		var stats = new java.util.LinkedHashMap<String, Integer>();
+		jdbc.sql("""
+				select count(*), count(*) filter (where submitted_at is not null),
+				       count(*) filter (where status = 'APPROVED'),
+				       count(*) filter (where status = 'APPROVED' and sex = 'MALE'),
+				       count(*) filter (where status = 'APPROVED' and sex = 'FEMALE'),
+				       count(*) filter (where status = 'SUBMITTED' and submitted_at < now() - interval '24 hours')
+				from profiles""")
+			.query((rs, n) -> {
+				stats.put("profiles", rs.getInt(1));
+				stats.put("submitted", rs.getInt(2));
+				stats.put("approved", rs.getInt(3));
+				stats.put("approvedMen", rs.getInt(4));
+				stats.put("approvedWomen", rs.getInt(5));
+				stats.put("reviewsOverdue", rs.getInt(6));
+				return 0;
+			})
+			.single();
+		return stats;
+	}
+
 	/** Строка очереди менеджера. */
 	record Queued(long id, Sex sex, OffsetDateTime at) {
 	}

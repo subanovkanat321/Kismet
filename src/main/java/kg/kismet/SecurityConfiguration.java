@@ -36,7 +36,7 @@ class SecurityConfiguration {
 				.permitAll()
 				// Без входа: регистрация, вход, «кто я», тексты согласий
 				.requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
-						"/api/admin/v1/auth/login")
+						"/api/v1/auth/reset", "/api/admin/v1/auth/login")
 				.permitAll()
 				.requestMatchers(HttpMethod.GET, "/api/v1/auth/me", "/api/admin/v1/auth/me", "/api/v1/consents/texts")
 				.permitAll()

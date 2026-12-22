@@ -37,7 +37,11 @@ class QuestionnaireController {
 
 	private final Clock clock;
 
-	QuestionnaireController(QuestionnaireService service, QuestionRepository repository, AuditLog audit, Clock clock) {
+	private final kg.kismet.profile.Profiles profiles;
+
+	QuestionnaireController(QuestionnaireService service, QuestionRepository repository, AuditLog audit, Clock clock,
+			kg.kismet.profile.Profiles profiles) {
+		this.profiles = profiles;
 		this.service = service;
 		this.repository = repository;
 		this.audit = audit;
@@ -71,6 +75,28 @@ class QuestionnaireController {
 	void answer(@AuthenticationPrincipal CurrentUser user, @PathVariable long profileId, @PathVariable long questionId,
 			@Valid @RequestBody AnswerRequest body) {
 		service.answer(user, profileId, questionId, body.value(), body.importance());
+	}
+
+	/**
+	 * Подсказка менеджеру при проверке анкеты: тест пройден слишком быстро или на все вопросы
+	 * со шкалой дан один и тот же ответ. Сами ответы менеджеру не показываются.
+	 */
+	record TestCheck(boolean tooFast, boolean sameAnswers, long seconds) {
+	}
+
+	@GetMapping("/api/admin/v1/profiles/{profileId}/test-check")
+	TestCheck check(@AuthenticationPrincipal CurrentUser manager, @PathVariable long profileId) {
+		profiles.forManager(manager, profileId)
+			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "profile.not_found"));
+		var answers = repository.findAnswers(profileId);
+		var scale = repository.findQuestions(true)
+			.stream()
+			.filter(question -> question.kind() == Question.Kind.SCALE5 && answers.containsKey(question.id()))
+			.map(question -> answers.get(question.id()).value())
+			.toList();
+		long seconds = repository.secondsSpent(profileId);
+		// Тест из 30+ вопросов быстрее чем за 90 секунд внимательно не пройти
+		return new TestCheck(!answers.isEmpty() && seconds < 90, scale.size() >= 10 && scale.stream().distinct().count() == 1, seconds);
 	}
 
 	/** Все вопросы, включая снятые с показа, и сколько людей ответило на каждый. */

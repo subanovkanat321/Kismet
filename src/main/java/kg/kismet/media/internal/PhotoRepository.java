@@ -77,6 +77,17 @@ public class PhotoRepository {
 			.update();
 	}
 
+	/** Кто смотрел фото анкеты: последние 100 просмотров. */
+	List<View> views(long profileId) {
+		return jdbc.sql("select viewer_user_id, max(viewed_at) from photo_views where profile_id = :profile group by viewer_user_id order by 2 desc limit 100")
+			.param("profile", profileId)
+			.query((rs, n) -> new View(rs.getLong(1), rs.getObject(2, OffsetDateTime.class)))
+			.list();
+	}
+
+	record View(long viewerUserId, OffsetDateTime at) {
+	}
+
 	void recordView(long profileId, long photoId, long viewerUserId, OffsetDateTime now) {
 		jdbc.sql("insert into photo_views (profile_id, photo_id, viewer_user_id, viewed_at) values (:profile, :photo, :viewer, :now)")
 			.param("profile", profileId)
