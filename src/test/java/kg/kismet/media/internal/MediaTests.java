@@ -144,6 +144,60 @@ class MediaTests {
 		assertThat(stored(id, "PHOTO")).isEqualTo(1);
 	}
 
+	/**
+	 * Одобренная анкета вернулась в черновик, а селфи к этому времени уже стёрто. В черновике фото
+	 * можно заменить — значит, для новой проверки нужно новое селфи: сверять менеджеру иначе не с чем.
+	 */
+	@Test
+	void erasedSelfieMustBeRetakenBeforeNewReview() {
+		var person = world.approved(Sex.FEMALE, 2);
+		long id = world.profileOf(person);
+		clock.advance(Duration.ofDays(30).plusMinutes(1));
+		media.eraseOldSelfies();
+		backToDraftAndRefill(person, id);
+
+		assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.errors[*].code")
+			.asArray()
+			.containsExactly("selfie.required");
+
+		assertThat(person.browser().upload("/api/v1/profiles/" + id + "/photos?selfie=true", TestWorld.picture(480, 640)))
+			.hasStatus(HttpStatus.CREATED);
+		assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk();
+	}
+
+	/** Пока анкета снова на проверке, селфи не стирается по старому сроку; отсчёт начнётся с нового одобрения. */
+	@Test
+	void selfieIsKeptWhileProfileIsUnderReviewAgain() {
+		var person = world.approved(Sex.MALE, 2);
+		long id = world.profileOf(person);
+		clock.advance(Duration.ofDays(20));
+		backToDraftAndRefill(person, id);
+		assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk();
+
+		// Прошло больше 30 дней с первого одобрения, анкета всё ещё ждёт проверки
+		clock.advance(Duration.ofDays(15));
+		media.eraseOldSelfies();
+		assertThat(stored(id, "SELFIE")).isEqualTo(1);
+
+		assertThat(world.chief().browser().post("/api/admin/v1/reviews/" + id + "/approve", null)).hasStatus(HttpStatus.NO_CONTENT);
+		clock.advance(Duration.ofDays(30).plusMinutes(1));
+		media.eraseOldSelfies();
+		assertThat(stored(id, "SELFIE")).isZero();
+	}
+
+	/** Отзыв согласия на вопросы о религии возвращает одобренную анкету в черновик; человек даёт его снова. */
+	private void backToDraftAndRefill(TestWorld.Person person, long id) {
+		var fields = TestWorld.body(person.browser().get("/api/v1/profiles/" + id));
+		fields = fields.substring(fields.indexOf("\"fields\":") + "\"fields\":".length(), fields.length() - 1);
+		assertThat(person.browser().delete("/api/v1/consents/RELIGION")).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(person.browser().get("/api/v1/profiles/" + id)).bodyJson().extractingPath("$.status").isEqualTo("DRAFT");
+		assertThat(person.browser().put("/api/v1/consents/RELIGION", null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(person.browser().put("/api/v1/profiles/" + id, fields)).hasStatusOk();
+		world.answerAll(person, id, 2);
+	}
+
 	@Test
 	void withdrawingPhotoConsentErasesPhotosAndTakesProfileOutOfMatching() {
 		var person = world.approved(Sex.MALE, 2);

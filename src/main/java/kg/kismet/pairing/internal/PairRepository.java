@@ -127,6 +127,13 @@ public class PairRepository {
 			.update();
 	}
 
+	/** Сватовство или никах: телефоны сопровождающих больше не нужны и стираются. */
+	void engage(long id) {
+		jdbc.sql("""
+				update pairs set stage = 'ENGAGED', male_companion_sealed = null, female_companion_sealed = null
+				where id = :id""").param("id", id).update();
+	}
+
 	void pause(long id, OffsetDateTime until) {
 		jdbc.sql("update pairs set stage = 'PAUSED', paused_until = :until where id = :id").param("id", id).param("until", until).update();
 	}
@@ -174,6 +181,16 @@ public class PairRepository {
 		jdbc.sql("update pairs set " + (day30 ? "followup30_at" : "followup7_at") + " = :now where id = :id")
 			.param("id", id)
 			.param("now", now)
+			.update();
+	}
+
+	/** Телефоны сопровождающих во всех парах анкеты, включая давно закрытые. */
+	void eraseCompanionsOf(long profileId) {
+		jdbc.sql("""
+				update pairs set male_companion_sealed = null, female_companion_sealed = null
+				where (male_profile_id = :id or female_profile_id = :id)
+				  and (male_companion_sealed is not null or female_companion_sealed is not null)""")
+			.param("id", profileId)
 			.update();
 	}
 

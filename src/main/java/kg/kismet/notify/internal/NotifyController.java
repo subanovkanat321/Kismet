@@ -17,6 +17,7 @@ import kg.kismet.notify.Notifications;
 import kg.kismet.pairing.PairChanged;
 import kg.kismet.profile.ProfileApproved;
 import kg.kismet.identity.AccountDeleted;
+import kg.kismet.identity.PasswordResetByCode;
 import kg.kismet.profile.ProfileReturned;
 import kg.kismet.profile.Profiles;
 import kg.kismet.shared.CurrentUser;
@@ -67,6 +68,11 @@ class NotifyController {
 			.param("user", user.id())
 			.param("now", OffsetDateTime.now(clock))
 			.update();
+	}
+
+	@EventListener
+	void on(PasswordResetByCode event) {
+		notifications.send(event.userId(), "password.reset_by_code", null);
 	}
 
 	@EventListener

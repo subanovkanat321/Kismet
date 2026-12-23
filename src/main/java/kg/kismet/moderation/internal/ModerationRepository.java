@@ -14,11 +14,17 @@ import org.springframework.stereotype.Repository;
 import kg.kismet.moderation.internal.Ladder.Kind;
 import kg.kismet.moderation.internal.Ladder.Reason;
 
+/**
+ * Блокировки, жалобы и меры хранятся по аккаунту (user_id), а не по номеру анкеты: человек может
+ * удалить анкету и завести новую, а блокировка и история мер должны остаться с ним.
+ * Номера анкет в жалобе — только чтобы менеджер видел, о какой анкете шла речь.
+ */
 @Repository
 class ModerationRepository {
 
-	record Report(long id, long reporterProfileId, long targetProfileId, Reason reason, String text, String status,
-			OffsetDateTime createdAt, OffsetDateTime dueAt, Boolean justified) {
+	/** @param reporterUserId,targetUserId пусто только у старых жалоб на анкеты, удалённые до перехода на аккаунты */
+	record Report(long id, long reporterProfileId, long targetProfileId, Long reporterUserId, Long targetUserId,
+			Reason reason, String text, String status, OffsetDateTime createdAt, OffsetDateTime dueAt, Boolean justified) {
 	}
 
 	record Penalty(long id, long userId, long profileId, Kind kind, String reason, OffsetDateTime createdAt,
@@ -31,32 +37,51 @@ class ModerationRepository {
 		this.jdbc = jdbc;
 	}
 
+	/**
+	 * Блокировка до конца транзакции: решения о мерах одному человеку выполняются по очереди.
+	 * Иначе две жалобы, решённые одновременно, обе посчитали бы «прежних мер нет» и дали бы
+	 * два предупреждения вместо предупреждения и ограничения.
+	 */
+	void lock(String key) {
+		jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:key, 0))").param("key", key).query((rs, n) -> 0).list();
+	}
+
 	// ───────────── Блокировки ─────────────
 
-	void block(long blocker, long blocked, OffsetDateTime now) {
-		jdbc.sql("insert into blocks (blocker_profile_id, blocked_profile_id, created_at) values (:a, :b, :now) on conflict do nothing")
-			.param("a", blocker)
-			.param("b", blocked)
+	void block(long blockerUserId, long blockedUserId, OffsetDateTime now) {
+		jdbc.sql("insert into blocks (blocker_user_id, blocked_user_id, created_at) values (:a, :b, :now) on conflict do nothing")
+			.param("a", blockerUserId)
+			.param("b", blockedUserId)
 			.param("now", now)
 			.update();
 	}
 
-	/** Все, кого заблокировала анкета, и все, кто заблокировал её. */
-	Set<Long> blockedEitherWay(long profileId) {
-		var ids = new HashSet<Long>();
-		ids.addAll(jdbc.sql("select blocked_profile_id from blocks where blocker_profile_id = :id").param("id", profileId).query(Long.class).list());
-		ids.addAll(jdbc.sql("select blocker_profile_id from blocks where blocked_profile_id = :id").param("id", profileId).query(Long.class).list());
-		return ids;
+	/** Аккаунты всех, кого заблокировал человек, и всех, кто заблокировал его. */
+	Set<Long> blockedEitherWay(long userId) {
+		return new HashSet<>(jdbc.sql("""
+				select blocked_user_id from blocks where blocker_user_id = :user
+				union
+				select blocker_user_id from blocks where blocked_user_id = :user""").param("user", userId).query(Long.class).list());
+	}
+
+	void forgetBlocksOf(long userId) {
+		jdbc.sql("delete from blocks where blocker_user_id = :user or blocked_user_id = :user").param("user", userId).update();
 	}
 
 	// ───────────── Жалобы ─────────────
 
-	long insertReport(long reporter, long target, Reason reason, String text, OffsetDateTime now, OffsetDateTime dueAt) {
+	/** @throws org.springframework.dao.DuplicateKeyException открытая жалоба этого человека на этого уже есть */
+	long insertReport(long reporterProfile, long targetProfile, long reporterUser, long targetUser, Reason reason, String text,
+			OffsetDateTime now, OffsetDateTime dueAt) {
 		return jdbc.sql("""
-				insert into reports (reporter_profile_id, target_profile_id, reason, text, status, created_at, due_at)
-				values (:reporter, :target, :reason, :text, 'OPEN', :now, :due) returning id""")
-			.param("reporter", reporter)
-			.param("target", target)
+				insert into reports (reporter_profile_id, target_profile_id, reporter_user_id, target_user_id, reason, text,
+				    status, created_at, due_at)
+				values (:reporterProfile, :targetProfile, :reporterUser, :targetUser, :reason, :text, 'OPEN', :now, :due)
+				returning id""")
+			.param("reporterProfile", reporterProfile)
+			.param("targetProfile", targetProfile)
+			.param("reporterUser", reporterUser)
+			.param("targetUser", targetUser)
 			.param("reason", reason.name())
 			.param("text", text)
 			.param("now", now)
@@ -65,12 +90,14 @@ class ModerationRepository {
 			.single();
 	}
 
-	boolean hasOpenReport(long reporter, long target) {
-		return jdbc.sql("select count(*) from reports where reporter_profile_id = :reporter and target_profile_id = :target and status = 'OPEN'")
-			.param("reporter", reporter)
-			.param("target", target)
-			.query(Integer.class)
-			.single() > 0;
+	boolean hasOpenReport(long reporterUser, long targetUser) {
+		return jdbc.sql("""
+				select exists(select 1 from reports
+				    where reporter_user_id = :reporter and target_user_id = :target and status = 'OPEN')""")
+			.param("reporter", reporterUser)
+			.param("target", targetUser)
+			.query(Boolean.class)
+			.single();
 	}
 
 	List<Report> findOpenReports() {
@@ -93,9 +120,27 @@ class ModerationRepository {
 			.update() == 1;
 	}
 
-	void eraseReportTextsOf(long profileId) {
-		// Текст жалобы писал сам человек — он стирается вместе с анкетой; факт жалобы остаётся до решения
-		jdbc.sql("update reports set text = null where reporter_profile_id = :id").param("id", profileId).update();
+	/** Текст жалобы писал сам человек — он стирается вместе с его анкетой; факт жалобы остаётся до решения. */
+	void eraseTextsWrittenBy(long profileId) {
+		jdbc.sql("update reports set text = null where reporter_profile_id = :id and text is not null")
+			.param("id", profileId)
+			.update();
+	}
+
+	/**
+	 * Что писали об удалённой анкете: текст жалобы и заметка менеджера. Решённые жалобы чистятся
+	 * сразу; открытую менеджер ещё должен прочитать — она чистится при решении ({@link #eraseTextOf}).
+	 */
+	void eraseResolvedAbout(long profileId) {
+		jdbc.sql("""
+				update reports set text = null, note = null
+				where target_profile_id = :id and status = 'RESOLVED' and (text is not null or note is not null)""")
+			.param("id", profileId)
+			.update();
+	}
+
+	void eraseTextOf(long reportId) {
+		jdbc.sql("update reports set text = null, note = null where id = :id").param("id", reportId).update();
 	}
 
 	// ───────────── Меры ─────────────
@@ -131,10 +176,6 @@ class ModerationRepository {
 		return jdbc.sql("select * from penalties where user_id = :user order by id desc").param("user", userId).query(ModerationRepository::penalty).list();
 	}
 
-	List<Penalty> findPenaltiesOfProfile(long profileId) {
-		return jdbc.sql("select * from penalties where profile_id = :profile order by id desc").param("profile", profileId).query(ModerationRepository::penalty).list();
-	}
-
 	List<Penalty> findAppeals() {
 		return jdbc.sql("select * from penalties where appeal_status = 'PENDING' order by appeal_at").query(ModerationRepository::penalty).list();
 	}
@@ -160,25 +201,52 @@ class ModerationRepository {
 			.update() == 1;
 	}
 
-	/** Действует ли сейчас ограничение или закрытие аккаунта. */
-	boolean suspended(long profileId, OffsetDateTime now) {
+	/** Есть ли у человека закрытие аккаунта, не отменённое по обжалованию. */
+	boolean hasActiveBan(long userId) {
 		return jdbc.sql("""
-				select count(*) from penalties where profile_id = :profile and appeal_status is distinct from 'CANCELLED'
-				  and (kind = 'BAN' or (kind = 'RESTRICTION' and until > :now))""")
-			.param("profile", profileId)
-			.param("now", now)
-			.query(Integer.class)
-			.single() > 0;
+				select exists(select 1 from penalties
+				    where user_id = :user and kind = 'BAN' and appeal_status is distinct from 'CANCELLED')""")
+			.param("user", userId)
+			.query(Boolean.class)
+			.single();
 	}
 
-	Set<Long> suspendedProfiles(OffsetDateTime now) {
+	/** Действует ли сейчас ограничение или закрытие аккаунта. */
+	boolean suspended(long userId, OffsetDateTime now) {
+		return jdbc.sql("""
+				select exists(select 1 from penalties where user_id = :user and appeal_status is distinct from 'CANCELLED'
+				  and (kind = 'BAN' or (kind = 'RESTRICTION' and until > :now)))""")
+			.param("user", userId)
+			.param("now", now)
+			.query(Boolean.class)
+			.single();
+	}
+
+	Set<Long> suspendedUsers(OffsetDateTime now) {
 		return new HashSet<>(jdbc.sql("""
-				select profile_id from penalties where appeal_status is distinct from 'CANCELLED'
+				select user_id from penalties where appeal_status is distinct from 'CANCELLED'
 				  and (kind = 'BAN' or (kind = 'RESTRICTION' and until > :now))""").param("now", now).query(Long.class).list());
+	}
+
+	/**
+	 * Текст обжалования писал сам человек. Вместе с анкетой стирается текст уже решённых обжалований;
+	 * ждущее решения главный менеджер ещё должен прочитать — оно чистится при решении.
+	 */
+	void eraseDecidedAppealTextsOf(long userId) {
+		jdbc.sql("""
+				update penalties set appeal_text = null
+				where user_id = :user and appeal_text is not null and appeal_status <> 'PENDING'""")
+			.param("user", userId)
+			.update();
+	}
+
+	void eraseAppealTextOf(long penaltyId) {
+		jdbc.sql("update penalties set appeal_text = null where id = :id").param("id", penaltyId).update();
 	}
 
 	private static Report report(ResultSet rs, int row) throws SQLException {
 		return new Report(rs.getLong("id"), rs.getLong("reporter_profile_id"), rs.getLong("target_profile_id"),
+				(Long) rs.getObject("reporter_user_id"), (Long) rs.getObject("target_user_id"),
 				Reason.valueOf(rs.getString("reason")), rs.getString("text"), rs.getString("status"),
 				rs.getObject("created_at", OffsetDateTime.class), rs.getObject("due_at", OffsetDateTime.class),
 				(Boolean) rs.getObject("justified"));

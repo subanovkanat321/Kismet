@@ -1,11 +1,14 @@
 package kg.kismet.matching.internal;
 
+import java.time.Duration;
+
 import org.springframework.context.event.EventListener;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import kg.kismet.matching.Matching;
+import kg.kismet.profile.MatchingEdits;
 import kg.kismet.profile.ProfileApproved;
 import kg.kismet.profile.ProfileChanged;
 import kg.kismet.profile.ProfileDeleted;
@@ -23,7 +26,10 @@ class MatchingListener {
 
 	private final ScoreStore scores;
 
-	MatchingListener(Matching matching, ScoreStore scores) {
+	private final MatchingEdits edits;
+
+	MatchingListener(Matching matching, ScoreStore scores, MatchingEdits edits) {
+		this.edits = edits;
 		this.matching = matching;
 		this.scores = scores;
 	}
@@ -49,10 +55,24 @@ class MatchingListener {
 		scores.deleteAllOf(event.profileId());
 	}
 
-	/** Каждую ночь в 03:30 — полный пересчёт: подбирает то, что могли пропустить точечные пересчёты. */
+	/**
+	 * Каждую ночь в 03:30 — полный пересчёт: подбирает то, что могли пропустить точечные пересчёты,
+	 * и возвращает кандидатов тем, кто днём менял ответы или требования ({@link MatchingEdits}).
+	 */
 	@Scheduled(cron = "0 30 3 * * *", zone = "${kismet.time-zone}")
 	void nightly() {
 		matching.recomputeAll();
+	}
+
+	/**
+	 * Раз в час: если ночью сервер не работал и пересчёт пропущен, люди, менявшие ответы, не должны
+	 * ждать ещё сутки.
+	 */
+	@Scheduled(fixedDelay = 3_600_000, initialDelay = 300_000)
+	void catchUp() {
+		if (edits.waitingLongerThan(Duration.ofHours(24))) {
+			matching.recomputeAll();
+		}
 	}
 
 }

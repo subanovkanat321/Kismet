@@ -70,7 +70,7 @@ class AdminAuthController {
 
 	@PostMapping("/login")
 	Me login(@Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
-		var result = logins.login(body.phone(), body.password(), body.code(), true);
+		var result = logins.login(body.phone(), body.password(), body.code(), true, request);
 		var user = result.user();
 		if (result.totpSetupRequired()) {
 			sessions.openForTotpSetup(user, request, response);

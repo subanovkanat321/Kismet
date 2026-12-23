@@ -71,6 +71,13 @@ public class PhotoRepository {
 			.update();
 	}
 
+	/** Снять отсчёт: селфи хранится, пока анкета на проверке. */
+	void keepSelfie(long profileId) {
+		jdbc.sql("update photos set delete_after = null where profile_id = :profile and kind = 'SELFIE'")
+			.param("profile", profileId)
+			.update();
+	}
+
 	int eraseDue(OffsetDateTime now) {
 		return jdbc.sql("update photos set content = null where content is not null and delete_after <= :now")
 			.param("now", now)

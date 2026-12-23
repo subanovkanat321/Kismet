@@ -1,5 +1,6 @@
 package kg.kismet.identity;
 
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.Optional;
 
@@ -11,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import kg.kismet.audit.AuditLog;
 import kg.kismet.consent.Purpose;
+import kg.kismet.identity.internal.AccountRemoval;
 import kg.kismet.identity.internal.RegistrationService;
 import kg.kismet.identity.internal.Sessions;
 import kg.kismet.identity.internal.UserRepository;
@@ -33,8 +35,11 @@ public class Accounts {
 
 	private final RegistrationService registration;
 
+	private final AccountRemoval removal;
+
 	Accounts(UserRepository users, DataProtection protection, Sessions sessions, AuditLog audit,
-			RegistrationService registration) {
+			RegistrationService registration, AccountRemoval removal) {
+		this.removal = removal;
 		this.registration = registration;
 		this.users = users;
 		this.protection = protection;
@@ -55,6 +60,29 @@ public class Accounts {
 			// У удалённого аккаунта телефона больше нет
 			.filter(user -> !user.phoneSealed().isEmpty())
 			.map(user -> new PhoneNumber(protection.open(user.phoneSealed(), UserRepository.phoneContext())));
+	}
+
+	/**
+	 * Когда аккаунт создан. Вместе с номером отличает аккаунт от другого с тем же номером:
+	 * после восстановления базы из копии номера выдаются заново.
+	 */
+	public Optional<OffsetDateTime> createdAt(long userId) {
+		return users.createdAt(userId);
+	}
+
+	/**
+	 * Удалить аккаунт заново: он был удалён, но вернулся с резервной копией базы (журнал удалений).
+	 *
+	 * @return {@code false} — такого аккаунта нет или он и так удалён
+	 */
+	@Transactional
+	public boolean eraseAgain(long userId, OffsetDateTime createdAt) {
+		boolean returned = users.findById(userId).filter(user -> !user.phoneSealed().isEmpty()).isPresent()
+				&& users.createdAt(userId).filter(createdAt::isEqual).isPresent();
+		if (returned) {
+			removal.erase(userId, "account.erased_again");
+		}
+		return returned;
 	}
 
 	public boolean phoneRegistered(PhoneNumber phone) {

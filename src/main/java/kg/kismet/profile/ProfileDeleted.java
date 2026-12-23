@@ -3,6 +3,9 @@ package kg.kismet.profile;
 /**
  * Анкета удалена. Модули, которые хранят данные по номеру анкеты (ответы теста, фото),
  * стирают их в той же транзакции: обработчик — обычный синхронный {@code @EventListener}.
+ *
+ * @param ownerUserId чья была анкета; {@code null} — анкету начал родственник, а человек её так и не принял.
+ * Самой анкеты к этому моменту уже нет, поэтому владелец передаётся в событии
  */
-public record ProfileDeleted(long profileId) {
+public record ProfileDeleted(long profileId, Long ownerUserId) {
 }

@@ -53,7 +53,7 @@ class StaffController {
 		this.inviteValidFor = inviteValidFor;
 	}
 
-	record ManagerRequest(@NotBlank String phone, @NotNull @Size(min = 10, max = 100) String password,
+	record ManagerRequest(@NotBlank String phone, @NotNull @Size(min = 10, max = 72) String password,
 			@NotNull Sex managesSex) {
 	}
 

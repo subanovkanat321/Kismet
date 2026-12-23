@@ -27,12 +27,17 @@ public class Sessions {
 
 	private final JdbcClient jdbc;
 
-	Sessions(JdbcClient jdbc) {
+	private final Devices devices;
+
+	Sessions(JdbcClient jdbc, Devices devices) {
 		this.jdbc = jdbc;
+		this.devices = devices;
 	}
 
+	/** Полный вход. Браузер запоминается: дальше чужие ошибки пароля ему вход не задерживают. */
 	public void open(CurrentUser user, HttpServletRequest request, HttpServletResponse response) {
 		open(user, List.of(user.role().name()), request, response);
+		devices.remember(user.id(), request, response);
 	}
 
 	void openForTotpSetup(CurrentUser user, HttpServletRequest request, HttpServletResponse response) {

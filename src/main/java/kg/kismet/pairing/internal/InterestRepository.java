@@ -114,6 +114,62 @@ class InterestRepository {
 		return ids;
 	}
 
+	/**
+	 * Обратное к {@link #decidedAbout}: все, кто уже ответил этой анкете (им её больше не покажут),
+	 * и все, кому она ответила «не подходит».
+	 */
+	Set<Long> decidedBy(long profileId) {
+		var ids = new HashSet<Long>();
+		ids.addAll(jdbc.sql("select from_profile_id from interests where to_profile_id = :id and status <> 'EXPIRED'")
+			.param("id", profileId)
+			.query(Long.class)
+			.list());
+		ids.addAll(jdbc.sql("select to_profile_id from interests where from_profile_id = :id and status = 'DECLINED'")
+			.param("id", profileId)
+			.query(Long.class)
+			.list());
+		return ids;
+	}
+
+	/** Все, кому анкета ответила «не подходит», и все, кто так ответил ей. */
+	Set<Long> declinedEitherWay(long profileId) {
+		return new HashSet<>(jdbc.sql("""
+				select to_profile_id from interests where from_profile_id = :id and status = 'DECLINED'
+				union
+				select from_profile_id from interests where to_profile_id = :id and status = 'DECLINED'""")
+			.param("id", profileId)
+			.query(Long.class)
+			.list());
+	}
+
+	// ───────────── «Этих двоих друг другу не предлагать» — по аккаунтам ─────────────
+
+	/**
+	 * Запомнить двоих по аккаунтам. Пишется, когда одна из анкет удаляется: отказы и пары
+	 * привязаны к номеру анкеты и исчезли бы вместе с ним, а человек с новой анкетой снова
+	 * попал бы к тому, кто ему уже отказал.
+	 */
+	void avoid(long userId, long otherUserId, OffsetDateTime now) {
+		jdbc.sql("""
+				insert into avoidances (user_id, other_user_id, created_at) values (:a, :b, :now)
+				on conflict do nothing""")
+			.param("a", Math.min(userId, otherUserId))
+			.param("b", Math.max(userId, otherUserId))
+			.param("now", now)
+			.update();
+	}
+
+	Set<Long> avoidedBy(long userId) {
+		return new HashSet<>(jdbc.sql("""
+				select other_user_id from avoidances where user_id = :user
+				union
+				select user_id from avoidances where other_user_id = :user""").param("user", userId).query(Long.class).list());
+	}
+
+	void forgetAvoidancesOf(long userId) {
+		jdbc.sql("delete from avoidances where user_id = :user or other_user_id = :user").param("user", userId).update();
+	}
+
 	Set<Long> interestedIn(long profileId) {
 		return new HashSet<>(jdbc.sql("select from_profile_id from interests where to_profile_id = :id and status = 'PENDING'")
 			.param("id", profileId)

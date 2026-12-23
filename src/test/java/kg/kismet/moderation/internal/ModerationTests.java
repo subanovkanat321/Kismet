@@ -1,8 +1,17 @@
 package kg.kismet.moderation.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,7 +21,13 @@ import kg.kismet.IntegrationTest;
 import kg.kismet.MutableClock;
 import kg.kismet.TestWorld;
 import kg.kismet.TestWorld.Person;
+import kg.kismet.matching.Matching;
+import kg.kismet.shared.CurrentUser;
+import kg.kismet.shared.Role;
 import kg.kismet.shared.Sex;
+
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.ErrorResponseException;
 
 @IntegrationTest
 class ModerationTests {
@@ -22,6 +37,15 @@ class ModerationTests {
 
 	@Autowired
 	MutableClock clock;
+
+	@Autowired
+	ModerationService moderation;
+
+	@Autowired
+	Matching matching;
+
+	@Autowired
+	TransactionTemplate transactions;
 
 	/** «Заблокированный человек исчезает»: пара закрыта, фото закрыты, друг другу их не предлагают. */
 	@Test
@@ -116,6 +140,9 @@ class ModerationTests {
 
 		// Обжалование по телефону записывает менеджер, решает главный
 		long penaltyId = penaltyOf(reportId);
+		// …и только менеджер, который ведёт анкеты этого пола: чужая мера для него «не существует»
+		assertThat(world.manager(Sex.MALE).browser().post("/api/admin/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Это ошибка\"}"))
+			.hasStatus(HttpStatus.NOT_FOUND);
 		assertThat(world.manager(Sex.FEMALE).browser().post("/api/admin/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Это ошибка\"}"))
 			.hasStatus(HttpStatus.NO_CONTENT);
 		assertThat(world.chief().browser().get("/api/admin/v1/appeals")).bodyJson()
@@ -126,6 +153,199 @@ class ModerationTests {
 			.hasStatus(HttpStatus.NO_CONTENT);
 
 		assertThat(world.browser().post("/api/v1/auth/login", login)).hasStatusOk();
+	}
+
+	/**
+	 * Два закрытия аккаунта по двум жалобам. Отмена одного не открывает вход: второе ещё действует.
+	 */
+	@Test
+	void cancellingOneOfTwoBansKeepsAccountClosed() {
+		var people = world.group(2, 1);
+		Person woman = people[2];
+		long womanId = world.profileOf(woman);
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(TestWorld.body(people[1].browser().get("/api/v1/candidates")))
+			.contains("\"number\":" + womanId + ","));
+		var report = "{\"profileNumber\":" + womanId + ",\"reason\":\"FAKE\"}";
+		long first = TestWorld.number(people[0].browser().post("/api/v1/reports", report), "id");
+		long second = TestWorld.number(people[1].browser().post("/api/v1/reports", report), "id");
+		var chief = world.chief();
+		for (long id : new long[] { first, second }) {
+			assertThat(chief.browser().post("/api/admin/v1/reports/" + id + "/resolve", "{\"justified\":true}"))
+				.hasStatus(HttpStatus.NO_CONTENT);
+		}
+		var login = "{\"phone\":\"" + woman.phone() + "\",\"password\":\"" + TestWorld.PASSWORD + "\"}";
+		assertThat(world.browser().post("/api/v1/auth/login", login)).hasStatus(HttpStatus.UNAUTHORIZED);
+
+		cancel(chief, penaltyOf(first));
+		assertThat(world.browser().post("/api/v1/auth/login", login)).hasStatus(HttpStatus.UNAUTHORIZED);
+
+		cancel(chief, penaltyOf(second));
+		assertThat(world.browser().post("/api/v1/auth/login", login)).hasStatusOk();
+	}
+
+	private void cancel(Person chief, long penaltyId) {
+		assertThat(chief.browser().post("/api/admin/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Это ошибка\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(chief.browser().post("/api/admin/v1/penalties/" + penaltyId + "/decision", "{\"cancel\":true}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+	}
+
+	/**
+	 * Блокировка и меры записаны на человека, а не на номер анкеты: новая анкета их не снимает,
+	 * и следующая мера за то же — строже.
+	 */
+	@Test
+	void blockAndPenaltiesFollowAccountNotProfileNumber() {
+		var people = world.group(1, 2);
+		Person man = people[0];
+		Person blocker = people[1];
+		Person other = people[2];
+		long oldId = world.profileOf(man);
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(TestWorld.body(blocker.browser().get("/api/v1/candidates")))
+			.contains("\"number\":" + oldId + ","));
+		long firstReport = TestWorld.number(
+				blocker.browser().post("/api/v1/reports", "{\"profileNumber\":" + oldId + ",\"reason\":\"CONTACT\",\"text\":\"В рассказе о себе телефон\"}"),
+				"id");
+		var womenManager = world.manager(Sex.FEMALE);
+		assertThat(womenManager.browser().post("/api/admin/v1/reports/" + firstReport + "/resolve", "{\"justified\":true}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(man.browser().get("/api/v1/penalties")).bodyJson().extractingPath("$[0].kind").isEqualTo("WARNING");
+
+		long freshId = world.recreateProfile(man);
+		matching.recomputeAll();
+
+		// Жалоба заодно блокирует: друг другу их не предлагают и с новой анкетой
+		assertThat(TestWorld.body(blocker.browser().get("/api/v1/candidates"))).doesNotContain("\"number\":" + freshId + ",");
+		assertThat(TestWorld.body(man.browser().get("/api/v1/candidates"))).contains("\"number\":" + world.profileOf(other) + ",")
+			.doesNotContain("\"number\":" + world.profileOf(blocker) + ",");
+
+		// Вторая жалоба за то же — уже на новую анкету: менеджер видит прежнюю меру, следующая — ограничение
+		long secondReport = TestWorld.number(
+				other.browser().post("/api/v1/reports", "{\"profileNumber\":" + freshId + ",\"reason\":\"CONTACT\"}"), "id");
+		var mine = "$[?(@.report.id==" + secondReport + ")]";
+		var queue = womenManager.browser().get("/api/admin/v1/reports");
+		assertThat(queue).bodyJson().extractingPath(mine + ".proposed").asArray().containsExactly("RESTRICTION");
+		assertThat(queue).bodyJson().extractingPath(mine + ".earlier[0].kind").asArray().containsExactly("WARNING");
+		// Менеджеру не нужны ни номера аккаунтов, ни текст чужого обжалования
+		assertThat(TestWorld.body(queue)).doesNotContain("appealText").doesNotContain("userId").doesNotContain("UserId");
+		assertThat(womenManager.browser().post("/api/admin/v1/reports/" + secondReport + "/resolve", "{\"justified\":true}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(man.browser().get("/api/v1/penalties")).bodyJson().extractingPath("$[0].kind").isEqualTo("RESTRICTION");
+		assertThat(TestWorld.body(man.browser().get("/api/v1/penalties"))).doesNotContain("userId");
+	}
+
+	/** Два нажатия «пожаловаться» в одну секунду дают одну жалобу, а не две и не ошибку сервера. */
+	@Test
+	void twoReportsAtTheSameMomentMakeOne() throws Exception {
+		var couple = world.couple();
+		var woman = new CurrentUser(couple[1].userId(), Role.PARTICIPANT, null);
+		long manId = world.profileOf(couple[0]);
+		var pool = Executors.newFixedThreadPool(2);
+		var start = new CountDownLatch(1);
+		Callable<String> press = () -> {
+			start.await();
+			try {
+				moderation.report(woman, manId, Ladder.Reason.OTHER, "Грубил");
+				return "created";
+			}
+			catch (ErrorResponseException e) {
+				return String.valueOf(e.getBody().getProperties().get("code"));
+			}
+		};
+		try {
+			var one = pool.submit(press);
+			var two = pool.submit(press);
+			start.countDown();
+			assertThat(List.of(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS)))
+				.containsExactlyInAnyOrder("created", "report.exists");
+		}
+		finally {
+			pool.shutdownNow();
+		}
+		assertThat(jdbc.sql("select count(*) from reports where reporter_user_id = :user").param("user", couple[1].userId()).query(Integer.class).single())
+			.isEqualTo(1);
+	}
+
+	/**
+	 * Две жалобы на одного человека решаются одновременно. Второе решение ждёт первое и видит его
+	 * меру: получается предупреждение и ограничение, а не два предупреждения.
+	 */
+	@Test
+	void twoDecisionsAboutOnePersonClimbTheLadderInTurn() throws Exception {
+		var people = world.group(2, 1);
+		Person woman = people[2];
+		long womanId = world.profileOf(woman);
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(TestWorld.body(people[1].browser().get("/api/v1/candidates")))
+			.contains("\"number\":" + womanId + ","));
+		var report = "{\"profileNumber\":" + womanId + ",\"reason\":\"OTHER\"}";
+		long first = TestWorld.number(people[0].browser().post("/api/v1/reports", report), "id");
+		long second = TestWorld.number(people[1].browser().post("/api/v1/reports", report), "id");
+		var chief = new CurrentUser(world.chief().userId(), Role.CHIEF_MANAGER, null);
+		var other = Executors.newSingleThreadExecutor();
+		try {
+			Future<?> waiting = transactions.execute(status -> {
+				moderation.resolve(chief, first, true, null);
+				var decision = other.submit(() -> moderation.resolve(chief, second, true, null));
+				assertThatThrownBy(() -> decision.get(700, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+				return decision;
+			});
+			waiting.get(15, TimeUnit.SECONDS);
+		}
+		finally {
+			other.shutdownNow();
+		}
+		assertThat(jdbc.sql("select kind from penalties where user_id = :user order by id").param("user", woman.userId()).query(String.class).list())
+			.containsExactly("WARNING", "RESTRICTION");
+	}
+
+	/**
+	 * Удаление анкеты стирает свободный текст: что человек писал сам и что писали о нём.
+	 * Сама мера (без текста) остаётся за аккаунтом.
+	 */
+	@Test
+	void deletingProfileErasesTextsWrittenByAndAboutPerson() {
+		var couple = world.couple();
+		Person man = couple[0];
+		Person woman = couple[1];
+		long manId = world.profileOf(man);
+		world.pair(man, woman);
+		long resolved = TestWorld.number(
+				woman.browser().post("/api/v1/reports", "{\"profileNumber\":" + manId + ",\"reason\":\"OTHER\",\"text\":\"Грубо разговаривал\"}"), "id");
+		assertThat(world.chief().browser().post("/api/admin/v1/reports/" + resolved + "/resolve", "{\"justified\":true,\"note\":\"Подтвердил по телефону\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		long penaltyId = penaltyOf(resolved);
+		assertThat(man.browser().post("/api/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Я был вежлив\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(world.chief().browser().post("/api/admin/v1/penalties/" + penaltyId + "/decision", "{\"cancel\":false}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(man.browser().delete("/api/v1/profiles/" + manId)).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(jdbc.sql("select count(*) from reports where id = :id and text is null and note is null").param("id", resolved).query(Integer.class).single())
+			.isEqualTo(1);
+		assertThat(jdbc.sql("select count(*) from penalties where id = :id and appeal_text is null and kind = 'WARNING'").param("id", penaltyId).query(Integer.class).single())
+			.isEqualTo(1);
+	}
+
+	/** Открытую жалобу на уже удалённую анкету менеджер ещё читает; после решения текст стирается. */
+	@Test
+	void openReportAboutDeletedProfileLosesTextWhenResolved() {
+		var couple = world.couple();
+		Person man = couple[0];
+		long manId = world.profileOf(man);
+		long open = TestWorld.number(
+				couple[1].browser().post("/api/v1/reports", "{\"profileNumber\":" + manId + ",\"reason\":\"OTHER\",\"text\":\"Грубо разговаривал\"}"), "id");
+
+		assertThat(man.browser().delete("/api/v1/profiles/" + manId)).hasStatus(HttpStatus.NO_CONTENT);
+
+		var mine = "$[?(@.report.id==" + open + ")]";
+		assertThat(world.chief().browser().get("/api/admin/v1/reports")).bodyJson().extractingPath(mine + ".report.text").asArray().containsExactly("Грубо разговаривал");
+		assertThat(world.chief().browser().post("/api/admin/v1/reports/" + open + "/resolve", "{\"justified\":true,\"note\":\"Подтвердилось\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(jdbc.sql("select count(*) from reports where id = :id and text is null and note is null and justified").param("id", open).query(Integer.class).single())
+			.isEqualTo(1);
+		// Мера всё равно записана на человека
+		assertThat(man.browser().get("/api/v1/penalties")).bodyJson().extractingPath("$[0].kind").isEqualTo("WARNING");
 	}
 
 	@Test

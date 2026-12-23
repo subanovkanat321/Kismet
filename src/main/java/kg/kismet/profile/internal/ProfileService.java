@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import kg.kismet.audit.AuditLog;
 import kg.kismet.consent.Consents;
 import kg.kismet.consent.Purpose;
-import kg.kismet.identity.Accounts;
+import kg.kismet.profile.MatchingEdits;
 import kg.kismet.profile.ProfileChanged;
 import kg.kismet.profile.ProfileDeleted;
 import kg.kismet.profile.ProfileDraft;
@@ -28,6 +28,7 @@ import kg.kismet.profile.ProfileStatus;
 import kg.kismet.profile.ProfileSubmitted;
 import kg.kismet.profile.Profiles;
 import kg.kismet.profile.Profiles.Access;
+import kg.kismet.profile.ReturnRule;
 import kg.kismet.profile.SubmissionRequirement;
 import kg.kismet.shared.ApiProblem;
 import kg.kismet.shared.CurrentUser;
@@ -50,8 +51,6 @@ class ProfileService {
 
 	private final Consents consents;
 
-	private final Accounts accounts;
-
 	private final DataProtection protection;
 
 	private final List<SubmissionRequirement> requirements;
@@ -64,14 +63,19 @@ class ProfileService {
 
 	private final ErasureJournal journal;
 
-	ProfileService(ProfileRepository repository, Profiles profiles, Consents consents, Accounts accounts,
-			DataProtection protection, List<SubmissionRequirement> requirements, AuditLog audit,
-			ApplicationEventPublisher events, Clock clock, ErasureJournal journal) {
+	private final MatchingEdits edits;
+
+	private final List<ReturnRule> returnRules;
+
+	ProfileService(ProfileRepository repository, Profiles profiles, Consents consents, DataProtection protection,
+			List<SubmissionRequirement> requirements, AuditLog audit, ApplicationEventPublisher events, Clock clock,
+			ErasureJournal journal, MatchingEdits edits, List<ReturnRule> returnRules) {
+		this.edits = edits;
+		this.returnRules = returnRules;
 		this.journal = journal;
 		this.repository = repository;
 		this.profiles = profiles;
 		this.consents = consents;
-		this.accounts = accounts;
 		this.protection = protection;
 		this.requirements = requirements;
 		this.audit = audit;
@@ -79,9 +83,13 @@ class ProfileService {
 		this.clock = clock;
 	}
 
-	/** Анкета глазами того, кто её ведёт. */
+	/**
+	 * Анкета глазами того, кто её ведёт.
+	 *
+	 * @param edits у одобренной анкеты, для её владельца: сколько раз ещё можно менять то, что влияет на подбор
+	 */
 	record View(long id, ProfileStatus status, String returnReason, boolean hidden, Access access, boolean claimed,
-			OffsetDateTime claimExpiresAt, ProfileDraft fields) {
+			OffsetDateTime claimExpiresAt, MatchingEdits.State edits, ProfileDraft fields) {
 	}
 
 	List<View> mine(CurrentUser user) {
@@ -99,8 +107,9 @@ class ProfileService {
 			// Здоровье и требование к религиозности — только самому человеку
 			fields = withSensitive(fields, null, null);
 		}
+		var state = access == Access.OWNER && meta.status() == ProfileStatus.APPROVED ? edits.state(profileId) : null;
 		return new View(meta.id(), meta.status(), meta.returnReason(), meta.hidden(), access, meta.claimed(),
-				meta.claimExpiresAt(), fields);
+				meta.claimExpiresAt(), state, fields);
 	}
 
 	@Transactional
@@ -108,6 +117,7 @@ class ProfileService {
 		if (user.role() != Role.PARTICIPANT) {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "profile.owner_phone_required");
 		}
+		requireProfileConsent(user);
 		try {
 			long id = repository.insertOwn(user.id(), OffsetDateTime.now(clock));
 			audit.record(user.id(), "profile.created", "profile", id);
@@ -126,16 +136,15 @@ class ProfileService {
 		}
 		var phone = PhoneNumber.parse(rawPhone)
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "phone.invalid"));
+		requireProfileConsent(user);
 		if (repository.findByRepresentative(user.id()).size() >= MAX_RELATIVES) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "profile.too_many");
 		}
-		var index = protection.index(phone.value());
-		if (accounts.phoneRegistered(phone) || repository.phoneInUse(index)) {
-			throw ApiProblem.exception(HttpStatus.CONFLICT, "phone.taken");
-		}
+		// Занят ли номер, родственнику не говорим: так он узнавал бы, кто уже есть на сайте.
+		// Это видит менеджер, когда готовит ссылку (ClaimService)
 		var now = OffsetDateTime.now(clock);
 		long id = repository.insertForRelative(user.id(), protection.seal(phone.value(), ProfileRepository.phoneContext()),
-				index, now, now.plus(CLAIM_PERIOD));
+				protection.index(phone.value()), now, now.plus(CLAIM_PERIOD));
 		audit.record(user.id(), "profile.created_for_relative", "profile", id);
 		return view(user, id);
 	}
@@ -172,15 +181,49 @@ class ProfileService {
 			// После проверки пол и дату рождения меняет только менеджер
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "profile.locked_field");
 		}
-		var errors = ProfileRules.invalid(draft, LocalDate.now(clock));
+		var errors = new ArrayList<>(ProfileRules.invalid(draft, LocalDate.now(clock)));
+		if (meta.status() == ProfileStatus.APPROVED) {
+			// Одобренная анкета участвует в подборе: стирать в ней обязательные поля нельзя
+			errors.addAll(ProfileRules.missing(draft));
+		}
 		if (!errors.isEmpty()) {
 			throw incomplete("validation.failed", errors);
+		}
+		if (meta.status() == ProfileStatus.APPROVED && affectsMatching(current, draft)) {
+			edits.register(user.id(), profileId);
 		}
 		repository.saveDraft(profileId, scrubbed(draft));
 		if (meta.status() == ProfileStatus.APPROVED) {
 			events.publishEvent(new ProfileChanged(profileId));
 		}
 		return view(user, profileId);
+	}
+
+	/** Изменилось ли то, от чего зависят жёсткий фильтр и процент (см. MatchRules в модуле matching). */
+	static boolean affectsMatching(ProfileDraft was, ProfileDraft now) {
+		return !(Objects.equals(was.region(), now.region()) && Objects.equals(was.languages(), now.languages())
+				&& Objects.equals(was.maritalStatus(), now.maritalStatus()) && Objects.equals(was.children(), now.children())
+				&& Objects.equals(was.readyToMarry(), now.readyToMarry())
+				&& Objects.equals(was.futureLiving(), now.futureLiving()) && Objects.equals(was.topValues(), now.topValues())
+				&& Objects.equals(was.ownMeans(), now.ownMeans()) && Objects.equals(was.partnerMeans(), now.partnerMeans())
+				&& Objects.equals(was.partnerAgeFrom(), now.partnerAgeFrom())
+				&& Objects.equals(was.partnerAgeTo(), now.partnerAgeTo())
+				&& Objects.equals(was.partnerMarital(), now.partnerMarital())
+				&& Objects.equals(was.partnerWithChildren(), now.partnerWithChildren())
+				&& Objects.equals(was.partnerReligionLevels(), now.partnerReligionLevels())
+				&& Objects.equals(regions(was), regions(now)));
+	}
+
+	/** «Любой регион» хранится и пустым списком, и отсутствием списка — это одно и то же. */
+	private static java.util.Set<kg.kismet.profile.Region> regions(ProfileDraft draft) {
+		return draft.partnerRegions() == null ? java.util.Set.of() : draft.partnerRegions();
+	}
+
+	/** Согласие на анкету можно отозвать (анкета при этом стирается); без него новую не создать. */
+	private void requireProfileConsent(CurrentUser user) {
+		if (!consents.has(user.id(), Purpose.PROFILE)) {
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "consent.profile_required");
+		}
 	}
 
 	/** Отправить на проверку может только сам человек: родственник анкету не публикует. */
@@ -207,6 +250,7 @@ class ProfileService {
 		if (access(user, profileId) != Access.OWNER) {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
+		requireProfileConsent(user);
 		var draft = repository.findDraft(profileId).orElseThrow();
 		var errors = missing(profileId, draft);
 		if (!errors.isEmpty()) {
@@ -226,6 +270,10 @@ class ProfileService {
 		if (access(user, profileId) != Access.OWNER) {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
+		if (!hidden && returnRules.stream().anyMatch(rule -> rule.keepsHidden(profileId))) {
+			// Анкету скрыл сервис (сватовство или никах); вернуть её можно, только закрыв эту пару
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "profile.engaged");
+		}
 		repository.setHidden(profileId, hidden);
 		audit.record(user.id(), hidden ? "profile.hidden" : "profile.shown", "profile", profileId);
 		events.publishEvent(new ProfileChanged(profileId));
@@ -243,11 +291,12 @@ class ProfileService {
 	/** Удаляет анкету и сообщает модулям, чтобы в той же транзакции стёрли ответы и фото. */
 	void delete(Long actorId, long profileId, String action) {
 		var createdAt = repository.createdAt(profileId);
+		var owner = repository.findSummary(profileId).map(Profiles.Summary::ownerUserId).orElse(null);
 		if (repository.delete(profileId)) {
-			events.publishEvent(new ProfileDeleted(profileId));
+			events.publishEvent(new ProfileDeleted(profileId, owner));
 			audit.record(actorId, action, "profile", profileId);
 			// Чтобы анкета не вернулась, если базу когда-нибудь восстановят из старой копии
-			createdAt.ifPresent(at -> journal.recordAfterCommit(profileId, at));
+			createdAt.ifPresent(at -> journal.recordAfterCommit(new ErasureJournal.ProfileErased(profileId, at)));
 		}
 	}
 

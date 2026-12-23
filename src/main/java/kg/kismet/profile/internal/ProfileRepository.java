@@ -85,6 +85,13 @@ public class ProfileRepository {
 			.optional();
 	}
 
+	public Set<Long> findIdsByOwners(Collection<Long> userIds) {
+		return Set.copyOf(jdbc.sql("select id from profiles where owner_user_id in (:users)")
+			.param("users", userIds)
+			.query(Long.class)
+			.list());
+	}
+
 	List<Summary> findByRepresentative(long userId) {
 		return jdbc.sql("select " + SUMMARY + " from profiles where representative_user_id = :user order by id")
 			.param("user", userId)
@@ -188,11 +195,12 @@ public class ProfileRepository {
 	record Claim(long profileId, String ownerPhoneSealed, OffsetDateTime expiresAt) {
 	}
 
-	boolean phoneInUse(byte[] phoneIndex) {
-		return jdbc.sql("select exists(select 1 from profiles where owner_phone_index = :index)")
-			.param("index", phoneIndex)
-			.query(Boolean.class)
-			.single();
+	/** Тот же телефон указан ещё в одной анкете от родственника. */
+	boolean phoneInOtherClaim(long profileId) {
+		return jdbc.sql("""
+				select exists(select 1 from profiles mine join profiles other
+				    on other.owner_phone_index = mine.owner_phone_index and other.id <> mine.id
+				    where mine.id = :id)""").param("id", profileId).query(Boolean.class).single();
 	}
 
 	Optional<Claim> findUnclaimed(long profileId) {

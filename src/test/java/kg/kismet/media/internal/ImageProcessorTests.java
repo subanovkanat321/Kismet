@@ -23,6 +23,24 @@ class ImageProcessorTests {
 		assertThat(image.height()).isEqualTo(1200);
 	}
 
+	/**
+	 * Большой снимок уменьшается уже при чтении: в память попадает картинка не длиннее 3200 px,
+	 * а не все его десятки мегапикселей.
+	 */
+	@Test
+	void hugePhotoIsReadReduced() {
+		assertThat(ImageProcessor.subsampling(640, 480)).isEqualTo(1);
+		assertThat(ImageProcessor.subsampling(3200, 2400)).isEqualTo(1);
+		assertThat(ImageProcessor.subsampling(100, 3201)).isEqualTo(2);
+		assertThat(ImageProcessor.subsampling(8000, 6000)).isEqualTo(3);
+		assertThat(ImageProcessor.subsampling(25000, 2000)).isEqualTo(8);
+
+		var image = ImageProcessor.normalize(TestWorld.picture(4800, 3600)).orElseThrow();
+
+		assertThat(image.width()).isEqualTo(1600);
+		assertThat(image.height()).isEqualTo(1200);
+	}
+
 	@Test
 	void smallPhotoIsNotEnlarged() {
 		var image = ImageProcessor.normalize(TestWorld.picture(300, 200)).orElseThrow();

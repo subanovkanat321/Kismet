@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import kg.kismet.consent.ConsentWithdrawn;
 import kg.kismet.consent.Consents;
 import kg.kismet.consent.Purpose;
+import kg.kismet.profile.MatchingEdits;
 import kg.kismet.profile.ProfileDeleted;
 import kg.kismet.profile.ProfileStatus;
 import kg.kismet.profile.Profiles;
@@ -40,8 +41,11 @@ class QuestionnaireService implements SubmissionRequirement {
 
 	private final Clock clock;
 
+	private final MatchingEdits edits;
+
 	QuestionnaireService(QuestionRepository repository, Profiles profiles, Consents consents,
-			ApplicationEventPublisher events, Clock clock) {
+			ApplicationEventPublisher events, Clock clock, MatchingEdits edits) {
+		this.edits = edits;
 		this.repository = repository;
 		this.profiles = profiles;
 		this.consents = consents;
@@ -56,8 +60,10 @@ class QuestionnaireService implements SubmissionRequirement {
 	/**
 	 * @param religionConsentNeeded вопросы о религии не показаны, потому что человек не дал на них согласия
 	 * @param ownerOnlyHidden часть вопросов не показана родственнику: на них отвечает только сам человек
+	 * @param edits у одобренной анкеты, для её владельца: сколько раз ещё можно менять ответы
 	 */
-	record Test(List<Item> items, int total, int answered, boolean religionConsentNeeded, boolean ownerOnlyHidden) {
+	record Test(List<Item> items, int total, int answered, boolean religionConsentNeeded, boolean ownerOnlyHidden,
+			MatchingEdits.State edits) {
 	}
 
 	Test test(CurrentUser user, long profileId) {
@@ -69,7 +75,9 @@ class QuestionnaireService implements SubmissionRequirement {
 			.map(question -> new Item(question, answers.get(question.id())))
 			.toList();
 		int answered = (int) items.stream().filter(item -> item.answer() != null).count();
-		return new Test(items, items.size(), answered, owner && !religion, !owner);
+		boolean approved = profiles.summary(profileId).filter(summary -> summary.status() == ProfileStatus.APPROVED).isPresent();
+		return new Test(items, items.size(), answered, owner && !religion, !owner,
+				owner && approved ? edits.state(profileId) : null);
 	}
 
 	@Transactional
@@ -96,6 +104,15 @@ class QuestionnaireService implements SubmissionRequirement {
 				: importance != null) {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "answer.importance_invalid");
 		}
+		boolean approved = summary.status() == ProfileStatus.APPROVED;
+		if (approved && new Answer(questionId, value, importance).equals(answers.get(questionId))) {
+			// Тот же ответ: ничего не меняется, попытка не тратится
+			return;
+		}
+		if (approved) {
+			// После одобрения ответы влияют на подбор: число изменений ограничено (см. MatchingEdits)
+			edits.register(user.id(), profileId);
+		}
 		repository.saveAnswer(profileId, question, value, importance, OffsetDateTime.now(clock));
 		// Ответ мог скрыть зависимые вопросы (например, 5–7): их прежние ответы больше не нужны
 		answers.put(questionId, new Answer(questionId, value, importance));
@@ -105,7 +122,7 @@ class QuestionnaireService implements SubmissionRequirement {
 			.map(Question::id)
 			.toList();
 		repository.deleteAnswers(profileId, hidden);
-		if (summary.status() == ProfileStatus.APPROVED) {
+		if (approved) {
 			events.publishEvent(new AnswersChanged(profileId));
 		}
 	}

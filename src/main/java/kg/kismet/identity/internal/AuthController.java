@@ -50,14 +50,14 @@ class AuthController {
 	}
 
 	record RegisterRequest(@NotBlank String inviteCode, @NotBlank String phone,
-			@NotNull @Size(min = 8, max = 100) String password, boolean forRelative,
+			@NotNull @Size(min = 8, max = 72) String password, boolean forRelative,
 			@AssertTrue boolean adult, @AssertTrue boolean notMarried, @NotNull Set<Purpose> consents) {
 	}
 
 	record LoginRequest(@NotBlank String phone, @NotBlank String password) {
 	}
 
-	record PasswordRequest(@NotBlank String currentPassword, @NotNull @Size(min = 8, max = 100) String newPassword) {
+	record PasswordRequest(@NotBlank String currentPassword, @NotNull @Size(min = 8, max = 72) String newPassword) {
 	}
 
 	/** Кто я. Без входа — {@code role: null}: фронт спрашивает это при каждой загрузке страницы. */
@@ -75,7 +75,7 @@ class AuthController {
 
 	@PostMapping("/login")
 	Me login(@Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
-		var result = logins.login(body.phone(), body.password(), null, false);
+		var result = logins.login(body.phone(), body.password(), null, false, request);
 		sessions.open(result.user(), request, response);
 		return new Me(result.user().id(), result.user().role(), result.mustChangePassword());
 	}
@@ -95,9 +95,10 @@ class AuthController {
 	void changePassword(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody PasswordRequest body,
 			HttpServletRequest request) {
 		var row = users.findById(user.id()).orElseThrow();
-		if (!encoder.matches(body.currentPassword(), row.passwordHash())) {
+		if (!PasswordPolicy.matches(encoder, body.currentPassword(), row.passwordHash())) {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "password.wrong");
 		}
+		PasswordPolicy.requireFits(body.newPassword());
 		users.setPassword(user.id(), encoder.encode(body.newPassword()), false);
 		sessions.closeOthers(user.id(), request.getSession().getId());
 	}

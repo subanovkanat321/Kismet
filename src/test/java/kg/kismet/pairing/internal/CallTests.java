@@ -168,6 +168,51 @@ class CallTests {
 		assertThat(couple[0].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
 	}
 
+	/**
+	 * После сватовства анкету скрывает сервис, и вернуть её в подбор одной кнопкой нельзя. Если
+	 * сватовство не состоялось, человек сначала сам закрывает пару («мы расстались»).
+	 */
+	@Test
+	void engagedProfileReturnsToMatchingOnlyAfterPairIsEnded() {
+		var couple = world.couple();
+		Person man = couple[0];
+		Person woman = couple[1];
+		long manId = world.profileOf(man);
+		long pairId = world.pair(man, woman);
+		var womenManager = world.manager(Sex.FEMALE);
+		womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\",\"companionPhone\":\"0555 333 444\"}");
+		world.manager(Sex.MALE).browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\",\"companionPhone\":\"0555 111 222\"}");
+		assertThat(companions(pairId)).isEqualTo(2);
+
+		assertThat(womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/followup", "{\"outcome\":\"ENGAGED\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		// Телефоны сопровождающих после сватовства не нужны и стёрты
+		assertThat(companions(pairId)).isZero();
+		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/hidden", "{\"hidden\":false}")).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("profile.engaged");
+		assertThat(man.browser().get("/api/v1/candidates")).bodyJson().extractingPath("$.state").isEqualTo("HIDDEN");
+
+		assertThat(man.browser().post("/api/v1/pairs/" + pairId + "/stop", null)).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
+		assertThat(jdbc.sql("select closed_reason from pairs where id = :id").param("id", pairId).query(String.class).single())
+			.isEqualTo("ENGAGEMENT_ENDED");
+		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/hidden", "{\"hidden\":false}")).hasStatusOk()
+			.bodyJson()
+			.extractingPath("$.hidden")
+			.isEqualTo(false);
+		assertThat(man.browser().get("/api/v1/candidates")).bodyJson().extractingPath("$.state").isEqualTo("READY");
+	}
+
+	private int companions(long pairId) {
+		return jdbc.sql("""
+				select (male_companion_sealed is not null)::int + (female_companion_sealed is not null)::int
+				from pairs where id = :id""").param("id", pairId).query(Integer.class).single();
+	}
+
 	@Test
 	void afterIntroductionSiteAsksAboutMeetingAndManagerFollowsUp() {
 		var couple = world.couple();

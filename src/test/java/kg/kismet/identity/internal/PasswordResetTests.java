@@ -24,7 +24,7 @@ class PasswordResetTests {
 
 	@Test
 	void managerIssuesOneTimeCodeAndPersonSetsNewPassword() {
-		var person = world.participant();
+		var person = world.withFilledProfile(Sex.FEMALE, 2);
 		var manager = world.manager(Sex.FEMALE);
 
 		var issued = manager.browser().post("/api/admin/v1/password-resets", "{\"phone\":\"" + person.phone() + "\"}");
@@ -50,11 +50,42 @@ class PasswordResetTests {
 			.hasStatusOk();
 		assertThat(world.browser().post("/api/v1/auth/reset", reset.formatted(person.phone(), code)))
 			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+
+		// Человек видит в кабинете, что пароль сменили по коду: если это был не он, он узнает
+		var again = world.browser();
+		assertThat(again.post("/api/v1/auth/login",
+				"{\"phone\":\"" + person.phone() + "\",\"password\":\"brand-new-password\"}"))
+			.hasStatusOk();
+		assertThat(TestWorld.body(again.get("/api/v1/notifications"))).contains("password.reset_by_code");
+	}
+
+	/**
+	 * Код выдаёт менеджер, который ведёт анкеты этого пола, или главный. Иначе любой менеджер мог бы
+	 * сменить пароль любому человеку и войти в его кабинет.
+	 */
+	@Test
+	void managerOfOtherSexCannotIssueCode() {
+		var woman = world.withFilledProfile(Sex.FEMALE, 2);
+		var withoutProfile = world.participant();
+		var request = "{\"phone\":\"%s\"}";
+
+		assertThat(world.manager(Sex.MALE).browser().post("/api/admin/v1/password-resets", request.formatted(woman.phone())))
+			.hasStatus(HttpStatus.NOT_FOUND)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("user.not_found");
+		// Анкеты ещё нет — пол неизвестен: только главный менеджер
+		assertThat(world.manager(Sex.FEMALE).browser().post("/api/admin/v1/password-resets", request.formatted(withoutProfile.phone())))
+			.hasStatus(HttpStatus.NOT_FOUND);
+		assertThat(world.chief().browser().post("/api/admin/v1/password-resets", request.formatted(withoutProfile.phone())))
+			.hasStatusOk();
+		assertThat(world.chief().browser().post("/api/admin/v1/password-resets", request.formatted(woman.phone())))
+			.hasStatusOk();
 	}
 
 	@Test
 	void codeExpiresIn24HoursAndDiesAfterFiveWrongTries() {
-		var manager = world.manager(Sex.MALE);
+		var manager = world.chief();
 		var expired = world.participant();
 		var guessed = world.participant();
 		var reset = "{\"phone\":\"%s\",\"code\":\"%s\",\"newPassword\":\"brand-new-password\"}";

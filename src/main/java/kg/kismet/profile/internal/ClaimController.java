@@ -30,7 +30,7 @@ class ClaimController {
 		this.claims = claims;
 	}
 
-	record AcceptRequest(@NotNull @Size(min = 8, max = 100) String password, @AssertTrue boolean adult,
+	record AcceptRequest(@NotNull @Size(min = 8, max = 72) String password, @AssertTrue boolean adult,
 			@AssertTrue boolean notMarried, @NotNull Set<Purpose> consents) {
 	}
 

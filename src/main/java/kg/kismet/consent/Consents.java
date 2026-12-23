@@ -84,6 +84,28 @@ public class Consents {
 		}
 	}
 
+	/**
+	 * Отозвать согласие заново: оно было отозвано, но вернулось с резервной копией базы (журнал
+	 * удалений). Согласие, данное после записанного отзыва, не трогается: человек дал его снова.
+	 *
+	 * @return {@code true} — согласие вернулось и отозвано заново
+	 */
+	@Transactional
+	public boolean withdrawAgain(long userId, Purpose purpose, OffsetDateTime withdrawnAt) {
+		boolean returned = jdbc.sql("""
+				select exists(select 1 from consents
+				    where user_id = :user and purpose = :purpose and withdrawn_at is null and given_at < :at)""")
+			.param("user", userId)
+			.param("purpose", purpose.name())
+			.param("at", withdrawnAt)
+			.query(Boolean.class)
+			.single();
+		if (returned) {
+			withdraw(userId, purpose);
+		}
+		return returned;
+	}
+
 	/** Отзывает согласие и сообщает модулям, чтобы стёрли данные по этой цели. */
 	@Transactional
 	public void withdraw(long userId, Purpose purpose) {

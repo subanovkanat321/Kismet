@@ -288,6 +288,57 @@ class PairingTests {
 			.isEqualTo("PROFILE_DELETED");
 	}
 
+	/**
+	 * Отказ помнится за человеком, а не за номером анкеты. Раньше тот, кому отказали, удалял анкету,
+	 * заводил новую — и снова попадал к тем же людям.
+	 */
+	@Test
+	void declineSurvivesProfileRecreation() {
+		var people = world.group(1, 2);
+		Person man = people[0];
+		Person refused = people[1];
+		Person other = people[2];
+		long oldId = world.profileOf(man);
+		assertThat(refused.browser().post("/api/v1/candidates/" + oldId + "/decline", null)).hasStatus(HttpStatus.NO_CONTENT);
+
+		long freshId = world.recreateProfile(man);
+		matching.recomputeAll();
+
+		assertThat(freshId).isNotEqualTo(oldId);
+		var his = TestWorld.body(man.browser().get("/api/v1/candidates"));
+		assertThat(his).contains("\"number\":" + world.profileOf(other) + ",")
+			.doesNotContain("\"number\":" + world.profileOf(refused) + ",");
+		assertThat(TestWorld.body(refused.browser().get("/api/v1/candidates"))).doesNotContain("\"number\":" + freshId + ",");
+		assertThat(TestWorld.body(other.browser().get("/api/v1/candidates"))).contains("\"number\":" + freshId + ",");
+		// От удалённой анкеты не осталось ни ответов, ни заметок — только «этих двоих не сводить»
+		assertThat(jdbc.sql("select count(*) from interests where from_profile_id = :id or to_profile_id = :id")
+			.param("id", oldId)
+			.query(Integer.class)
+			.single()).isZero();
+	}
+
+	/** Тот, кто меняет ответы, до ночного пересчёта не видит и карточку совпадения в своей паре. */
+	@Test
+	void matchCardInPairIsHiddenWhileAnswersAreBeingChanged() {
+		var couple = world.couple();
+		Person man = couple[0];
+		Person woman = couple[1];
+		world.pair(man, woman);
+		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].match.percent").asNumber().isNotNull();
+
+		assertThat(man.browser().put("/api/v1/profiles/" + world.profileOf(man) + "/answers/22", "{\"value\":5}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		var his = man.browser().get("/api/v1/pairs");
+		assertThat(his).bodyJson().extractingPath("$[0].match").isNull();
+		assertThat(his).bodyJson().extractingPath("$[0].other.name").isEqualTo("Айжана");
+		matching.recomputeAll();
+		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].match.percent").asNumber().isNotNull();
+	}
+
+	@Autowired
+	kg.kismet.matching.Matching matching;
+
 	private static long firstCandidate(Person person) {
 		return TestWorld.number(person.browser().get("/api/v1/candidates"), "number");
 	}

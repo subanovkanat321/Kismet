@@ -10,6 +10,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -28,14 +30,67 @@ final class ImageProcessor {
 	/** Защита от «бомбы»: маленький файл, который раскрывается в гигабайты памяти. */
 	private static final long MAX_PIXELS = 50_000_000L;
 
+	/**
+	 * Сколько загруженных фото обрабатывается одновременно. Раскрытая картинка занимает десятки
+	 * мегабайт памяти; десять загрузок в одну секунду без этого предела исчерпали бы память сервера.
+	 */
+	private static final Semaphore UPLOADS = new Semaphore(2, true);
+
+	/** То же для показа чужих фото: на каждый показ картинка раскрывается, чтобы нанести номер. */
+	private static final Semaphore VIEWS = new Semaphore(4, true);
+
+	private static final long WAIT_SECONDS = 10;
+
+	/** Сервер сейчас обрабатывает другие фото, место не освободилось за {@link #WAIT_SECONDS} секунд. */
+	static final class Busy extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+	}
+
 	private ImageProcessor() {
 	}
 
 	record Image(byte[] jpeg, int width, int height) {
 	}
 
-	/** Пусто — файл не является картинкой JPEG или PNG либо слишком велик. */
+	/**
+	 * Пусто — файл не является картинкой JPEG или PNG либо слишком велик.
+	 *
+	 * @throws Busy сервер занят другими фото
+	 */
 	static Optional<Image> normalize(byte[] upload) {
+		acquire(UPLOADS);
+		try {
+			return decode(upload);
+		}
+		finally {
+			UPLOADS.release();
+		}
+	}
+
+	private static void acquire(Semaphore slots) {
+		try {
+			if (!slots.tryAcquire(WAIT_SECONDS, TimeUnit.SECONDS)) {
+				throw new Busy();
+			}
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new Busy();
+		}
+	}
+
+	/**
+	 * Во сколько раз уменьшить картинку прямо при чтении: читается каждая N-я точка, и в память
+	 * попадает картинка не длиннее 3200 px (вдвое больше итоговой — чтобы потом уменьшить её плавно).
+	 * Снимок 8000×6000 занимал бы около 150 МБ, а так — около 20.
+	 */
+	static int subsampling(int width, int height) {
+		return Math.max(1, (int) Math.ceil(Math.max(width, height) / (2.0 * MAX_SIDE)));
+	}
+
+	private static Optional<Image> decode(byte[] upload) {
 		try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(upload))) {
 			var readers = ImageIO.getImageReaders(input);
 			if (!readers.hasNext()) {
@@ -51,7 +106,10 @@ final class ImageProcessor {
 				if ((long) reader.getWidth(0) * reader.getHeight(0) > MAX_PIXELS) {
 					return Optional.empty();
 				}
-				var picture = rotate(reader.read(0), format.equals("jpeg") ? exifOrientation(upload) : 1);
+				var param = reader.getDefaultReadParam();
+				int step = subsampling(reader.getWidth(0), reader.getHeight(0));
+				param.setSourceSubsampling(step, step, 0, 0);
+				var picture = rotate(reader.read(0, param), format.equals("jpeg") ? exifOrientation(upload) : 1);
 				double scale = Math.min(1.0, (double) MAX_SIDE / Math.max(picture.getWidth(), picture.getHeight()));
 				int width = Math.max(1, (int) Math.round(picture.getWidth() * scale));
 				int height = Math.max(1, (int) Math.round(picture.getHeight() * scale));
@@ -78,6 +136,7 @@ final class ImageProcessor {
 	 * по номеру видно, из чьего кабинета оно ушло.
 	 */
 	static byte[] watermark(byte[] jpeg, String text) {
+		acquire(VIEWS);
 		try {
 			var picture = ImageIO.read(new ByteArrayInputStream(jpeg));
 			var g = picture.createGraphics();
@@ -101,6 +160,9 @@ final class ImageProcessor {
 		}
 		catch (IOException e) {
 			throw new IllegalStateException("Не удалось нанести номер на фото", e);
+		}
+		finally {
+			VIEWS.release();
 		}
 	}
 

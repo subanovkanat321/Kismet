@@ -16,13 +16,12 @@ import kg.kismet.shared.Sex;
 public class UserRepository {
 
 	public record UserRow(long id, Role role, String phoneSealed, String passwordHash, boolean mustChangePassword,
-			Sex managesSex, String totpSealed, boolean totpConfirmed, boolean active, int failedLogins,
-			OffsetDateTime lockedUntil) {
+			Sex managesSex, String totpSealed, boolean totpConfirmed, boolean active) {
 	}
 
 	private static final String COLUMNS = """
 			id, role, phone_sealed, password_hash, must_change_password, manages_sex, totp_sealed,
-			totp_confirmed, status, failed_logins, locked_until""";
+			totp_confirmed, status""";
 
 	private final JdbcClient jdbc;
 
@@ -78,25 +77,6 @@ public class UserRepository {
 		return jdbc.sql("select exists(select 1 from users where role = 'CHIEF_MANAGER')").query(Boolean.class).single();
 	}
 
-	/**
-	 * Неудачный вход. Счётчик и срок задержки меняются одним запросом, чтобы два одновременных
-	 * запроса не потеряли попытку. С пятой ошибки подряд — задержка 30 с, дальше вдвое больше,
-	 * но не дольше 15 минут.
-	 */
-	void recordFailedLogin(long id, OffsetDateTime now) {
-		jdbc.sql("""
-				update users set failed_logins = failed_logins + 1,
-				    locked_until = case when failed_logins + 1 >= 5
-				        then :now + make_interval(secs => least(900, 30 * power(2, failed_logins + 1 - 5))) end
-				where id = :id""").param("id", id).param("now", now).update();
-	}
-
-	void resetFailedLogins(long id) {
-		jdbc.sql("update users set failed_logins = 0, locked_until = null where id = :id and failed_logins > 0")
-			.param("id", id)
-			.update();
-	}
-
 	void setPassword(long id, String passwordHash, boolean mustChange) {
 		jdbc.sql("update users set password_hash = :hash, must_change_password = :must where id = :id")
 			.param("id", id)
@@ -117,20 +97,28 @@ public class UserRepository {
 	void anonymize(long id, byte[] freshIndex) {
 		jdbc.sql("""
 				update users set phone_sealed = '', phone_index = :index, password_hash = '', totp_sealed = null,
-				    totp_confirmed = false, status = 'DELETED', failed_logins = 0, locked_until = null
+				    totp_confirmed = false, status = 'DELETED'
 				where id = :id""").param("id", id).param("index", freshIndex).update();
 	}
 
+	/** Когда аккаунт создан. */
+	public Optional<OffsetDateTime> createdAt(long id) {
+		return jdbc.sql("select created_at from users where id = :id").param("id", id).query(OffsetDateTime.class).optional();
+	}
+
+	/** Удалённый аккаунт остаётся удалённым: ни закрыть, ни открыть его нельзя. */
 	public void setStatus(long id, String status) {
-		jdbc.sql("update users set status = :status where id = :id").param("id", id).param("status", status).update();
+		jdbc.sql("update users set status = :status where id = :id and status <> 'DELETED'")
+			.param("id", id)
+			.param("status", status)
+			.update();
 	}
 
 	private static UserRow row(ResultSet rs, int n) throws SQLException {
 		var sex = rs.getString("manages_sex");
 		return new UserRow(rs.getLong("id"), Role.valueOf(rs.getString("role")), rs.getString("phone_sealed"),
 				rs.getString("password_hash"), rs.getBoolean("must_change_password"), sex == null ? null : Sex.valueOf(sex),
-				rs.getString("totp_sealed"), rs.getBoolean("totp_confirmed"), "ACTIVE".equals(rs.getString("status")),
-				rs.getInt("failed_logins"), rs.getObject("locked_until", OffsetDateTime.class));
+				rs.getString("totp_sealed"), rs.getBoolean("totp_confirmed"), "ACTIVE".equals(rs.getString("status")));
 	}
 
 }

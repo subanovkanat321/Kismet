@@ -12,14 +12,22 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import kg.kismet.audit.AuditLog;
+import kg.kismet.identity.ManagerScope;
+import kg.kismet.identity.PasswordResetByCode;
 import kg.kismet.shared.ApiProblem;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.DataProtection;
 import kg.kismet.shared.PhoneNumber;
+import kg.kismet.shared.Role;
 
 /**
  * Забытый пароль. SMS в сервисе пока нет, поэтому человек звонит менеджеру, менеджер
  * убеждается, что это он, и выдаёт одноразовый код на 24 часа. В базе лежит только хеш кода.
+ * <p>
+ * Код проходит через менеджера, значит менеджер может сам войти в чужой кабинет. Полностью это
+ * закрывает только второй канал (SMS). Пока его нет: код выдаёт главный менеджер или менеджер,
+ * который ведёт анкету этого человека; выдача пишется в журнал; после смены пароля человек
+ * видит в кабинете сообщение, что пароль меняли по коду менеджера.
  */
 @Service
 class PasswordResetService {
@@ -46,11 +54,18 @@ class PasswordResetService {
 
 	private final Clock clock;
 
+	private final java.util.List<ManagerScope> scopes;
+
+	private final org.springframework.context.ApplicationEventPublisher events;
+
 	/** С ним сверяем код, когда кода нет: ответ занимает столько же времени, сколько настоящая проверка. */
 	private final String dummyHash;
 
 	PasswordResetService(JdbcClient jdbc, UserRepository users, Sessions sessions, PasswordEncoder encoder,
-			DataProtection protection, AuditLog audit, Clock clock) {
+			DataProtection protection, AuditLog audit, Clock clock, java.util.List<ManagerScope> scopes,
+			org.springframework.context.ApplicationEventPublisher events) {
+		this.scopes = scopes;
+		this.events = events;
 		this.jdbc = jdbc;
 		this.users = users;
 		this.sessions = sessions;
@@ -70,6 +85,9 @@ class PasswordResetService {
 		var user = PhoneNumber.parse(rawPhone)
 			.flatMap(phone -> users.findByPhoneIndex(protection.index(phone.value())))
 			.filter(row -> row.active() && !row.role().isStaff())
+			// Чужой для этого менеджера аккаунт — тот же ответ, что и «нет такого номера»
+			.filter(row -> manager.role() == Role.CHIEF_MANAGER
+					|| scopes.stream().anyMatch(scope -> scope.covers(manager, row.id())))
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "user.not_found"));
 		var code = new StringBuilder();
 		for (int i = 0; i < 8; i++) {
@@ -87,9 +105,14 @@ class PasswordResetService {
 		return new Issued(code.toString(), expires);
 	}
 
-	/** Человек вводит код и новый пароль. Ошибка одна на все случаи: не подсказываем, что именно не так. */
+	/**
+	 * Человек вводит код и новый пароль. Ошибка одна на все случаи: не подсказываем, что именно не так.
+	 *
+	 * @return номер аккаунта, которому сменили пароль
+	 */
 	@Transactional(noRollbackFor = org.springframework.web.ErrorResponseException.class)
-	void reset(String rawPhone, String code, String newPassword) {
+	long reset(String rawPhone, String code, String newPassword) {
+		PasswordPolicy.requireFits(newPassword);
 		var now = OffsetDateTime.now(clock);
 		var user = PhoneNumber.parse(rawPhone)
 			.flatMap(phone -> users.findByPhoneIndex(protection.index(phone.value())))
@@ -112,9 +135,11 @@ class PasswordResetService {
 		}
 		jdbc.sql("delete from password_resets where user_id = :user").param("user", user.id()).update();
 		users.setPassword(user.id(), encoder.encode(newPassword), false);
-		users.resetFailedLogins(user.id());
 		sessions.closeAll(user.id());
 		audit.record(user.id(), "password.reset", "user", user.id());
+		// Если пароль сменил не сам человек, он узнает об этом при следующем входе (или не сможет войти и позвонит)
+		events.publishEvent(new PasswordResetByCode(user.id()));
+		return user.id();
 	}
 
 }

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import kg.kismet.audit.AuditLog;
+import kg.kismet.identity.AccountDeleted;
 import kg.kismet.identity.Accounts;
 import kg.kismet.matching.CandidateFilter;
 import kg.kismet.matching.MatchCard;
@@ -29,6 +30,7 @@ import kg.kismet.profile.ProfileDeleted;
 import kg.kismet.profile.ProfileStatus;
 import kg.kismet.profile.Profiles;
 import kg.kismet.profile.PublicProfile;
+import kg.kismet.profile.ReturnRule;
 import kg.kismet.shared.ApiProblem;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.DataProtection;
@@ -36,7 +38,7 @@ import kg.kismet.shared.Sex;
 
 /** Что делает сам участник: отвечает кандидату, видит свои пары, останавливает пару. */
 @Service
-class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
+class PairingService implements CandidateFilter, PhotoAccess, PairCloser, ReturnRule {
 
 	/** Сколько интересов одновременно ждут ответа. */
 	static final int MAX_PENDING = 3;
@@ -169,21 +171,30 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 				&& !now.isBefore(pair.introducedAt().plus(ASK_MET_AFTER));
 		boolean open = pair.stage().open();
 		return new PairView(pair.id(), pair.stage(), other, open ? profiles.pairedView(other, today).orElse(null) : null,
-				open ? photos.photoIds(other) : List.of(), open ? matching.card(mine, other).orElse(null) : null, phone,
+				open ? photos.photoIds(other) : List.of(), open ? matching.visibleCard(mine, other).orElse(null) : null, phone,
 				companion, askMet, pair.state(mySide).met());
 	}
 
-	/** «Стоп»: пара закрывается сразу, причина второй стороне не сообщается. */
+	/**
+	 * «Стоп»: пара закрывается сразу, причина второй стороне не сообщается. Так же человек закрывает
+	 * пару, дошедшую до сватовства, если оно не состоялось, — после этого анкету можно вернуть в подбор.
+	 */
 	@Transactional
 	void stop(CurrentUser user, long pairId) {
 		long mine = myProfile(user);
 		var pair = pairs.findForUpdate(pairId)
 			.filter(found -> found.maleProfileId() == mine || found.femaleProfileId() == mine)
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "pair.not_found"));
-		if (!pair.stage().open()) {
+		if (!pair.stage().open() && pair.stage() != PairStage.ENGAGED) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "pair.closed");
 		}
-		close(pair, user.id(), "STOPPED");
+		close(pair, user.id(), pair.stage() == PairStage.ENGAGED ? "ENGAGEMENT_ENDED" : "STOPPED");
+	}
+
+	/** Пока пара в стадии «сватовство или никах», вернуть анкету в подбор нельзя. */
+	@Override
+	public boolean keepsHidden(long profileId) {
+		return pairs.findOf(profileId).stream().anyMatch(pair -> pair.stage() == PairStage.ENGAGED);
 	}
 
 	/** Ответ на «Вы встретились?». Второй стороне он не показывается. */
@@ -224,7 +235,30 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 	public Set<Long> excludedFor(long profileId) {
 		var excluded = new HashSet<>(interests.decidedAbout(profileId));
 		pairs.findOf(profileId).forEach(pair -> excluded.add(pair.other(profileId)));
+		excluded.addAll(avoided(profileId));
 		return excluded;
+	}
+
+	/** Кому эту анкету больше не предлагать: кто ей уже ответил, кому она отказала, с кем была пара. */
+	@Override
+	public Set<Long> hiddenFrom(long profileId) {
+		var hidden = new HashSet<>(interests.decidedBy(profileId));
+		pairs.findOf(profileId).forEach(pair -> hidden.add(pair.other(profileId)));
+		hidden.addAll(avoided(profileId));
+		return hidden;
+	}
+
+	/** Нынешние анкеты людей, с которыми владельца этой анкеты нельзя сводить снова (по прошлым анкетам). */
+	private Set<Long> avoided(long profileId) {
+		var owner = profiles.summary(profileId).map(Profiles.Summary::ownerUserId).orElse(null);
+		if (owner == null) {
+			return Set.of();
+		}
+		var ids = new HashSet<Long>();
+		for (long userId : interests.avoidedBy(owner)) {
+			profiles.ofOwner(userId).ifPresent(profile -> ids.add(profile.id()));
+		}
+		return ids;
 	}
 
 	@Override
@@ -254,17 +288,42 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser {
 		}
 	}
 
-	/** Анкета удалена: её пары закрываются, ответы кандидатам стираются. */
+	/**
+	 * Анкета удалена: её пары закрываются, ответы кандидатам стираются. Остаётся только запись
+	 * «этих двоих не сводить снова» — по аккаунтам, без единого слова из анкеты: иначе человек,
+	 * которому отказали, заводил бы новую анкету и снова попадал к тем же людям.
+	 */
 	@EventListener
 	void on(ProfileDeleted event) {
-		for (var pair : pairs.findOf(event.profileId())) {
-			if (pair.stage().open()) {
+		long profileId = event.profileId();
+		var known = pairs.findOf(profileId);
+		if (event.ownerUserId() != null) {
+			var others = interests.declinedEitherWay(profileId);
+			known.forEach(pair -> others.add(pair.other(profileId)));
+			var now = OffsetDateTime.now(clock);
+			for (long other : others) {
+				profiles.summary(other)
+					.map(Profiles.Summary::ownerUserId)
+					.ifPresent(otherOwner -> interests.avoid(event.ownerUserId(), otherOwner, now));
+			}
+		}
+		for (var pair : known) {
+			// И пару, дошедшую до сватовства: иначе второй человек не смог бы вернуть свою анкету в подбор
+			if (pair.stage() != PairStage.CLOSED) {
 				close(pair, null, "PROFILE_DELETED");
 			}
 		}
-		interests.deleteAllOf(event.profileId());
-		// Заметки менеджера о звонках — свободный текст о человеке; вместе с анкетой стираются и они
-		pairs.eraseNotesOf(event.profileId());
+		interests.deleteAllOf(profileId);
+		// Заметки менеджера о звонках — свободный текст о человеке; вместе с анкетой стираются и они,
+		// и телефоны сопровождающих во всех её парах
+		pairs.eraseNotesOf(profileId);
+		pairs.eraseCompanionsOf(profileId);
+	}
+
+	/** Аккаунт удалён: войти в него больше нельзя, запись «не сводить снова» не нужна. */
+	@EventListener
+	void on(AccountDeleted event) {
+		interests.forgetAvoidancesOf(event.userId());
 	}
 
 	private long myProfile(CurrentUser user) {

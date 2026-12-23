@@ -22,6 +22,7 @@ import kg.kismet.media.PhotoAccess;
 import kg.kismet.profile.ProfileApproved;
 import kg.kismet.profile.ProfileDeleted;
 import kg.kismet.profile.ProfileStatus;
+import kg.kismet.profile.ProfileSubmitted;
 import kg.kismet.profile.Profiles;
 import kg.kismet.profile.Profiles.Access;
 import kg.kismet.profile.SubmissionRequirement;
@@ -110,7 +111,7 @@ class MediaService {
 		if (!consents.has(user.id(), Purpose.PHOTO)) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "consent.photo_required");
 		}
-		var image = ImageProcessor.normalize(file)
+		var image = busyAware(() -> ImageProcessor.normalize(file))
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "photo.invalid"));
 		if (selfie) {
 			repository.deleteSelfie(profileId);
@@ -144,7 +145,7 @@ class MediaService {
 		}
 		repository.recordView(photo.profileId(), photoId, user.id(), OffsetDateTime.now(clock));
 		var mark = profiles.ofOwner(user.id()).map(own -> "№" + own.id()).orElse("U" + user.id());
-		return ImageProcessor.watermark(repository.content(photoId), mark);
+		return busyAware(() -> ImageProcessor.watermark(repository.content(photoId), mark));
 	}
 
 	/** Фото для менеджера: только анкеты своего пола, с отметкой менеджера и записью в журнал. */
@@ -154,7 +155,17 @@ class MediaService {
 		profiles.forManager(manager, photo.profileId()).orElseThrow(MediaService::notFound);
 		repository.recordView(photo.profileId(), photoId, manager.id(), OffsetDateTime.now(clock));
 		audit.record(manager.id(), photo.selfie() ? "selfie.viewed" : "photo.viewed", "profile", photo.profileId());
-		return ImageProcessor.watermark(repository.content(photoId), "M" + manager.id());
+		return busyAware(() -> ImageProcessor.watermark(repository.content(photoId), "M" + manager.id()));
+	}
+
+	/** Сервер занят другими фото — просим повторить позже, а не копим запросы в памяти. */
+	private static <T> T busyAware(java.util.function.Supplier<T> work) {
+		try {
+			return work.get();
+		}
+		catch (ImageProcessor.Busy e) {
+			throw ApiProblem.exception(HttpStatus.SERVICE_UNAVAILABLE, "photo.busy");
+		}
 	}
 
 	@EventListener
@@ -172,6 +183,15 @@ class MediaService {
 	@EventListener
 	void on(ProfileApproved event) {
 		repository.scheduleSelfieErasure(event.profileId(), OffsetDateTime.now(clock).plus(SELFIE_KEPT));
+	}
+
+	/**
+	 * Анкета снова на проверке (например, после отзыва и нового согласия): менеджеру опять нужно
+	 * селфи для сверки, поэтому отсчёт 30 дней снимается и начнётся заново с одобрения.
+	 */
+	@EventListener
+	void on(ProfileSubmitted event) {
+		repository.keepSelfie(event.profileId());
 	}
 
 	/** Раз в час: стереть селфи, срок хранения которых вышел. */
@@ -233,8 +253,9 @@ class MediaService {
 
 		@Override
 		public Optional<String> missing(long profileId) {
-			return repository.list(profileId).stream().anyMatch(PhotoRepository.Row::selfie) ? Optional.empty()
-					: Optional.of("selfie.required");
+			// Селфи, стёртое через 30 дней после прошлого одобрения, не считается: сверять не с чем
+			return repository.list(profileId).stream().anyMatch(photo -> photo.selfie() && photo.present())
+					? Optional.empty() : Optional.of("selfie.required");
 		}
 
 	}

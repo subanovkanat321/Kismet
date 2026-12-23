@@ -235,16 +235,62 @@ class ProfileTests {
 			.isZero();
 	}
 
+	/**
+	 * Родственнику сайт не говорит, что номер уже зарегистрирован: иначе по одному номеру за раз
+	 * можно было бы узнать, кто есть на сайте. Это видит менеджер, когда готовит ссылку.
+	 */
 	@Test
-	void relativeCannotUsePhoneOfExistingUserOrOpenTooManyProfiles() {
+	void relativeIsNotToldThatPhoneIsRegisteredButManagerIs() {
 		var relative = world.representative();
 		var existing = world.participant();
 
-		assertThat(relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + existing.phone() + "\"}"))
+		long known = TestWorld.number(
+				relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + existing.phone() + "\"}"), "id");
+		long fresh = TestWorld.number(
+				relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"), "id");
+
+		var chief = world.chief();
+		var knownLink = chief.browser().post("/api/admin/v1/profiles/" + known + "/claim-link", null);
+		assertThat(knownLink).hasStatusOk().bodyJson().extractingPath("$.phoneKnown").isEqualTo(true);
+		assertThat(chief.browser().post("/api/admin/v1/profiles/" + fresh + "/claim-link", null)).bodyJson()
+			.extractingPath("$.phoneKnown")
+			.isEqualTo(false);
+		// Принять такую анкету нельзя: аккаунт с этим номером уже есть
+		var token = TestWorld.text(knownLink, "path").substring("/claim/".length());
+		assertThat(world.browser().post("/api/v1/claims/" + token + "/accept",
+				"{\"password\":\"correct-horse-1\",\"adult\":true,\"notMarried\":true,\"consents\":[\"PROFILE\"]}"))
 			.hasStatus(HttpStatus.CONFLICT)
 			.bodyJson()
 			.extractingPath("$.code")
 			.isEqualTo("phone.taken");
+	}
+
+	/** Согласие на анкету можно отозвать (анкета стирается). Новую без него не создать. */
+	@Test
+	void newProfileNeedsProfileConsent() {
+		var person = world.participant();
+		var relative = world.representative();
+		assertThat(person.browser().delete("/api/v1/consents/PROFILE")).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(relative.browser().delete("/api/v1/consents/PROFILE")).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(person.browser().post("/api/v1/profiles", null)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("consent.profile_required");
+		assertThat(relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("consent.profile_required");
+
+		assertThat(person.browser().put("/api/v1/consents/PROFILE", null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(person.browser().post("/api/v1/profiles", null)).hasStatus(HttpStatus.CREATED);
+	}
+
+	@Test
+	void relativeCannotOpenTooManyProfiles() {
+		var relative = world.representative();
+
 		for (int i = 0; i < ProfileService.MAX_RELATIVES; i++) {
 			assertThat(relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"))
 				.hasStatus(HttpStatus.CREATED);

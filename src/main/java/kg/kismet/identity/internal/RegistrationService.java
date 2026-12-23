@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import kg.kismet.audit.AuditLog;
 import kg.kismet.consent.Consents;
@@ -42,8 +43,19 @@ public class RegistrationService {
 
 	private final Clock clock;
 
+	private final TransactionTemplate transactions;
+
+	/** Номер уже зарегистрирован. Своё исключение, чтобы отличить этот отказ от остальных. */
+	private static final class PhoneTaken extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+	}
+
 	RegistrationService(UserRepository users, InviteRepository invites, PasswordEncoder encoder,
-			DataProtection protection, Consents consents, AuditLog audit, ApplicationEventPublisher events, Clock clock) {
+			DataProtection protection, Consents consents, AuditLog audit, ApplicationEventPublisher events, Clock clock,
+			TransactionTemplate transactions) {
+		this.transactions = transactions;
 		this.users = users;
 		this.invites = invites;
 		this.encoder = encoder;
@@ -57,8 +69,11 @@ public class RegistrationService {
 	/**
 	 * Регистрация по коду приглашения. Всё в одной транзакции: аккаунт, занятый код, согласия,
 	 * запись в журнале. Не прошёл любой шаг — не остаётся ничего, и код можно использовать снова.
+	 * <p>
+	 * Код проверяется раньше телефона: без действующего кода ответ один — «код не подходит», и по
+	 * нему не узнать, зарегистрирован ли номер. С действующим кодом ответ «номер занят» остаётся
+	 * (человеку нужно понять, что аккаунт у него уже есть), но таких попыток на один код — пять.
 	 */
-	@Transactional
 	CurrentUser register(String inviteCode, String rawPhone, String password, boolean forRelative,
 			Collection<Purpose> purposes) {
 		var phone = PhoneNumber.parse(rawPhone)
@@ -66,13 +81,28 @@ public class RegistrationService {
 		if (!purposes.contains(Purpose.PROFILE)) {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "consent.required");
 		}
-		var role = forRelative ? Role.REPRESENTATIVE : Role.PARTICIPANT;
-		var now = OffsetDateTime.now(clock);
-		long id = insert(role, phone, password, null, now);
+		PasswordPolicy.requireFits(password);
 		var code = String.valueOf(inviteCode).strip().toUpperCase(Locale.ROOT);
-		if (!invites.claim(code, id, now)) {
+		var role = forRelative ? Role.REPRESENTATIVE : Role.PARTICIPANT;
+		try {
+			return transactions.execute(status -> registerByInvite(code, role, phone, password, purposes));
+		}
+		catch (PhoneTaken e) {
+			// Сама регистрация откатилась целиком; попытку считаем отдельно, уже после отката
+			invites.countFailure(code);
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "phone.taken");
+		}
+	}
+
+	private CurrentUser registerByInvite(String code, Role role, PhoneNumber phone, String password,
+			Collection<Purpose> purposes) {
+		var now = OffsetDateTime.now(clock);
+		// Строка кода блокируется до конца транзакции: из двух регистраций по одному коду пройдёт одна
+		if (!invites.lockUsable(code, now)) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "invite.invalid");
 		}
+		long id = insert(role, phone, password, null, now);
+		invites.claim(code, id, now);
 		consents.give(id, purposes);
 		audit.record(id, "user.registered", "user", id);
 		events.publishEvent(new UserRegistered(id, role));
@@ -85,7 +115,8 @@ public class RegistrationService {
 		if (!purposes.contains(Purpose.PROFILE)) {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "consent.required");
 		}
-		long id = insert(Role.PARTICIPANT, phone, password, null, OffsetDateTime.now(clock));
+		PasswordPolicy.requireFits(password);
+		long id = insertOrRefuse(Role.PARTICIPANT, phone, password, null, OffsetDateTime.now(clock));
 		consents.give(id, purposes);
 		audit.record(id, "user.registered", "user", id);
 		events.publishEvent(new UserRegistered(id, Role.PARTICIPANT));
@@ -97,9 +128,19 @@ public class RegistrationService {
 	long createStaff(Long actorId, Role role, String rawPhone, String password, Sex managesSex) {
 		var phone = PhoneNumber.parse(rawPhone)
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "phone.invalid"));
-		long id = insert(role, phone, password, managesSex, OffsetDateTime.now(clock));
+		PasswordPolicy.requireFits(password);
+		long id = insertOrRefuse(role, phone, password, managesSex, OffsetDateTime.now(clock));
 		audit.record(actorId, "staff.created", "user", id);
 		return id;
+	}
+
+	private long insertOrRefuse(Role role, PhoneNumber phone, String password, Sex managesSex, OffsetDateTime now) {
+		try {
+			return insert(role, phone, password, managesSex, now);
+		}
+		catch (PhoneTaken e) {
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "phone.taken");
+		}
 	}
 
 	private long insert(Role role, PhoneNumber phone, String password, Sex managesSex, OffsetDateTime now) {
@@ -108,7 +149,7 @@ public class RegistrationService {
 					protection.index(phone.value()), encoder.encode(password), managesSex, now);
 		}
 		catch (DuplicateKeyException e) {
-			throw ApiProblem.exception(HttpStatus.CONFLICT, "phone.taken");
+			throw new PhoneTaken();
 		}
 	}
 

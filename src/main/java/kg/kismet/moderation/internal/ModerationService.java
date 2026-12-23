@@ -9,11 +9,13 @@ import java.util.Set;
 
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import kg.kismet.audit.AuditLog;
+import kg.kismet.identity.AccountDeleted;
 import kg.kismet.identity.Accounts;
 import kg.kismet.matching.CandidateFilter;
 import kg.kismet.matching.Matching;
@@ -68,8 +70,32 @@ class ModerationService implements CandidateFilter {
 		this.clock = clock;
 	}
 
+	/** Жалоба, как её видит менеджер. Номеров аккаунтов здесь нет: менеджеру они не нужны. */
+	record ReportItem(long id, long reporterProfileId, long targetProfileId, Reason reason, String text,
+			OffsetDateTime createdAt, OffsetDateTime dueAt) {
+	}
+
+	/**
+	 * Прежняя мера в карточке жалобы. Текста обжалования здесь нет: его читает только главный
+	 * менеджер, когда решает обжалование.
+	 */
+	record EarlierPenalty(long id, Kind kind, String reason, OffsetDateTime createdAt, OffsetDateTime until,
+			String appealStatus) {
+	}
+
 	/** Жалоба для менеджера: что случилось и какая мера положена по правилам, если жалоба верна. */
-	record ReportView(Report report, Sex reporterSex, boolean overdue, Kind proposed, List<Penalty> earlier) {
+	record ReportView(ReportItem report, Sex reporterSex, boolean overdue, Kind proposed, List<EarlierPenalty> earlier) {
+	}
+
+	/** Мера, как её видят сам человек и главный менеджер (с текстом обжалования). */
+	record PenaltyView(long id, long profileId, Kind kind, String reason, OffsetDateTime createdAt, OffsetDateTime until,
+			OffsetDateTime appealUntil, String appealText, String appealStatus) {
+
+		static PenaltyView of(Penalty penalty) {
+			return new PenaltyView(penalty.id(), penalty.profileId(), penalty.kind(), penalty.reason(), penalty.createdAt(),
+					penalty.until(), penalty.appealUntil(), penalty.appealText(), penalty.appealStatus());
+		}
+
 	}
 
 	// ───────────── Участник ─────────────
@@ -78,8 +104,8 @@ class ModerationService implements CandidateFilter {
 	@Transactional
 	void block(CurrentUser user, long targetId) {
 		long mine = myProfile(user);
-		requireKnown(mine, targetId);
-		repository.block(mine, targetId, OffsetDateTime.now(clock));
+		long targetOwner = requireKnown(mine, targetId);
+		repository.block(user.id(), targetOwner, OffsetDateTime.now(clock));
 		pairs.closeBetween(mine, targetId, user.id(), "BLOCKED");
 		audit.record(user.id(), "profile.blocked", "profile", targetId);
 	}
@@ -88,21 +114,28 @@ class ModerationService implements CandidateFilter {
 	@Transactional
 	long report(CurrentUser user, long targetId, Reason reason, String text) {
 		long mine = myProfile(user);
-		requireKnown(mine, targetId);
-		if (repository.hasOpenReport(mine, targetId)) {
+		long targetOwner = requireKnown(mine, targetId);
+		if (repository.hasOpenReport(user.id(), targetOwner)) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "report.exists");
 		}
 		var now = OffsetDateTime.now(clock);
-		long id = repository.insertReport(mine, targetId, reason, text == null || text.isBlank() ? null : text.strip(), now,
-				now.plus(REPORT_PERIOD));
-		repository.block(mine, targetId, now);
+		long id;
+		try {
+			id = repository.insertReport(mine, targetId, user.id(), targetOwner, reason,
+					text == null || text.isBlank() ? null : text.strip(), now, now.plus(REPORT_PERIOD));
+		}
+		catch (DuplicateKeyException e) {
+			// Два нажатия кнопки в одну секунду: проверку выше прошли оба, вторую жалобу не пустила база
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "report.exists");
+		}
+		repository.block(user.id(), targetOwner, now);
 		pairs.closeBetween(mine, targetId, user.id(), "BLOCKED");
 		audit.record(user.id(), "report.created", "report", id);
 		return id;
 	}
 
-	List<Penalty> myPenalties(CurrentUser user) {
-		return repository.findPenaltiesOfUser(user.id());
+	List<PenaltyView> myPenalties(CurrentUser user) {
+		return repository.findPenaltiesOfUser(user.id()).stream().map(PenaltyView::of).toList();
 	}
 
 	@Transactional
@@ -129,11 +162,25 @@ class ModerationService implements CandidateFilter {
 	}
 
 	private ReportView view(Report report, OffsetDateTime now) {
-		var target = profiles.summary(report.targetProfileId());
-		var owner = target.map(Profiles.Summary::ownerUserId).orElse(null);
-		var proposed = owner == null ? null : Ladder.next(report.reason(), repository.countPenalties(owner, report.reason()));
-		return new ReportView(report, profiles.summary(report.reporterProfileId()).map(Profiles.Summary::sex).orElse(null),
-				now.isAfter(report.dueAt()), proposed, repository.findPenaltiesOfProfile(report.targetProfileId()));
+		var target = report.targetUserId();
+		var proposed = target == null ? null : Ladder.next(report.reason(), repository.countPenalties(target, report.reason()));
+		var earlier = target == null ? List.<EarlierPenalty>of()
+				: repository.findPenaltiesOfUser(target)
+					.stream()
+					.map(penalty -> new EarlierPenalty(penalty.id(), penalty.kind(), penalty.reason(), penalty.createdAt(),
+							penalty.until(), penalty.appealStatus()))
+					.toList();
+		var item = new ReportItem(report.id(), report.reporterProfileId(), report.targetProfileId(), report.reason(),
+				report.text(), report.createdAt(), report.dueAt());
+		return new ReportView(item, reporterSex(report), now.isAfter(report.dueAt()), proposed, earlier);
+	}
+
+	/** Пол того, кто жаловался: по анкете из жалобы, а если её уже нет — по нынешней анкете человека. */
+	private Sex reporterSex(Report report) {
+		return profiles.summary(report.reporterProfileId())
+			.or(() -> report.reporterUserId() == null ? java.util.Optional.empty() : profiles.ofOwner(report.reporterUserId()))
+			.map(Profiles.Summary::sex)
+			.orElse(null);
 	}
 
 	/**
@@ -143,46 +190,70 @@ class ModerationService implements CandidateFilter {
 	@Transactional
 	void resolve(CurrentUser manager, long reportId, boolean justified, String note) {
 		var report = repository.findReport(reportId).orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "report.not_found"));
-		var reporterSex = profiles.summary(report.reporterProfileId()).map(Profiles.Summary::sex).orElse(null);
-		if (manager.managesSex() != null && reporterSex != null && reporterSex != manager.managesSex()) {
+		var reporterSex = reporterSex(report);
+		if (manager.managesSex() != null && reporterSex != manager.managesSex()) {
 			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "report.not_found");
 		}
+		if (report.targetUserId() != null) {
+			repository.lock("penalty:" + report.targetUserId());
+		}
 		var now = OffsetDateTime.now(clock);
-		if (!repository.resolveReport(reportId, manager.id(), justified, note == null || note.isBlank() ? null : note.strip(), now)) {
+		// Анкеты, на которую жаловались, уже нет: о человеке не остаётся ни текста жалобы, ни заметки
+		boolean targetGone = profiles.summary(report.targetProfileId()).isEmpty();
+		var kept = targetGone || note == null || note.isBlank() ? null : note.strip();
+		if (!repository.resolveReport(reportId, manager.id(), justified, kept, now)) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "report.resolved");
 		}
+		if (targetGone) {
+			repository.eraseTextOf(reportId);
+		}
 		audit.record(manager.id(), justified ? "report.justified" : "report.rejected", "report", reportId);
-		profiles.summary(report.reporterProfileId())
-			.map(Profiles.Summary::ownerUserId)
-			.ifPresent(owner -> notifications.send(owner, "report.resolved", reportId));
-		if (justified) {
-			profiles.summary(report.targetProfileId())
-				.filter(target -> target.ownerUserId() != null)
-				.ifPresent(target -> punish(manager, target, report.reason(), reportId, now));
+		if (report.reporterUserId() != null && profiles.ofOwner(report.reporterUserId()).isPresent()) {
+			notifications.send(report.reporterUserId(), "report.resolved", reportId);
+		}
+		if (justified && report.targetUserId() != null) {
+			punish(manager, report.targetUserId(), report.targetProfileId(), report.reason(), reportId, now);
 		}
 	}
 
-	private void punish(CurrentUser manager, Profiles.Summary target, Reason reason, Long reportId, OffsetDateTime now) {
-		long owner = target.ownerUserId();
+	/**
+	 * @param reportedProfileId анкета, на которую жаловались; мера записывается на аккаунт, а номер
+	 * анкеты остаётся для справки (самой анкеты может уже не быть)
+	 */
+	private void punish(CurrentUser manager, long owner, long reportedProfileId, Reason reason, Long reportId,
+			OffsetDateTime now) {
+		var current = profiles.ofOwner(owner);
 		var kind = Ladder.next(reason, repository.countPenalties(owner, reason));
-		long id = repository.insertPenalty(owner, target.id(), kind, reason.name(), reportId, manager.id(), now,
-				kind == Kind.RESTRICTION ? now.plus(RESTRICTION) : null, now.plus(APPEAL_PERIOD));
+		long id = repository.insertPenalty(owner, current.map(Profiles.Summary::id).orElse(reportedProfileId), kind,
+				reason.name(), reportId, manager.id(), now, kind == Kind.RESTRICTION ? now.plus(RESTRICTION) : null,
+				now.plus(APPEAL_PERIOD));
 		audit.record(manager.id(), "penalty." + kind.name().toLowerCase(), "penalty", id);
 		notifications.send(owner, "penalty." + kind.name().toLowerCase(), id);
 		if (kind == Kind.BAN) {
-			pairs.withdraw(target.id(), manager.id(), "MODERATION");
+			current.ifPresent(profile -> pairs.withdraw(profile.id(), manager.id(), "MODERATION"));
 			accounts.block(manager.id(), owner);
 		}
 	}
 
-	List<Penalty> appeals(CurrentUser chief) {
+	List<PenaltyView> appeals(CurrentUser chief) {
 		requireChief(chief);
-		return repository.findAppeals();
+		return repository.findAppeals().stream().map(PenaltyView::of).toList();
 	}
 
-	/** Менеджер записывает обжалование со слов человека: с закрытым аккаунтом сам он войти не может. */
+	/**
+	 * Менеджер записывает обжалование со слов человека: с закрытым аккаунтом сам он войти не может.
+	 * Записать может менеджер, который ведёт анкеты его пола, или главный: чужие меры менеджеру не видны.
+	 */
 	@Transactional
 	void appealByPhone(CurrentUser manager, long penaltyId, String text) {
+		var penalty = repository.findPenalty(penaltyId)
+			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "penalty.not_found"));
+		if (manager.role() != Role.CHIEF_MANAGER) {
+			var sex = profiles.ofOwner(penalty.userId()).map(Profiles.Summary::sex).orElse(null);
+			if (sex == null || sex != manager.managesSex()) {
+				throw ApiProblem.exception(HttpStatus.NOT_FOUND, "penalty.not_found");
+			}
+		}
 		if (!repository.appeal(penaltyId, text.strip(), OffsetDateTime.now(clock))) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "appeal.not_possible");
 		}
@@ -194,12 +265,19 @@ class ModerationService implements CandidateFilter {
 	void decideAppeal(CurrentUser chief, long penaltyId, boolean cancel) {
 		requireChief(chief);
 		var penalty = repository.findPenalty(penaltyId).orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "penalty.not_found"));
+		repository.lock("penalty:" + penalty.userId());
 		if (!repository.decideAppeal(penaltyId, cancel)) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "appeal.not_possible");
 		}
 		audit.record(chief.id(), cancel ? "penalty.cancelled" : "penalty.upheld", "penalty", penaltyId);
-		if (cancel && penalty.kind() == Kind.BAN) {
+		// Вход возвращается, только если не осталось другого закрытия аккаунта: их может быть два
+		// (по разным жалобам), и отмена одного не отменяет второе
+		if (cancel && penalty.kind() == Kind.BAN && !repository.hasActiveBan(penalty.userId())) {
 			accounts.unblock(chief.id(), penalty.userId());
+		}
+		if (profiles.ofOwner(penalty.userId()).isEmpty()) {
+			// Анкеты уже нет: текст был нужен только для этого решения
+			repository.eraseAppealTextOf(penaltyId);
 		}
 		notifications.send(penalty.userId(), cancel ? "appeal.cancelled" : "appeal.upheld", penaltyId);
 	}
@@ -209,29 +287,62 @@ class ModerationService implements CandidateFilter {
 	/** Не предлагать тех, с кем есть блокировка в любую сторону, и тех, у кого действует мера. */
 	@Override
 	public Set<Long> excludedFor(long profileId) {
-		var excluded = new HashSet<>(repository.blockedEitherWay(profileId));
-		excluded.addAll(repository.suspendedProfiles(OffsetDateTime.now(clock)));
-		return excluded;
+		var users = new HashSet<>(repository.suspendedUsers(OffsetDateTime.now(clock)));
+		users.addAll(blockedWith(profileId));
+		return profiles.ofOwners(users);
+	}
+
+	/** Блокировка действует в обе стороны: заблокированным эту анкету тоже не предлагают. */
+	@Override
+	public Set<Long> hiddenFrom(long profileId) {
+		return profiles.ofOwners(blockedWith(profileId));
+	}
+
+	private Set<Long> blockedWith(long profileId) {
+		var owner = profiles.summary(profileId).map(Profiles.Summary::ownerUserId).orElse(null);
+		return owner == null ? Set.of() : repository.blockedEitherWay(owner);
 	}
 
 	/** Пока действует ограничение, человеку никого не предлагают — и ответить кандидату он не может. */
 	@Override
 	public boolean suspended(long profileId) {
-		return repository.suspended(profileId, OffsetDateTime.now(clock));
+		var owner = profiles.summary(profileId).map(Profiles.Summary::ownerUserId).orElse(null);
+		return owner != null && repository.suspended(owner, OffsetDateTime.now(clock));
 	}
 
+	/**
+	 * Анкета удалена. Блокировки и меры остаются: они записаны на аккаунт и действуют на новую
+	 * анкету того же человека. Стирается свободный текст — то, что человек писал сам, и то, что
+	 * писали о нём.
+	 */
 	@EventListener
 	void on(ProfileDeleted event) {
-		repository.eraseReportTextsOf(event.profileId());
+		repository.eraseTextsWrittenBy(event.profileId());
+		repository.eraseResolvedAbout(event.profileId());
+		if (event.ownerUserId() != null) {
+			repository.eraseDecidedAppealTextsOf(event.ownerUserId());
+		}
 	}
 
-	/** Жаловаться и блокировать можно только того, кого человек видел: кандидата или человека из своей пары. */
-	private void requireKnown(long mine, long targetId) {
+	/** Аккаунт удалён: войти в него больше нельзя, блокировки не нужны. Меры остаются без текста. */
+	@EventListener
+	void on(AccountDeleted event) {
+		repository.forgetBlocksOf(event.userId());
+	}
+
+	/**
+	 * Жаловаться и блокировать можно только того, кого человек видел: кандидата или человека из своей пары.
+	 *
+	 * @return аккаунт владельца этой анкеты
+	 */
+	private long requireKnown(long mine, long targetId) {
 		boolean known = pairs.partnersOf(mine).contains(targetId)
 				|| matching.current(mine).stream().anyMatch(candidate -> candidate.profileId() == targetId);
-		if (!known) {
+		var owner = known ? profiles.summary(targetId).map(Profiles.Summary::ownerUserId).orElse(null) : null;
+		if (owner == null) {
 			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "profile.not_found");
 		}
+		return owner;
 	}
 
 	private long myProfile(CurrentUser user) {

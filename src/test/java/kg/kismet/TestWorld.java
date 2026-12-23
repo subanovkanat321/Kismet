@@ -126,21 +126,56 @@ public class TestWorld {
 	 * Возвращается, когда первый парень уже видит всех девушек среди кандидатов.
 	 */
 	public Person[] group(int men, int women) {
+		var answers = new int[men + women];
+		java.util.Arrays.fill(answers, 2);
+		return group(men, answers);
+	}
+
+	/**
+	 * То же, но каждый отвечает на все вопросы теста по-своему ({@code answers} — по одному числу на
+	 * человека, сначала парни): так у пар получается разный процент. Возвращается, когда первый парень
+	 * видит девушек — всех, если их не больше пяти, иначе пятерых.
+	 */
+	public Person[] group(int men, int[] answers) {
 		int age = 36 + COUPLES.incrementAndGet();
 		// День рождения считаем от «сегодня» теста: часы в тестах переводят вперёд, а возраст должен совпасть
 		var birthDate = java.time.LocalDate.now(clock).minusYears(age).minusDays(40);
-		var people = new Person[men + women];
+		var people = new Person[answers.length];
 		for (int i = 0; i < people.length; i++) {
 			var sex = i < men ? Sex.MALE : Sex.FEMALE;
-			people[i] = approve(withFilledProfile(sex, 2, fullProfileJson(sex, age, birthDate)));
+			people[i] = approve(withFilledProfile(sex, answers[i], fullProfileJson(sex, age, birthDate)));
 		}
+		int women = answers.length - men;
 		org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30)).untilAsserted(() -> {
-			var seen = body(people[0].browser().get("/api/v1/candidates"));
-			for (int i = men; i < people.length; i++) {
-				assertThat(seen).contains("\"number\":" + profileOf(people[i]) + ",");
+			var seen = people[0].browser().get("/api/v1/candidates");
+			assertThat(seen).bodyJson().extractingPath("$.candidates.length()").isEqualTo(Math.min(women, 5));
+			if (women <= 5) {
+				for (int i = men; i < people.length; i++) {
+					assertThat(body(seen)).contains("\"number\":" + profileOf(people[i]) + ",");
+				}
 			}
 		});
 		return people;
+	}
+
+	/**
+	 * Человек удаляет свою анкету и заводит новую с теми же данными (аккаунт остаётся прежним);
+	 * новая анкета одобрена. Возвращает её номер.
+	 */
+	public long recreateProfile(Person person) {
+		long old = profileOf(person);
+		var view = body(person.browser().get("/api/v1/profiles/" + old));
+		var fields = view.substring(view.indexOf("\"fields\":") + "\"fields\":".length(), view.length() - 1);
+		assertThat(person.browser().delete("/api/v1/profiles/" + old)).hasStatus(HttpStatus.NO_CONTENT);
+		long fresh = newProfile(person);
+		assertThat(person.browser().put("/api/v1/profiles/" + fresh, fields)).hasStatusOk();
+		answerAll(person, fresh, 2);
+		assertThat(person.browser().upload("/api/v1/profiles/" + fresh + "/photos", picture(640, 480)))
+			.hasStatus(HttpStatus.CREATED);
+		assertThat(person.browser().upload("/api/v1/profiles/" + fresh + "/photos?selfie=true", picture(480, 640)))
+			.hasStatus(HttpStatus.CREATED);
+		approve(person);
+		return fresh;
 	}
 
 	/** Взаимный интерес двоих; возвращает номер пары. */

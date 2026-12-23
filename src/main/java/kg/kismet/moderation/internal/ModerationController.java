@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import kg.kismet.moderation.internal.ModerationRepository.Penalty;
 import kg.kismet.shared.CurrentUser;
 
 @RestController
@@ -58,7 +57,7 @@ class ModerationController {
 	}
 
 	@GetMapping("/api/v1/penalties")
-	List<Penalty> penalties(@AuthenticationPrincipal CurrentUser user) {
+	List<ModerationService.PenaltyView> penalties(@AuthenticationPrincipal CurrentUser user) {
 		return moderation.myPenalties(user);
 	}
 
@@ -82,7 +81,7 @@ class ModerationController {
 	}
 
 	@GetMapping("/api/admin/v1/appeals")
-	List<Penalty> appeals(@AuthenticationPrincipal CurrentUser chief) {
+	List<ModerationService.PenaltyView> appeals(@AuthenticationPrincipal CurrentUser chief) {
 		return moderation.appeals(chief);
 	}
 

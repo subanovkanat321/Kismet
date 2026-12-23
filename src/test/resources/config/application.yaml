@@ -5,4 +5,8 @@ kismet:
     index-key: dGVzdC1pbmRleC1rZXktMzItYnl0ZXMtbG9uZy0wMDA=
 
 kismet.matching.min-profiles-per-sex: 1
-kismet.erasure-journal: target/erasures-test.log
+# Мало, чтобы тесты проходили путь «сохранённые лучшие кончились — считаем заново»
+kismet.matching.kept-per-profile: 6
+# Новый файл на каждый прогон: часы в тестах стоят на одной дате, и запись прошлого прогона
+# («анкета № 5, создана тогда-то») совпала бы с живой анкетой нового
+kismet.erasure-journal: target/erasure-journal/${random.uuid}.log

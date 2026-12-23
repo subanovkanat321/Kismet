@@ -8,6 +8,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import kg.kismet.consent.ConsentWithdrawn;
+import kg.kismet.identity.Accounts;
 import kg.kismet.profile.ProfileChanged;
 import kg.kismet.profile.ProfileStatus;
 
@@ -29,7 +30,14 @@ class ConsentListener {
 
 	private final Clock clock;
 
-	ConsentListener(ProfileRepository repository, ProfileService profiles, ApplicationEventPublisher events, Clock clock) {
+	private final ErasureJournal journal;
+
+	private final Accounts accounts;
+
+	ConsentListener(ProfileRepository repository, ProfileService profiles, ApplicationEventPublisher events, Clock clock,
+			ErasureJournal journal, Accounts accounts) {
+		this.journal = journal;
+		this.accounts = accounts;
 		this.repository = repository;
 		this.profiles = profiles;
 		this.events = events;
@@ -38,6 +46,10 @@ class ConsentListener {
 
 	@EventListener
 	void on(ConsentWithdrawn event) {
+		// Чтобы данные по отозванному согласию не вернулись, если базу восстановят из старой копии
+		accounts.createdAt(event.userId())
+			.ifPresent(createdAt -> journal.recordAfterCommit(new ErasureJournal.ConsentWithdrawal(event.userId(), createdAt,
+					event.purpose(), OffsetDateTime.now(clock))));
 		var profile = repository.findByOwner(event.userId()).orElse(null);
 		if (profile == null) {
 			return;

@@ -18,22 +18,67 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import kg.kismet.consent.Purpose;
+
 /**
- * Журнал удалений — файл вне базы. В нём только номер анкеты и время её создания, личных данных нет.
+ * Журнал удалений — файл вне базы. В нём только номера, даты и название согласия; личных данных нет.
  *
- * <p>Зачем: резервная копия базы помнит анкету, которую человек уже удалил. Если базу восстановить
- * из копии, анкета вернулась бы. При старте приложение читает журнал и стирает такие анкеты заново
- * (см. {@link ErasureReplay}). Файл должен лежать отдельно от копий базы и не откатываться вместе с ней.
+ * <p>Зачем: резервная копия базы помнит то, что человек уже стёр, — анкету, аккаунт, данные по
+ * отозванному согласию. Если базу восстановить из копии, всё это вернулось бы. При старте
+ * приложение читает журнал и стирает такие данные заново (см. {@link ErasureReplay}). Файл должен
+ * лежать отдельно от копий базы и не откатываться вместе с ней.
  *
- * <p>Время создания нужно, чтобы не стереть чужую анкету: после восстановления номера выдаются
- * заново, и тот же номер может достаться другому человеку.
+ * <p>Время создания анкеты или аккаунта нужно, чтобы не стереть чужое: после восстановления номера
+ * выдаются заново, и тот же номер может достаться другому человеку.
+ *
+ * <p>Строки файла (поля через «;», последнее поле — когда записано):
+ * <pre>
+ * 17;2027-01-10T12:00:00+06:00;…                              анкета № 17 удалена
+ * account;5;2027-01-10T12:00:00+06:00;…                       аккаунт 5 удалён
+ * consent;5;2027-01-10T12:00:00+06:00;RELIGION;…              аккаунт 5 отозвал согласие
+ * </pre>
  */
 @Component
 class ErasureJournal {
 
 	private static final Logger log = LoggerFactory.getLogger(ErasureJournal.class);
 
-	record Entry(long profileId, OffsetDateTime createdAt) {
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+
+	sealed interface Entry {
+
+		String line();
+
+	}
+
+	record ProfileErased(long profileId, OffsetDateTime createdAt) implements Entry {
+
+		@Override
+		public String line() {
+			return profileId + ";" + TIME.format(createdAt) + ";" + TIME.format(OffsetDateTime.now());
+		}
+
+	}
+
+	record AccountErased(long userId, OffsetDateTime createdAt) implements Entry {
+
+		@Override
+		public String line() {
+			return "account;" + userId + ";" + TIME.format(createdAt) + ";" + TIME.format(OffsetDateTime.now());
+		}
+
+	}
+
+	/** @param withdrawnAt когда отозвано: согласие, данное позже, заново не отзывается */
+	record ConsentWithdrawal(long userId, OffsetDateTime userCreatedAt, Purpose purpose,
+			OffsetDateTime withdrawnAt) implements Entry {
+
+		@Override
+		public String line() {
+			return "consent;" + userId + ";" + TIME.format(userCreatedAt) + ";" + purpose.name() + ";"
+					+ TIME.format(withdrawnAt);
+		}
+
 	}
 
 	/** {@code null} — журнал выключен (путь не задан). */
@@ -45,9 +90,9 @@ class ErasureJournal {
 
 	/**
 	 * Записать удаление, когда транзакция успешно завершится. Раньше нельзя: если удаление
-	 * откатится, запись в журнале стёрла бы живую анкету при следующем старте.
+	 * откатится, запись в журнале стёрла бы живые данные при следующем старте.
 	 */
-	void recordAfterCommit(long profileId, OffsetDateTime createdAt) {
+	void recordAfterCommit(Entry entry) {
 		if (file == null) {
 			return;
 		}
@@ -55,30 +100,30 @@ class ErasureJournal {
 			TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 				@Override
 				public void afterCommit() {
-					append(profileId, createdAt);
+					append(entry);
 				}
 			});
 		}
 		else {
-			append(profileId, createdAt);
+			append(entry);
 		}
 	}
 
-	private synchronized void append(long profileId, OffsetDateTime createdAt) {
-		var line = profileId + ";" + DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(createdAt) + ";"
-				+ DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(OffsetDateTime.now()) + "\n";
+	private synchronized void append(Entry entry) {
 		try {
 			if (file.getParent() != null) {
 				Files.createDirectories(file.getParent());
 			}
-			Files.writeString(file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+			Files.writeString(file, entry.line() + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE,
+					StandardOpenOption.APPEND);
 		}
 		catch (IOException e) {
-			// Человеку в удалении не отказываем; но без записи анкета может вернуться после восстановления копии
-			log.error("Удаление анкеты {} не записано в журнал удалений", profileId, e);
+			// Человеку в удалении не отказываем; но без записи данные могут вернуться после восстановления копии
+			log.error("Удаление не записано в журнал удалений: {}", entry.getClass().getSimpleName(), e);
 		}
 	}
 
+	/** Записи в том порядке, в каком всё происходило. */
 	synchronized List<Entry> read() {
 		if (file == null || !Files.exists(file)) {
 			return List.of();
@@ -86,14 +131,13 @@ class ErasureJournal {
 		var entries = new ArrayList<Entry>();
 		try {
 			for (var line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-				var parts = line.split(";");
-				if (parts.length < 2) {
+				if (line.isBlank()) {
 					continue;
 				}
 				try {
-					entries.add(new Entry(Long.parseLong(parts[0]), OffsetDateTime.parse(parts[1])));
+					entries.add(parse(line.split(";")));
 				}
-				catch (NumberFormatException | DateTimeParseException e) {
+				catch (IllegalArgumentException | DateTimeParseException | ArrayIndexOutOfBoundsException e) {
 					log.warn("В журнале удалений строка не разобрана и пропущена");
 				}
 			}
@@ -102,6 +146,16 @@ class ErasureJournal {
 			log.error("Журнал удалений не прочитан", e);
 		}
 		return entries;
+	}
+
+	private static Entry parse(String[] parts) {
+		return switch (parts[0]) {
+			case "account" -> new AccountErased(Long.parseLong(parts[1]), OffsetDateTime.parse(parts[2]));
+			case "consent" -> new ConsentWithdrawal(Long.parseLong(parts[1]), OffsetDateTime.parse(parts[2]),
+					Purpose.valueOf(parts[3]), OffsetDateTime.parse(parts[4]));
+			// Первые строки журнала писались без слова в начале: это удаления анкет
+			default -> new ProfileErased(Long.parseLong(parts[0]), OffsetDateTime.parse(parts[1]));
+		};
 	}
 
 }

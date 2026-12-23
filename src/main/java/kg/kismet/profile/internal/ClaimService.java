@@ -60,8 +60,13 @@ class ClaimService {
 		this.clock = clock;
 	}
 
-	/** Ссылка и телефон, на который её отправить. */
-	record Link(String path, String phone, OffsetDateTime expiresAt) {
+	/**
+	 * Ссылка и телефон, на который её отправить.
+	 *
+	 * @param phoneKnown человек с этим номером уже зарегистрирован, или его анкету начал ещё один
+	 * родственник. Родственнику сайт этого не говорит; менеджеру стоит сначала позвонить и уточнить
+	 */
+	record Link(String path, String phone, OffsetDateTime expiresAt, boolean phoneKnown) {
 	}
 
 	record Info(long profileNumber, OffsetDateTime expiresAt) {
@@ -81,8 +86,9 @@ class ClaimService {
 		var token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 		repository.setClaimToken(profileId, hash(token));
 		audit.record(manager.id(), "claim.link_issued", "profile", profileId);
-		return new Link("/claim/" + token, protection.open(claim.ownerPhoneSealed(), ProfileRepository.phoneContext()),
-				claim.expiresAt());
+		var phone = protection.open(claim.ownerPhoneSealed(), ProfileRepository.phoneContext());
+		boolean known = accounts.phoneRegistered(new PhoneNumber(phone)) || repository.phoneInOtherClaim(profileId);
+		return new Link("/claim/" + token, phone, claim.expiresAt(), known);
 	}
 
 	java.util.List<ProfileRepository.Queued> awaiting(CurrentUser manager) {

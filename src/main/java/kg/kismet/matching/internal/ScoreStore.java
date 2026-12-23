@@ -29,6 +29,15 @@ public class ScoreStore {
 		repository.prune();
 	}
 
+	/** Сколько лучших кандидатов хранится у анкеты, не больше. */
+	public int kept() {
+		return repository.kept();
+	}
+
+	public int countFor(long owner) {
+		return repository.countFor(owner);
+	}
+
 	public List<Candidate> listFor(long owner) {
 		return repository.listFor(owner).stream().map(row -> new Candidate(row.candidateId(), row.percent())).toList();
 	}

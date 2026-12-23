@@ -2,9 +2,11 @@ package kg.kismet.profile;
 
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -117,6 +119,11 @@ public class Profiles {
 
 	public Optional<Summary> ofOwner(long userId) {
 		return profiles.findByOwner(userId);
+	}
+
+	/** Нынешние анкеты этих людей (у кого анкеты нет, того в ответе нет). */
+	public Set<Long> ofOwners(Collection<Long> userIds) {
+		return userIds.isEmpty() ? Set.of() : profiles.findIdsByOwners(userIds);
 	}
 
 	public Optional<ProfileDraft> draft(long profileId) {

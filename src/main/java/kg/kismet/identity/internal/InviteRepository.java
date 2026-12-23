@@ -38,20 +38,47 @@ class InviteRepository {
 		return code.toString();
 	}
 
-	/** Занимает код. Один запрос с условием: из двух одновременных регистраций по одному коду пройдёт одна. */
-	boolean claim(String code, long userId, OffsetDateTime now) {
-		return jdbc.sql("""
-				update invites set used_by = :user, used_at = :now
-				where code = :code and used_at is null and expires_at > :now""")
+	/** Сколько раз по одному коду можно попытаться зарегистрировать уже занятый номер. */
+	static final int MAX_FAILED = 5;
+
+	/**
+	 * Действует ли код: есть, не использован, не просрочен, не исчерпал попытки. Строка блокируется
+	 * до конца транзакции — вторая регистрация по тому же коду подождёт и увидит его уже занятым.
+	 */
+	boolean lockUsable(String code, OffsetDateTime now) {
+		return !jdbc.sql("""
+				select code from invites
+				where code = :code and used_at is null and expires_at > :now and failed_attempts < :max for update""")
+			.param("code", code)
+			.param("now", now)
+			.param("max", MAX_FAILED)
+			.query(String.class)
+			.list()
+			.isEmpty();
+	}
+
+	void claim(String code, long userId, OffsetDateTime now) {
+		jdbc.sql("update invites set used_by = :user, used_at = :now where code = :code")
 			.param("code", code)
 			.param("user", userId)
 			.param("now", now)
-			.update() == 1;
+			.update();
+	}
+
+	/** По коду пытались зарегистрировать уже занятый номер. */
+	void countFailure(String code) {
+		jdbc.sql("update invites set failed_attempts = failed_attempts + 1 where code = :code and used_at is null")
+			.param("code", code)
+			.update();
 	}
 
 	List<Invite> createdBy(long userId) {
-		return jdbc.sql("select code, created_at, expires_at, used_at is not null from invites where created_by = :by order by created_at desc limit 200")
+		// Код, исчерпавший попытки, для менеджера — тоже «использован»: человеку нужно выдать новый
+		return jdbc.sql("""
+				select code, created_at, expires_at, used_at is not null or failed_attempts >= :max from invites
+				where created_by = :by order by created_at desc limit 200""")
 			.param("by", userId)
+			.param("max", MAX_FAILED)
 			.query((rs, n) -> new Invite(rs.getString(1), rs.getObject(2, OffsetDateTime.class),
 					rs.getObject(3, OffsetDateTime.class), rs.getBoolean(4)))
 			.list();

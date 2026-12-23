@@ -253,7 +253,7 @@ class CallService {
 		switch (outcome) {
 			case CONTINUING -> pairs.markFollowup(pairId, pair.followup7At() != null, now);
 			case ENGAGED -> {
-				pairs.setStage(pairId, PairStage.ENGAGED);
+				pairs.engage(pairId);
 				// Сватовство или никах: обоих больше никому не предлагают, другие их пары и интересы снимаются
 				for (long profileId : List.of(pair.maleProfileId(), pair.femaleProfileId())) {
 					profiles.setHidden(profileId, true);

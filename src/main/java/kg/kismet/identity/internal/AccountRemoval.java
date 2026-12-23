@@ -33,7 +33,7 @@ import kg.kismet.shared.CurrentUser;
  * остаётся: на её номер ссылаются журнал действий и коды приглашения, а личных данных в ней нет.
  */
 @Service
-class AccountRemoval {
+public class AccountRemoval {
 
 	private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -69,20 +69,26 @@ class AccountRemoval {
 			// Менеджера убирает главный менеджер: за ним остаются дела и записи в журнале
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
-		if (!encoder.matches(password, row.passwordHash())) {
+		if (!PasswordPolicy.matches(encoder, password, row.passwordHash())) {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "password.wrong");
 		}
+		erase(user.id(), "account.deleted");
+	}
+
+	/** Само удаление. Вызывается и заново, если удалённый аккаунт вернулся с резервной копией базы. */
+	@Transactional
+	public void erase(long userId, String action) {
 		// Сначала согласие на анкету: по нему анкета стирается целиком, остальным стирать уже нечего
 		for (var purpose : List.of(Purpose.PROFILE, Purpose.RELIGION, Purpose.HEALTH, Purpose.PHOTO)) {
-			consents.withdraw(user.id(), purpose);
+			consents.withdraw(userId, purpose);
 		}
-		events.publishEvent(new AccountDeleted(user.id()));
-		jdbc.sql("delete from password_resets where user_id = :user").param("user", user.id()).update();
+		events.publishEvent(new AccountDeleted(userId));
+		jdbc.sql("delete from password_resets where user_id = :user").param("user", userId).update();
 		var freshIndex = new byte[32];
 		RANDOM.nextBytes(freshIndex);
-		users.anonymize(user.id(), freshIndex);
-		sessions.closeAll(user.id());
-		audit.record(user.id(), "account.deleted", "user", user.id());
+		users.anonymize(userId, freshIndex);
+		sessions.closeAll(userId);
+		audit.record(userId, action, "user", userId);
 	}
 
 	@RestController

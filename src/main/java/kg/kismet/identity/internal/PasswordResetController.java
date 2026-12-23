@@ -1,5 +1,7 @@
 package kg.kismet.identity.internal;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -19,15 +21,18 @@ class PasswordResetController {
 
 	private final PasswordResetService resets;
 
-	PasswordResetController(PasswordResetService resets) {
+	private final Devices devices;
+
+	PasswordResetController(PasswordResetService resets, Devices devices) {
 		this.resets = resets;
+		this.devices = devices;
 	}
 
 	record IssueRequest(@NotBlank String phone) {
 	}
 
 	record ResetRequest(@NotBlank String phone, @NotBlank String code,
-			@NotNull @Size(min = 8, max = 100) String newPassword) {
+			@NotNull @Size(min = 8, max = 72) String newPassword) {
 	}
 
 	@PostMapping("/api/admin/v1/password-resets")
@@ -38,8 +43,10 @@ class PasswordResetController {
 	/** Открыто без входа: человек как раз не может войти. */
 	@PostMapping("/api/v1/auth/reset")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void reset(@Valid @RequestBody ResetRequest body) {
-		resets.reset(body.phone(), body.code(), body.newPassword());
+	void reset(@Valid @RequestBody ResetRequest body, HttpServletRequest request, HttpServletResponse response) {
+		long userId = resets.reset(body.phone(), body.code(), body.newPassword());
+		// Код от менеджера доказал, что это хозяин: его браузер запоминаем, и чужие ошибки пароля ему не мешают
+		devices.remember(userId, request, response);
 	}
 
 }

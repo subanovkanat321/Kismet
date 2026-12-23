@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import kg.kismet.matching.MatchCard;
 import kg.kismet.matching.Matching;
+import kg.kismet.profile.MatchingEdits;
 import kg.kismet.profile.ProfileStatus;
 import kg.kismet.profile.Profiles;
 import kg.kismet.profile.PublicProfile;
@@ -27,7 +28,10 @@ class MatchingController {
 
 	private final Clock clock;
 
-	MatchingController(Matching matching, Profiles profiles, Clock clock) {
+	private final MatchingEdits edits;
+
+	MatchingController(Matching matching, Profiles profiles, Clock clock, MatchingEdits edits) {
+		this.edits = edits;
 		this.matching = matching;
 		this.profiles = profiles;
 		this.clock = clock;
@@ -38,7 +42,8 @@ class MatchingController {
 
 	/**
 	 * @param state READY — список открыт; WAITING — ещё мало анкет; NOT_APPROVED — своя анкета не одобрена;
-	 * HIDDEN — своя анкета скрыта
+	 * HIDDEN — своя анкета скрыта; UPDATING — человек менял ответы или требования, список появится
+	 * после ночного пересчёта
 	 */
 	record Candidates(String state, Matching.Gate gate, List<Item> candidates) {
 	}
@@ -58,9 +63,12 @@ class MatchingController {
 		if (!gate.open()) {
 			return new Candidates("WAITING", gate, List.of());
 		}
+		if (edits.pending(mine.id())) {
+			return new Candidates("UPDATING", gate, List.of());
+		}
 		var today = LocalDate.now(clock);
 		var shown = matching.current(mine.id()).stream().map(Matching.Candidate::profileId).toList();
-		var cards = matching.cards(mine.id(), shown);
+		var cards = matching.visibleCards(mine.id(), shown);
 		var items = shown.stream()
 			.filter(cards::containsKey)
 			.map(id -> profiles.candidateView(id, today).map(view -> new Item(view, cards.get(id))))
