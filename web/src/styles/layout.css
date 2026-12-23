@@ -142,8 +142,9 @@ main {
   background: var(--paper-2);
 }
 
+/* Текст темнее основного цвета: на светлой подложке он должен читаться (контраст не ниже 4.5) */
 .site-nav a[aria-current='page'] {
-  color: var(--brand);
+  color: var(--brand-700);
   background: var(--brand-50);
 }
 

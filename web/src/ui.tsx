@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Eye, EyeOff, Info, Lock, RefreshCw } from 'lucide-react'
 import { ApiError, type EditsState } from './api'
-import { languages, type Language } from './i18n'
+import { languageNames, languages, type Language } from './i18n'
 import { ky } from './i18n/ky'
 import { ru } from './i18n/ru'
 import { ageKey, dateText, waitText } from './text'
@@ -150,8 +150,8 @@ export function Loading() {
   )
 }
 
+// На кнопке — короткое название; полное показывается подсказкой
 const shortNames: Record<Language, string> = { ru: 'Рус', ky: 'Кыр' }
-const fullNames: Record<Language, string> = { ru: 'Русский', ky: 'Кыргызча' }
 
 export function LanguageSwitch() {
   const { t, i18n } = useTranslation()
@@ -162,7 +162,9 @@ export function LanguageSwitch() {
           key={language}
           type="button"
           lang={language}
-          aria-label={fullNames[language]}
+          // Имя кнопки для программ чтения с экрана — то же, что видно глазом («Рус»): человек,
+          // который управляет голосом, называет то, что видит. Полное название — в подсказке (title).
+          title={languageNames[language]}
           aria-pressed={i18n.language === language}
           onClick={() => void i18n.changeLanguage(language)}
         >

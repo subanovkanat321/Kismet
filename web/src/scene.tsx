@@ -1,10 +1,13 @@
 // Картина сайта: небо, светило и три гряды гор. Нарисована кодом — без фотографий и чужих
 // картинок. Цвета берутся из оформления: в зелёном это горы на рассвете, в розовом — на закате.
 
-/** Три гряды гор со снежными вершинами. Каждая гряда — свой слой, чтобы их можно было двигать порознь. */
-export function Mountains({ className = '' }: { className?: string }) {
+/**
+ * Три гряды гор со снежными вершинами. Каждая гряда — свой слой, чтобы их можно было двигать порознь.
+ * stretch — растянуть рисунок на всю ширину блока (для широких полос); иначе он обрезается по бокам.
+ */
+export function Mountains({ stretch = false }: { stretch?: boolean }) {
   return (
-    <svg className={`mountains ${className}`} viewBox="0 0 580 270" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <svg className="mountains" viewBox="0 0 580 270" preserveAspectRatio={stretch ? 'none' : 'xMidYMax slice'} aria-hidden="true">
       <g className="far">
         <path d="M0 270V150l58-52 44 34 78-96 62 78 46-40 70 70 64-82 70 74 88-56v190z" />
         <path
@@ -18,12 +21,15 @@ export function Mountains({ className = '' }: { className?: string }) {
   )
 }
 
-/** Фон тёмного блока: небо, светило с ореолом и горы внизу. Текст кладётся поверх. */
-export function SceneBackdrop() {
+/**
+ * Фон тёмного блока: небо, светило с ореолом и горы внизу. Текст кладётся поверх.
+ * wide — для широкой полосы: горы растянуты по ширине, светила нет (его место занимают кольца).
+ */
+export function SceneBackdrop({ wide = false }: { wide?: boolean }) {
   return (
-    <div className="backdrop" aria-hidden="true">
-      <span className="backdrop-orb" />
-      <Mountains />
+    <div className={`backdrop ${wide ? 'wide' : ''}`} aria-hidden="true">
+      {!wide && <span className="backdrop-orb" />}
+      <Mountains stretch={wide} />
     </div>
   )
 }

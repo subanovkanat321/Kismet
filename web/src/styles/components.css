@@ -1098,9 +1098,32 @@ dialog.modal[open] {
   transform: none;
 }
 
+/* Появление по очереди: сам блок на месте, а его плитки (у каждой свой номер --i) всплывают
+   одна за другой. После появления анимация отпускает плитку — её наклон под мышью не блокируется. */
+.reveal.stagger {
+  opacity: 1;
+  transform: none;
+}
+
+.reveal.stagger:not(.shown) [style*='--i'] {
+  opacity: 0;
+}
+
+.reveal.stagger.shown [style*='--i'] {
+  animation: stagger-in 0.8s var(--ease-out) calc(var(--i) * 80ms) backwards;
+}
+
+@keyframes stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.97);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reveal,
-  .reveal.rise {
+  .reveal.rise,
+  .reveal.stagger:not(.shown) [style*='--i'] {
     opacity: 1;
     transform: none;
   }

@@ -116,7 +116,7 @@
   --eyebrow-track: 0.16em;
   --eyebrow-weight: 800;
 
-  /* Сцена: небо, три ряда гор, светило и металл колец (доли от 0 до 1 для WebGL) */
+  /* Сцена: небо, три ряда гор, светило и металл двух колец (доли от 0 до 1 для WebGL) */
   --scene-sky: linear-gradient(165deg, #0f7b63 0%, #0a5646 48%, #063a2f 100%);
   --scene-far: #16806a;
   --scene-mid: #0b5a49;
@@ -124,7 +124,8 @@
   --scene-snow: #f2f8f5;
   --scene-orb: radial-gradient(circle at 40% 40%, #f3dba2, #d8b56d);
   --scene-orb-rgb: 216 181 109;
-  --scene-metal: 1 0.8 0.42;
+  --scene-metal: 1 0.76 0.34;
+  --scene-metal-2: 0.93 0.94 0.95;
   /* Кружок-образец в переключателе оформления */
   --swatch-emerald: linear-gradient(135deg, #0f7b63 50%, #d8b56d 50%);
   --swatch-rose: linear-gradient(135deg, #e2503c 50%, #d6336c 50%);
@@ -191,5 +192,6 @@
   --scene-snow: #ffe9df;
   --scene-orb: radial-gradient(circle at 40% 40%, #fff6d8, #ffc98a);
   --scene-orb-rgb: 255 214 170;
-  --scene-metal: 1 0.74 0.64;
+  --scene-metal: 1 0.6 0.5;
+  --scene-metal-2: 1 0.9 0.87;
 }

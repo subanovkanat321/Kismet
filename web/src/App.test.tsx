@@ -47,12 +47,17 @@ afterEach(async () => {
 test('по умолчанию русский, кнопка переключает на киргизский и запоминает выбор', async () => {
   open('/')
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Найдите того, с кем совпадает главное')
-  expect(screen.getByRole('button', { name: 'Русский' }).getAttribute('aria-pressed')).toBe('true')
+  // Имя кнопки совпадает с надписью на ней; полное название языка — в подсказке
+  const russian = screen.getByRole('button', { name: 'Рус' })
+  expect(russian.getAttribute('aria-pressed')).toBe('true')
+  expect(russian.title).toBe('Русский')
 
-  fireEvent.click(screen.getByRole('button', { name: 'Кыргызча' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Кыр' }))
 
   expect(await screen.findByText('Нике үчүн таанышуу')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Кыргызча' }).getAttribute('aria-pressed')).toBe('true')
+  const kyrgyz = screen.getByRole('button', { name: 'Кыр' })
+  expect(kyrgyz.getAttribute('aria-pressed')).toBe('true')
+  expect(kyrgyz.title).toBe('Кыргызча')
   expect(document.documentElement.lang).toBe('ky')
   expect(document.title).toBe('Kismet — Нике үчүн таанышуу')
   expect(localStorage.getItem('kismet.language')).toBe('ky')

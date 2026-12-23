@@ -187,34 +187,9 @@
   line-height: 1.1;
 }
 
-/* Самые узкие телефоны (320 px): значок и кольцо меньше, чтобы осталось место заголовку.
-   !important нужен, потому что размеры заданы прямо в разметке (style). */
 @media (max-width: 24rem) {
   .journey {
     padding-inline: 0.75rem;
-  }
-
-  .candidate-head {
-    gap: 0.65rem;
-  }
-
-  .candidate-head .avatar {
-    width: 3rem !important;
-    height: 3rem !important;
-  }
-
-  .candidate-head .avatar .logo-mark {
-    width: 1.7rem;
-    height: 1.7rem;
-  }
-
-  .candidate-head .ring {
-    --ring-size: 4.2rem !important;
-  }
-
-  .candidate-head h3 {
-    font-size: 1.3rem;
-    overflow-wrap: anywhere;
   }
 }
 
@@ -299,6 +274,71 @@
 .candidate-head .badge {
   max-width: 100%;
   white-space: normal;
+}
+
+/* Телефоны: значок и кольцо меньше, чтобы осталось место заголовку и фактам.
+   !important нужен, потому что размеры заданы прямо в разметке (style). */
+@media (max-width: 30rem) {
+  .candidate-head {
+    gap: 0.65rem;
+  }
+
+  .candidate-head .avatar {
+    width: 3rem !important;
+    height: 3rem !important;
+  }
+
+  .candidate-head .avatar .logo-mark {
+    width: 1.7rem;
+    height: 1.7rem;
+  }
+
+  .candidate-head .ring {
+    --ring-size: 4.2rem !important;
+  }
+
+  .candidate-head h3 {
+    font-size: 1.3rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* Средний блок «растворяется»: заголовок остаётся между значком и кольцом, а всё, что под
+     ним (возраст, город, пометки), занимает всю ширину карточки отдельной строкой */
+  .candidate-head > div {
+    display: contents;
+  }
+
+  .candidate-head > .avatar {
+    grid-area: 1 / 1;
+  }
+
+  .candidate-head h3 {
+    grid-area: 1 / 2;
+  }
+
+  .candidate-head > .ring {
+    grid-area: 1 / 3;
+  }
+
+  .candidate-head > div > :not(h3) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Самые узкие телефоны (320 px) */
+@media (max-width: 22.5rem) {
+  .candidate-head .avatar {
+    width: 2.6rem !important;
+    height: 2.6rem !important;
+  }
+
+  .candidate-head .ring {
+    --ring-size: 3.6rem !important;
+  }
+
+  .candidate-head h3 {
+    font-size: 1.15rem;
+  }
 }
 
 .person-actions {
