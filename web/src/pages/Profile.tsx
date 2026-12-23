@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Camera, Check, CircleAlert, Eye, EyeOff, ListChecks, LoaderCircle, Lock, Send, Trash2 } from 'lucide-react'
 import { api, ApiError, type ProfileFields, type ProfileView, type Purpose } from '../api'
 import type { Missing } from '../journey'
-import { ErrorText, Loading, PageHead, useConfirm, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import { EditsNote, editsLocked, ErrorText, Loading, PageHead, useConfirm, useErrorText, useOnMount, useProfileTexts } from '../ui'
 
 type Options = Record<string, string>
 type FieldErrors = Record<string, string>
@@ -16,6 +16,26 @@ const AUTOSAVE_DELAY_MS = 800
 const CHIPS_UP_TO = 5
 // Пока пустых полей больше, в списке «что осталось» называем их число, а не все подряд
 const LIST_FIELDS_UP_TO = 8
+
+// Поля, от которых зависит подбор: жёсткие фильтры и процент. Тот же список — на сервере
+// (ProfileService.affectsMatching). В одобренной анкете их изменение начинает «день изменений».
+const MATCHING_FIELDS: ReadonlySet<string> = new Set([
+  'region',
+  'languages',
+  'maritalStatus',
+  'children',
+  'readyToMarry',
+  'futureLiving',
+  'topValues',
+  'ownMeans',
+  'partnerMeans',
+  'partnerAgeFrom',
+  'partnerAgeTo',
+  'partnerMarital',
+  'partnerWithChildren',
+  'partnerReligionLevels',
+  'partnerRegions',
+])
 
 const statusTone = { DRAFT: '', SUBMITTED: 'warn', APPROVED: 'ok', RETURNED: 'danger' } as const
 const saveIcon = { saved: <Check />, saving: <LoaderCircle className="spin" />, notSaved: <CircleAlert /> }
@@ -36,6 +56,8 @@ export default function Profile() {
   const [error, setError] = useState<string>()
   const timer = useRef<number | undefined>(undefined)
   const latest = useRef<ProfileFields | undefined>(undefined)
+  // Человек уже согласился начать «день изменений»: пока сервер не ответил, второй раз не спрашиваем
+  const editDayStarted = useRef(false)
 
   // Чего не хватает для отправки на проверку. Список — подсказка: если он не загрузился,
   // то же самое скажет сервер в ответ на кнопку «Отправить».
@@ -74,7 +96,9 @@ export default function Profile() {
   async function save(draft: ProfileFields) {
     setSaveState('saving')
     try {
-      await api.put<ProfileView>(`/api/v1/profiles/${id}`, draft)
+      const saved = await api.put<ProfileView>(`/api/v1/profiles/${id}`, draft)
+      // Статус и «дни изменений» берём из ответа; поля — нет: человек мог печатать дальше
+      if (saved?.id) setProfile(saved)
       setFieldErrors({})
       setError(undefined)
       // Пока шёл запрос, человек мог печатать дальше — тогда «сохранено» покажет следующий запрос
@@ -92,14 +116,34 @@ export default function Profile() {
     }
   }
 
-  function change<K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) {
-    if (!fields) return
-    const draft = { ...fields, [key]: value }
+  function apply<K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) {
+    const base = latest.current ?? fields
+    if (!base) return
+    const draft = { ...base, [key]: value }
     setFields(draft)
     latest.current = draft
     setSaveState('saving')
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => void save(draft), AUTOSAVE_DELAY_MS)
+  }
+
+  function change<K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) {
+    const edits = profile?.edits
+    if (edits && !edits.pending && !editDayStarted.current && MATCHING_FIELDS.has(key)) {
+      // Первое за день изменение того, что влияет на подбор, скрывает кандидатов до утра.
+      // Анкета сохраняется сама, поэтому спрашиваем заранее: случайное нажатие не должно стоить дня
+      void confirm({
+        title: t('edits.confirmTitle'),
+        text: t('edits.confirmText', { left: edits.left }),
+        confirmLabel: t('edits.confirmLabel'),
+      }).then((agreed) => {
+        if (!agreed) return
+        editDayStarted.current = true
+        apply(key, value)
+      })
+      return
+    }
+    apply(key, value)
   }
 
   async function giveConsent(purpose: Purpose) {
@@ -150,6 +194,8 @@ export default function Profile() {
   }
 
   const common = { fields, change, editable, errors: fieldErrors }
+  // Поля, влияющие на подбор: закрыты, когда дни изменений в этом периоде кончились
+  const matching = { ...common, locked: editsLocked(profile.edits) }
   const options = texts.options
   const sections = Object.entries(texts.sections)
   const errors = texts.fieldErrors as Record<string, string>
@@ -199,6 +245,7 @@ export default function Profile() {
             <span>{t('profile.hiddenNote')}</span>
           </p>
         )}
+        {profile.edits && <EditsNote edits={profile.edits} where="profile" />}
 
         <div className="actions">
           <Link className="button small" to={`/profile/${profile.id}/test`}>
@@ -227,7 +274,7 @@ export default function Profile() {
           </div>
         </Section>
         <Section number={2}>
-          <Choice name="region" options={options.region} {...common} />
+          <Choice name="region" options={options.region} {...matching} />
           <Text name="district" {...common} />
           <Choice name="birthRegion" options={options.region} {...common} />
         </Section>
@@ -236,39 +283,39 @@ export default function Profile() {
           <Text name="school" {...common} />
           <Choice name="workField" options={options.workField} {...common} />
           <Text name="occupation" {...common} />
-          <Many name="languages" options={options.languages} {...common} />
+          <Many name="languages" options={options.languages} {...matching} />
         </Section>
         <Section number={4}>
-          <Choice name="maritalStatus" options={options.maritalStatus} {...common} />
-          <Choice name="children" options={options.children} {...common} />
-          <Choice name="readyToMarry" options={options.readyToMarry} {...common} />
-          <Choice name="futureLiving" options={options.futureLiving} {...common} />
+          <Choice name="maritalStatus" options={options.maritalStatus} {...matching} />
+          <Choice name="children" options={options.children} {...matching} />
+          <Choice name="readyToMarry" options={options.readyToMarry} {...matching} />
+          <Choice name="futureLiving" options={options.futureLiving} {...matching} />
         </Section>
         <Section number={5}>
-          <Many name="topValues" options={options.topValues} {...common} hint={texts.hints.topValues} max={3} />
-          <Choice name="ownMeans" options={options.ownMeans} {...common} />
-          <Choice name="partnerMeans" options={options.partnerMeans} {...common} />
+          <Many name="topValues" options={options.topValues} {...matching} hint={texts.hints.topValues} max={3} />
+          <Choice name="ownMeans" options={options.ownMeans} {...matching} />
+          <Choice name="partnerMeans" options={options.partnerMeans} {...matching} />
         </Section>
         <Section number={6}>
           <div className="pair">
-            <Numeric name="partnerAgeFrom" {...common} />
-            <Numeric name="partnerAgeTo" {...common} />
+            <Numeric name="partnerAgeFrom" {...matching} />
+            <Numeric name="partnerAgeTo" {...matching} />
           </div>
-          <Many name="partnerMarital" options={options.maritalStatus} {...common} />
+          <Many name="partnerMarital" options={options.maritalStatus} {...matching} />
           <Choice
             name="partnerWithChildren"
             options={options.yesNo}
-            {...common}
+            {...matching}
             fields={{ ...fields, partnerWithChildren: fields.partnerWithChildren === null ? null : String(fields.partnerWithChildren) } as never}
             change={((key: 'partnerWithChildren', value: string | null) => change(key, value === null ? null : value === 'true')) as never}
           />
           {owner &&
             (consents.includes('RELIGION') ? (
-              <Many name="partnerReligionLevels" options={options.religion} {...common} emptyAsNull />
+              <Many name="partnerReligionLevels" options={options.religion} {...matching} emptyAsNull />
             ) : (
               <ConsentPrompt purpose="RELIGION" label={texts.fields.partnerReligionLevels} onGive={giveConsent} disabled={!editable} />
             ))}
-          <Many name="partnerRegions" options={options.region} {...common} />
+          <Many name="partnerRegions" options={options.region} {...matching} />
         </Section>
         <Section number={7}>
           <Text name="about" multiline {...common} hint={texts.hints.about} />
@@ -515,7 +562,7 @@ function Text<K extends 'name' | 'district' | 'school' | 'occupation' | 'about' 
 }
 
 function Numeric<K extends 'heightCm' | 'weightKg' | 'partnerAgeFrom' | 'partnerAgeTo'>(props: Common<K>) {
-  const { name, fields, change, editable } = props
+  const { name, fields, change, editable, locked } = props
   return (
     <Row {...props}>
       {(attrs) => (
@@ -525,7 +572,7 @@ function Numeric<K extends 'heightCm' | 'weightKg' | 'partnerAgeFrom' | 'partner
           type="number"
           inputMode="numeric"
           value={fields[name] ?? ''}
-          disabled={!editable}
+          disabled={!editable || locked}
           onChange={(e) => change(name, (e.target.value === '' ? null : Number(e.target.value)) as never)}
         />
       )}
@@ -586,7 +633,7 @@ function Choice<K extends keyof ProfileFields>(props: Common<K> & { options: Opt
 function Many<K extends 'languages' | 'topValues' | 'partnerMarital' | 'partnerReligionLevels' | 'partnerRegions'>(
   props: Common<K> & { options: Options; max?: number; emptyAsNull?: boolean },
 ) {
-  const { name, fields, change, editable, options, max, emptyAsNull } = props
+  const { name, fields, change, editable, locked, options, max, emptyAsNull } = props
   const selected: string[] = fields[name] ?? []
 
   function toggle(value: string, on: boolean) {
@@ -604,7 +651,7 @@ function Many<K extends 'languages' | 'topValues' | 'partnerMarital' | 'partnerR
               type="checkbox"
               name={`${name}.${value}`}
               checked={on}
-              disabled={!editable || (!on && max !== undefined && selected.length >= max)}
+              disabled={!editable || locked || (!on && max !== undefined && selected.length >= max)}
               onChange={(e) => toggle(value, e.target.checked)}
             />
             <span>{label}</span>

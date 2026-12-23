@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Ban, CircleStop, Flag, HeartHandshake, Phone, ShieldAlert } from 'lucide-react'
+import { Ban, CircleStop, Flag, HeartCrack, HeartHandshake, Phone, ShieldAlert } from 'lucide-react'
 import { api, type PairStage, type PairView, type ProfileView } from '../api'
 import { CandidateFacts, PersonHead, ReportForm } from '../match'
 import { phoneText } from '../text'
@@ -157,6 +157,30 @@ export default function Pairs() {
               )}
               {pair.other && <CandidateFacts profile={pair.other.general} paired={pair.other} />}
               {pair.match && <MatchTopics key={myProfile ?? 0} match={pair.match} myProfile={myProfile} />}
+
+              {/* После сватовства анкеты скрыты. Не состоялось — человек сам закрывает пару и возвращается в подбор */}
+              {pair.stage === 'ENGAGED' && (
+                <div className="person-actions">
+                  <small className="note">{t('pairs.endedHint')}</small>
+                  <div className="actions">
+                    <button
+                      className="button small"
+                      type="button"
+                      onClick={() =>
+                        void act(
+                          `/api/v1/pairs/${pair.id}/stop`,
+                          undefined,
+                          { title: t('pairs.endedTitle'), text: t('pairs.endedText'), confirmLabel: t('pairs.ended') },
+                          t('pairs.endedDone'),
+                        )
+                      }
+                    >
+                      <HeartCrack />
+                      {t('pairs.ended')}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {pair.other &&
                 (reporting === pair.id ? (

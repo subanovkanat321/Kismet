@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { Clock, EyeOff, Flag, Heart, Hourglass, Search, ShieldCheck, X } from 'lucide-react'
+import { Clock, EyeOff, Flag, Heart, Hourglass, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
 import { api, type CandidatesView, type ProfileView } from '../api'
 import { CandidateFacts, MatchBlock, PersonHead, ReportForm, useQuestionTexts } from '../match'
 import { Empty, ErrorText, Loading, OkText, PageHead, useDateText, useErrorText, useOnMount } from '../ui'
@@ -34,6 +34,7 @@ export default function Candidates() {
       {!view && (error ? <ErrorText>{error}</ErrorText> : <Loading />)}
       {view?.state === 'NOT_APPROVED' && <Empty icon={<ShieldCheck />}>{t('match.notApproved')}</Empty>}
       {view?.state === 'HIDDEN' && <Empty icon={<EyeOff />}>{t('match.hidden')}</Empty>}
+      {view?.state === 'UPDATING' && <Empty icon={<RefreshCw />}>{t('match.updating')}</Empty>}
       {view?.state === 'WAITING' && <Waiting gate={view.gate} />}
       {view?.state === 'READY' && <Ready view={view} reload={load} />}
     </>

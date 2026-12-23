@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bell, ClipboardCheck, Flag, HeartHandshake, Scale, ShieldAlert, type LucideIcon } from 'lucide-react'
+import { Bell, ClipboardCheck, Flag, HeartHandshake, KeyRound, Scale, ShieldAlert, type LucideIcon } from 'lucide-react'
 import { api, type Penalty } from '../api'
 import { ky } from '../i18n/ky'
 import { ru } from '../i18n/ru'
@@ -19,6 +19,7 @@ const icons: Record<string, [LucideIcon, string]> = {
   report: [Flag, 'gold'],
   penalty: [ShieldAlert, ''],
   appeal: [Scale, 'teal'],
+  password: [KeyRound, 'gold'],
 }
 const penaltyTone = { WARNING: 'warn', RESTRICTION: 'warn', BAN: 'danger' } as const
 

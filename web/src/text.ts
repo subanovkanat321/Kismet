@@ -53,6 +53,13 @@ export function dateText(date: Date, language: Lang, withTime = false): string {
     : `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()}`
 }
 
+/** Сколько подождать: до двух минут — в секундах («45 с»), дольше — в минутах («15 мин»). */
+export function waitText(seconds: number, language: Lang): string {
+  if (seconds < 120) return language === 'ky' ? `${seconds} секунд` : `${seconds} с`
+  const minutes = Math.ceil(seconds / 60)
+  return language === 'ky' ? `${minutes} мүнөт` : `${minutes} мин`
+}
+
 /** День недели с датой: «Вторник, 22 декабря». */
 export function weekdayText(date: Date, language: Lang): string {
   const day = weekdays[language][date.getDay()]

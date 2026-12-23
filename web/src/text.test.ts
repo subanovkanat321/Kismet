@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest'
-import { ageKey, ageOn, countText, dateText, dayText, phoneText, weekdayText } from './text'
+import { ageKey, ageOn, countText, dateText, dayText, phoneText, waitText, weekdayText } from './text'
+
+test('сколько подождать: до двух минут — секунды, дольше — минуты с округлением вверх', () => {
+  expect(waitText(31, 'ru')).toBe('31 с')
+  expect(waitText(119, 'ky')).toBe('119 секунд')
+  expect(waitText(120, 'ru')).toBe('2 мин')
+  expect(waitText(901, 'ru')).toBe('16 мин')
+  expect(waitText(900, 'ky')).toBe('15 мүнөт')
+})
 
 test('телефон Кыргызстана разбит на группы, другой номер остаётся как есть', () => {
   expect(phoneText('+996700123456')).toBe('+996 700 123 456')

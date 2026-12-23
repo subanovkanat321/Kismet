@@ -139,6 +139,7 @@ function PasswordForm() {
         onChange={(e) => setNew(e.target.value)}
         autoComplete="new-password"
         minLength={8}
+        maxLength={72}
         required
       />
       <ErrorText>{error}</ErrorText>

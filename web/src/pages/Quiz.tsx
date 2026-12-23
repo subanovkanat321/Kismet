@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 import { CircleCheck, Lock } from 'lucide-react'
 import { api, type Question, type TestView } from '../api'
-import { ErrorText, Loading, PageHead, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import { EditsNote, editsLocked, ErrorText, Loading, PageHead, useConfirm, useErrorText, useOnMount, useProfileTexts } from '../ui'
 
 interface Pending {
   value?: number
@@ -16,10 +16,15 @@ export default function Quiz() {
   const { t, i18n } = useTranslation()
   const texts = useProfileTexts()
   const errorText = useErrorText()
+  const confirm = useConfirm()
   const [test, setTest] = useState<TestView>()
   // Вопрос с «важностью» сохраняется, когда выбраны и ответ, и важность; до этого выбор живёт здесь
   const [pending, setPending] = useState<Record<number, Pending>>({})
   const [error, setError] = useState<string>()
+  // Ответ не сохранился: ошибку показываем прямо у вопроса — внизу длинной страницы её не увидеть
+  const [failed, setFailed] = useState<{ id: number; text: string }>()
+  // Человек уже согласился начать «день изменений»: пока сервер не ответил, второй раз не спрашиваем
+  const editDayStarted = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -35,9 +40,22 @@ export default function Quiz() {
 
   async function choose(question: Question, saved: Pending, change: Pending) {
     const next = { ...saved, ...pending[question.id], ...change }
-    setPending({ ...pending, [question.id]: next })
-    if (next.value === undefined || (question.asksImportance && next.importance === undefined)) return
+    const complete = next.value !== undefined && (!question.asksImportance || next.importance !== undefined)
+    const edits = test?.edits
+    if (complete && edits && !edits.pending && !editDayStarted.current) {
+      // Одобренная анкета: первое за день изменение ответа скрывает кандидатов до утра — спрашиваем заранее
+      const agreed = await confirm({
+        title: t('edits.confirmTitle'),
+        text: t('edits.confirmText', { left: edits.left }),
+        confirmLabel: t('edits.confirmLabel'),
+      })
+      if (!agreed) return
+      editDayStarted.current = true
+    }
+    setPending((all) => ({ ...all, [question.id]: next }))
+    if (!complete) return
     setError(undefined)
+    setFailed(undefined)
     try {
       await api.put(`/api/v1/profiles/${id}/answers/${question.id}`, {
         value: next.value,
@@ -46,7 +64,9 @@ export default function Quiz() {
       // Ответ мог открыть или скрыть другие вопросы — список берём заново
       await load()
     } catch (e) {
-      setError(errorText(e))
+      // Выбор на экране возвращаем к сохранённому: иначе казалось бы, что ответ принят
+      setPending((all) => Object.fromEntries(Object.entries(all).filter(([key]) => Number(key) !== question.id)))
+      setFailed({ id: question.id, text: errorText(e) })
     }
   }
 
@@ -62,6 +82,7 @@ export default function Quiz() {
   const sections = [...new Set(test.items.map((item) => item.question.section))]
   const scale = Object.entries(texts.quiz.scale).map(([value, text]) => ({ value: Number(value), text }))
   const done = test.answered === test.total && !test.religionConsentNeeded
+  const locked = editsLocked(test.edits)
 
   return (
     <>
@@ -73,6 +94,7 @@ export default function Quiz() {
       </div>
 
       <div className="stack">
+        {test.edits && <EditsNote edits={test.edits} where="test" />}
         {test.ownerOnlyHidden && (
           <p className="callout">
             <Lock aria-hidden="true" />
@@ -127,6 +149,7 @@ export default function Quiz() {
                           type="radio"
                           name={`q${question.id}`}
                           checked={current.value === option.value}
+                          disabled={locked}
                           onChange={() => void choose(question, saved, { value: option.value })}
                         />
                         <span>{option.text}</span>
@@ -145,6 +168,7 @@ export default function Quiz() {
                               type="radio"
                               name={`q${question.id}-importance`}
                               checked={current.importance === Number(value)}
+                              disabled={locked}
                               onChange={() => void choose(question, saved, { importance: Number(value) })}
                             />
                             <span>{text}</span>
@@ -153,6 +177,7 @@ export default function Quiz() {
                       </div>
                     </div>
                   )}
+                  {failed?.id === question.id && <ErrorText>{failed.text}</ErrorText>}
                 </article>
               )
             })}

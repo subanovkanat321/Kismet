@@ -9,6 +9,8 @@ export class ApiError extends Error {
   readonly code: string
   readonly fields: { field: string; code: string }[]
   readonly retryAfterSeconds?: number
+  /** Для «changes.limit»: с какого времени снова можно менять ответы. */
+  readonly availableAt?: string
 
   constructor(status: number, body: Record<string, unknown>) {
     const code = typeof body.code === 'string' ? body.code : `http.${status}`
@@ -17,6 +19,7 @@ export class ApiError extends Error {
     this.code = code
     this.fields = Array.isArray(body.errors) ? (body.errors as { field: string; code: string }[]) : []
     this.retryAfterSeconds = typeof body.retryAfterSeconds === 'number' ? body.retryAfterSeconds : undefined
+    this.availableAt = typeof body.availableAt === 'string' ? body.availableAt : undefined
   }
 }
 
@@ -158,6 +161,19 @@ export interface ProfileFields {
   healthNote: string | null
 }
 
+/**
+ * «Дни изменений» одобренной анкеты. Изменение ответа теста или пожеланий к супругу скрывает
+ * кандидатов до ночного пересчёта; таких дней — не больше пяти за 30.
+ */
+export interface EditsState {
+  /** Сегодня уже меняли: кандидаты появятся после ночного пересчёта, менять можно дальше. */
+  pending: boolean
+  /** Сколько дней изменений осталось в этом периоде. */
+  left: number
+  /** Когда снова можно будет менять, если дни кончились. */
+  availableAt: string | null
+}
+
 export interface ProfileView {
   id: number
   status: ProfileStatus
@@ -166,6 +182,8 @@ export interface ProfileView {
   access: ProfileAccess
   claimed: boolean
   claimExpiresAt: string | null
+  /** Только у одобренной анкеты и только для её владельца. */
+  edits: EditsState | null
   fields: ProfileFields
 }
 
@@ -185,6 +203,8 @@ export interface TestView {
   answered: number
   religionConsentNeeded: boolean
   ownerOnlyHidden: boolean
+  /** Только у одобренной анкеты и только для её владельца. */
+  edits: EditsState | null
 }
 
 export interface PhotoItem {
@@ -238,7 +258,8 @@ export interface PairedProfile {
 }
 
 export interface CandidatesView {
-  state: 'READY' | 'WAITING' | 'NOT_APPROVED' | 'HIDDEN'
+  /** UPDATING — человек менял ответы, подбор пересчитывается до утра. */
+  state: 'READY' | 'WAITING' | 'NOT_APPROVED' | 'HIDDEN' | 'UPDATING'
   gate: { open: boolean; men: number; women: number; needed: number }
   candidates: { profile: CandidateProfile; match: MatchCard }[]
 }
@@ -256,6 +277,16 @@ export interface PairView {
   companionPhone: string | null
   askMet: boolean
   myMetAnswer: 'YES' | 'NO' | 'NOT_YET' | null
+}
+
+/** Прежняя мера в карточке жалобы: без текста обжалования — он менеджеру не нужен. */
+export interface EarlierPenalty {
+  id: number
+  kind: 'WARNING' | 'RESTRICTION' | 'BAN'
+  reason: string
+  createdAt: string
+  until: string | null
+  appealStatus: 'PENDING' | 'UPHELD' | 'CANCELLED' | null
 }
 
 export interface Penalty {

@@ -145,16 +145,18 @@ export default function Photos() {
             {t('photos.selfieTitle')}
           </h2>
           <p className="note">{t('photos.selfieLead')}</p>
-          {selfie && (
+          {selfie && (selfie.present || locked) && (
             <p className="ok" role="status">
               {selfie.present ? t('photos.selfieDone') : t('photos.selfieErased')}
             </p>
           )}
-          {!locked && (!selfie || selfie.present) && (
+          {/* Анкета вернулась в черновик, а селфи уже стёрто: для новой проверки нужно новое */}
+          {selfie && !selfie.present && !locked && <p className="callout warn">{t('photos.selfieAgain')}</p>}
+          {!locked && (
             <div>
-              <label className={`button file ${selfie ? '' : 'primary'}`}>
+              <label className={`button file ${selfie?.present ? '' : 'primary'}`}>
                 <ScanFace />
-                {selfie ? t('photos.selfieReplace') : t('photos.selfieAdd')}
+                {selfie?.present ? t('photos.selfieReplace') : t('photos.selfieAdd')}
                 <input type="file" name="selfie" accept="image/jpeg,image/png" capture="user" disabled={busy} onChange={(e) => void upload(e, true)} />
               </label>
             </div>

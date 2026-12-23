@@ -28,7 +28,7 @@ export default function Reviews() {
   const dateText = useDateText()
   const [queue, setQueue] = useState<QueueItem[]>()
   const [claims, setClaims] = useState<Awaiting[]>([])
-  const [link, setLink] = useState<{ id: number; path: string; phone: string }>()
+  const [link, setLink] = useState<{ id: number; path: string; phone: string; phoneKnown: boolean }>()
   const [error, setError] = useState<string>()
 
   const load = useCallback(async () => {
@@ -49,7 +49,10 @@ export default function Reviews() {
   async function claimLink(id: number) {
     setError(undefined)
     try {
-      setLink({ id, ...(await api.post<{ path: string; phone: string }>(`/api/admin/v1/profiles/${id}/claim-link`)) })
+      setLink({
+        id,
+        ...(await api.post<{ path: string; phone: string; phoneKnown: boolean }>(`/api/admin/v1/profiles/${id}/claim-link`)),
+      })
     } catch (e) {
       setError(errorText(e))
     }
@@ -105,6 +108,7 @@ export default function Reviews() {
                     <Link2 aria-hidden="true" />
                     {t('review.claimLink')}
                   </button>
+                  {link?.id === item.id && link.phoneKnown && <p className="task-more callout warn">{t('review.claimKnown')}</p>}
                   {link?.id === item.id && (
                     <p className="task-more callout gold">
                       <span>

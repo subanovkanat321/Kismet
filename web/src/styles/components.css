@@ -540,6 +540,15 @@ legend {
   overflow-wrap: anywhere;
 }
 
+/* Короткий перечень внутри значения (например, прежние меры) — без маркеров и отступа */
+ul.plain {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .badge {
   display: inline-flex;
   gap: 0.35rem;

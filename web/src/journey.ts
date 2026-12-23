@@ -18,7 +18,7 @@ export interface Progress {
   photos: number
 }
 
-export type Todo = 'create' | 'profile' | 'test' | 'photos' | 'submit' | 'review' | 'returned' | 'hidden' | 'approved'
+export type Todo = 'create' | 'profile' | 'test' | 'photos' | 'submit' | 'review' | 'returned' | 'hidden' | 'approved' | 'updating'
 
 /**
  * Что человеку делать дальше — по состоянию анкеты. Порядок проверок и есть порядок пути:
@@ -30,7 +30,11 @@ export function nextStep(progress: Progress | null): { todo: Todo; step: number;
   const fields = missing.filter((item) => item.field !== '_').length
   const has = (code: string) => missing.some((item) => item.code === code)
   if (profile.status === 'SUBMITTED') return { todo: 'review', step: 3, fields }
-  if (profile.status === 'APPROVED') return { todo: profile.hidden ? 'hidden' : 'approved', step: 4, fields }
+  if (profile.status === 'APPROVED') {
+    if (profile.hidden) return { todo: 'hidden', step: 4, fields }
+    // Человек менял ответы: до ночного пересчёта кандидатов нет, звать к ним незачем
+    return { todo: profile.edits?.pending ? 'updating' : 'approved', step: 4, fields }
+  }
   const returned = profile.status === 'RETURNED'
   if (fields > 0) return { todo: returned ? 'returned' : 'profile', step: 0, fields }
   if (has('test.incomplete') || has('consent.religion_required')) return { todo: 'test', step: 1, fields }

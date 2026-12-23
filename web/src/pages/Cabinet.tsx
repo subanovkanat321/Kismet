@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Bell, Camera, ClipboardList, HeartHandshake, ListChecks, Settings, UserRoundPlus, Users } from 'lucide-react'
-import { api, type PhotoItem, type ProfileView, type TestView } from '../api'
+import { ArrowRight, Bell, Camera, ClipboardList, HeartHandshake, ListChecks, Lock, Settings, UserRoundPlus, Users } from 'lucide-react'
+import { api, ApiError, type PhotoItem, type ProfileView, type TestView } from '../api'
 import { nextStep, type Missing, type Progress, type Todo } from '../journey'
 import { useSession } from '../session'
 import { ErrorText, Field, Loading, useDateText, useErrorText, useOnMount } from '../ui'
@@ -17,6 +17,7 @@ function OwnCabinet() {
   const errorText = useErrorText()
   const navigate = useNavigate()
   const [progress, setProgress] = useState<Progress | null>()
+  const [needConsent, setNeedConsent] = useState(false)
   const [error, setError] = useState<string>()
 
   useOnMount(() => {
@@ -51,6 +52,18 @@ function OwnCabinet() {
       const created = await api.post<ProfileView>('/api/v1/profiles')
       navigate(`/profile/${created.id}`)
     } catch (e) {
+      // Согласие на анкету было отозвано: предлагаем дать его снова прямо здесь
+      if (e instanceof ApiError && e.code === 'consent.profile_required') setNeedConsent(true)
+      else setError(errorText(e))
+    }
+  }
+
+  async function giveConsent() {
+    try {
+      await api.put('/api/v1/consents/PROFILE')
+      setNeedConsent(false)
+      await create()
+    } catch (e) {
       setError(errorText(e))
     }
   }
@@ -68,6 +81,7 @@ function OwnCabinet() {
       {progress === undefined && !error && <Loading />}
       {progress !== undefined && (
         <div className="stack loose">
+          {needConsent && <ProfileConsentPrompt onGive={() => void giveConsent()} />}
           <Journey progress={progress} onCreate={() => void create()} />
           {progress && <ProfileCard progress={progress} />}
           <section>
@@ -142,6 +156,25 @@ function Journey({ progress, onCreate }: { progress: Progress | null; onCreate: 
   )
 }
 
+/** Без согласия «Анкета и подбор» новую анкету не создать (человек мог его отозвать). */
+function ProfileConsentPrompt({ onGive }: { onGive: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="consent-prompt">
+      <Lock aria-hidden="true" />
+      <div>
+        <strong>{t('purpose.PROFILE')}</strong>
+        <p className="note">
+          {t('cab.profileConsent')} <Link to="/settings">{t('layout.settings')}</Link>
+        </p>
+      </div>
+      <button className="button small" type="button" onClick={onGive}>
+        {t('profile.giveConsent')}
+      </button>
+    </div>
+  )
+}
+
 const statusTone = { DRAFT: '', SUBMITTED: 'warn', APPROVED: 'ok', RETURNED: 'danger' } as const
 
 function ProfileCard({ progress }: { progress: Progress }) {
@@ -190,6 +223,7 @@ function RelativesCabinet() {
   const navigate = useNavigate()
   const [profiles, setProfiles] = useState<ProfileView[]>()
   const [phone, setPhone] = useState('')
+  const [needConsent, setNeedConsent] = useState(false)
   const [error, setError] = useState<string>()
 
   useOnMount(() => {
@@ -199,12 +233,23 @@ function RelativesCabinet() {
       .catch((e: unknown) => setError(errorText(e)))
   })
 
-  async function create(event: FormEvent) {
-    event.preventDefault()
+  async function create(event?: FormEvent) {
+    event?.preventDefault()
     setError(undefined)
     try {
       const created = await api.post<ProfileView>('/api/v1/profiles', { ownerPhone: phone })
       navigate(`/profile/${created.id}`)
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'consent.profile_required') setNeedConsent(true)
+      else setError(errorText(e))
+    }
+  }
+
+  async function giveConsent() {
+    try {
+      await api.put('/api/v1/consents/PROFILE')
+      setNeedConsent(false)
+      await create()
     } catch (e) {
       setError(errorText(e))
     }
@@ -264,6 +309,7 @@ function RelativesCabinet() {
               placeholder="+996 700 123 456"
               required
             />
+            {needConsent && <ProfileConsentPrompt onGive={() => void giveConsent()} />}
             <ErrorText>{error}</ErrorText>
             <button className="button primary" type="submit">
               {t('profile.relatives.add')}

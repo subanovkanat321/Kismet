@@ -2,8 +2,9 @@ import { expect, test } from 'vitest'
 import type { ProfileView } from './api'
 import { nextStep, type Missing } from './journey'
 
-function progress(status: ProfileView['status'], missing: Missing[] = [], hidden = false) {
-  const profile = { id: 5, status, hidden, returnReason: null, access: 'OWNER', claimed: true, claimExpiresAt: null, fields: {} } as ProfileView
+function progress(status: ProfileView['status'], missing: Missing[] = [], hidden = false, pending = false) {
+  const edits = status === 'APPROVED' ? { pending, left: 4, availableAt: null } : null
+  const profile = { id: 5, status, hidden, returnReason: null, access: 'OWNER', claimed: true, claimExpiresAt: null, edits, fields: {} } as ProfileView
   return { profile, missing, answered: 0, total: 36, photos: 0 }
 }
 
@@ -43,4 +44,10 @@ test('на проверке ждём, после одобрения — подб
   expect(nextStep(progress('SUBMITTED'))).toMatchObject({ todo: 'review', step: 3 })
   expect(nextStep(progress('APPROVED'))).toMatchObject({ todo: 'approved', step: 4 })
   expect(nextStep(progress('APPROVED', [], true))).toMatchObject({ todo: 'hidden', step: 4 })
+})
+
+test('после изменения ответов кандидатов нет до утра — к ним не зовём', () => {
+  expect(nextStep(progress('APPROVED', [], false, true))).toMatchObject({ todo: 'updating', step: 4 })
+  // Скрытая анкета важнее: человека и так никому не предлагают
+  expect(nextStep(progress('APPROVED', [], true, true))).toMatchObject({ todo: 'hidden', step: 4 })
 })

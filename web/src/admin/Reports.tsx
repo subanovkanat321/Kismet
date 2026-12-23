@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Flag, Scale } from 'lucide-react'
-import { api, type Penalty } from '../api'
-import { Empty, ErrorText, Field, Loading, PageHead, useConfirm, useErrorText, useOnMount } from '../ui'
+import { api, type EarlierPenalty, type Penalty } from '../api'
+import { Empty, ErrorText, Field, Loading, PageHead, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
 import { useAdmin } from './context'
 import { Due } from './parts'
 
@@ -10,7 +10,8 @@ interface ReportView {
   report: { id: number; reporterProfileId: number; targetProfileId: number; reason: string; text: string | null; dueAt: string }
   overdue: boolean
   proposed: Penalty['kind'] | null
-  earlier: Penalty[]
+  /** Прежние меры этого человека — в том числе полученные с прежней анкетой. */
+  earlier: EarlierPenalty[]
 }
 
 const kindTone = { WARNING: 'warn', RESTRICTION: 'warn', BAN: 'danger' } as const
@@ -20,6 +21,7 @@ export default function Reports() {
   const { t } = useTranslation()
   const { chief, refreshWork } = useAdmin()
   const errorText = useErrorText()
+  const dateText = useDateText()
   const confirm = useConfirm()
   const [reports, setReports] = useState<ReportView[]>()
   const [appeals, setAppeals] = useState<Penalty[]>([])
@@ -100,6 +102,22 @@ export default function Reports() {
                         <div>
                           <dt>{t('adm.reports.words')}</dt>
                           <dd>{report.text}</dd>
+                        </div>
+                      )}
+                      {earlier.length > 0 && (
+                        <div>
+                          <dt>{t('adm.reports.earlierTitle')}</dt>
+                          <dd>
+                            <ul className="plain">
+                              {earlier.map((penalty) => (
+                                <li key={penalty.id}>
+                                  {t(`inbox.kind.${penalty.kind}`)} · {dateText(penalty.createdAt)} ·{' '}
+                                  {t(`report.reasons.${penalty.reason}`, { defaultValue: penalty.reason })}
+                                  {penalty.appealStatus === 'CANCELLED' && ` · ${t('adm.reports.cancelled')}`}
+                                </li>
+                              ))}
+                            </ul>
+                          </dd>
                         </div>
                       )}
                       {proposed && (

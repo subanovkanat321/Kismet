@@ -11,12 +11,12 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
-import { ApiError } from './api'
+import { ArrowLeft, Eye, EyeOff, Info, Lock, RefreshCw } from 'lucide-react'
+import { ApiError, type EditsState } from './api'
 import { languages, type Language } from './i18n'
 import { ky } from './i18n/ky'
 import { ru } from './i18n/ru'
-import { ageKey, dateText } from './text'
+import { ageKey, dateText, waitText } from './text'
 
 /**
  * Текст ошибки для человека: по коду с сервера, на выбранном языке. Берём прямо из словаря,
@@ -28,7 +28,10 @@ export function useErrorText() {
     const texts: Record<string, string> = (i18n.language === 'ky' ? ky : ru).errors
     if (!(error instanceof ApiError)) return texts.unknown
     const text = texts[error.code] ?? texts.unknown
-    return text.replace('{{seconds}}', String(error.retryAfterSeconds ?? ''))
+    const language = i18n.language === 'ky' ? 'ky' : 'ru'
+    return text
+      .replace('{{wait}}', waitText(error.retryAfterSeconds ?? 0, language))
+      .replace('{{date}}', error.availableAt ? dateText(new Date(error.availableAt), language, true) : '')
   }
 }
 
@@ -98,6 +101,42 @@ export function OkText({ children }: { children?: ReactNode }) {
       {children}
     </p>
   ) : null
+}
+
+/**
+ * Пояснение о «днях изменений» одобренной анкеты: что будет после изменения, сколько таких
+ * дней осталось и когда снова можно менять, если они кончились.
+ */
+export function EditsNote({ edits, where }: { edits: EditsState; where: 'profile' | 'test' }) {
+  const { t } = useTranslation()
+  const date = useDateText()
+  if (edits.pending) {
+    return (
+      <p className="callout warn">
+        <RefreshCw aria-hidden="true" />
+        <span>{t('edits.pending')}</span>
+      </p>
+    )
+  }
+  if (edits.left === 0) {
+    return (
+      <p className="callout warn">
+        <Lock aria-hidden="true" />
+        <span>{t('edits.limit', { date: edits.availableAt ? date(edits.availableAt, true) : '' })}</span>
+      </p>
+    )
+  }
+  return (
+    <p className="callout">
+      <Info aria-hidden="true" />
+      <span>{t(where === 'profile' ? 'edits.warnProfile' : 'edits.warnTest', { left: edits.left })}</span>
+    </p>
+  )
+}
+
+/** Дни изменений кончились, а сегодняшний ещё не начат: менять то, что влияет на подбор, нельзя. */
+export function editsLocked(edits: EditsState | null | undefined): boolean {
+  return !!edits && !edits.pending && edits.left === 0
 }
 
 export function Loading() {

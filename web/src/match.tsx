@@ -130,15 +130,20 @@ export function ReportForm({ profileNumber, onDone, onCancel }: { profileNumber:
   const [reason, setReason] = useState<string>(reasons[0])
   const [text, setText] = useState('')
   const [error, setError] = useState<string>()
+  // Пока жалоба отправляется, кнопка выключена: два нажатия подряд не дадут двух жалоб
+  const [busy, setBusy] = useState(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (busy) return
     setError(undefined)
+    setBusy(true)
     try {
       await api.post('/api/v1/reports', { profileNumber, reason, text })
       onDone()
     } catch (e) {
       setError(errorText(e))
+      setBusy(false)
     }
   }
 
@@ -165,7 +170,7 @@ export function ReportForm({ profileNumber, onDone, onCancel }: { profileNumber:
       </label>
       <ErrorText>{error}</ErrorText>
       <span className="actions">
-        <button className="button primary" type="submit">
+        <button className="button primary" type="submit" disabled={busy}>
           {t('report.send')}
         </button>
         <button className="button quiet" type="button" onClick={onCancel}>
