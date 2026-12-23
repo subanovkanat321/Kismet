@@ -48,5 +48,5 @@ decrypt() {
 
 # Приложение отвечает «готово»? Тот же запрос, что в healthcheck (compose.prod.yaml)
 ready() {
-	docker exec "$1" bash -c "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3" 2> /dev/null
+	docker exec "$1" bash -c "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3" > /dev/null 2>&1
 }

@@ -92,9 +92,9 @@ chmod 755 "$tmp" && chmod 644 "$tmp/erasure.log"
 	echo "KISMET_INDEX_KEY=$(key KISMET_INDEX_KEY)"
 	echo "KISMET_ERASURE_JOURNAL=/journal/erasure.log"
 } > "$tmp/app.env"
-image="$("${compose[@]}" config --images app 2> /dev/null | head -n 1)"
+# Тот же образ, что работает сейчас (метка — как в compose.prod.yaml)
 docker run -d --name "$app_check" --network "container:$db_check" --env-file "$tmp/app.env" \
-	-v "$tmp/erasure.log:/journal/erasure.log:ro" "${image:-kismet-app:current}" > /dev/null
+	-v "$tmp/erasure.log:/journal/erasure.log:ro" "kismet-app:$(setting APP_TAG current)" > /dev/null
 rm -f "$tmp/app.env"
 
 status=1
@@ -107,8 +107,14 @@ for _ in $(seq 1 90); do
 	sleep 2
 done
 if (( status != 0 )); then
-	echo "  2) ПРИЛОЖЕНИЕ НЕ ЗАПУСТИЛОСЬ на восстановленной базе. Конец его лога:"
-	docker logs --tail 25 "$app_check" 2>&1 | cut -c1-600
+	# Самая частая причина — не те ключи шифрования: её приложение называет прямо (KeyCheck)
+	reason="$(docker logs "$app_check" 2>&1 | grep -o 'KISMET_[A-Z]*_KEY не подходит к этой базе' | head -n 1 || true)"
+	if [[ -n "$reason" ]]; then
+		echo "  2) ПРИЛОЖЕНИЕ НЕ ЗАПУСТИЛОСЬ на восстановленной базе: $reason (ключи из $keys_file)"
+	else
+		echo "  2) ПРИЛОЖЕНИЕ НЕ ЗАПУСТИЛОСЬ на восстановленной базе. Конец его лога:"
+		docker logs --tail 25 "$app_check" 2>&1 | cut -c1-600
+	fi
 	echo "$(now) ПРОБА НЕ ПРОЙДЕНА"
 	exit 1
 fi
