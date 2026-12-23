@@ -11,6 +11,8 @@ import java.util.Set;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import kg.kismet.profile.internal.ProfileRepository;
 import kg.kismet.shared.CurrentUser;
@@ -121,7 +123,24 @@ public class Profiles {
 
 	/** Нынешние анкеты этих людей (у кого анкеты нет, того в ответе нет). */
 	public Set<Long> ofOwners(Collection<Long> userIds) {
-		return userIds.isEmpty() ? Set.of() : profiles.findIdsByOwners(userIds);
+		return Set.copyOf(numbersByOwner(userIds).values());
+	}
+
+	/** То же, но видно, чья анкета: номер анкеты по номеру её владельца. Один запрос на весь список. */
+	public Map<Long, Long> numbersByOwner(Collection<Long> userIds) {
+		return userIds.isEmpty() ? Map.of() : profiles.findIdsByOwners(userIds);
+	}
+
+	/**
+	 * Статус анкеты под блокировкой её строки до конца транзакции. Пока блокировка держится, статус не
+	 * изменится (отправка на проверку и решение менеджера подождут), а вторая такая же операция встанет
+	 * в очередь. Нужна модулю, который сначала проверяет статус, а потом меняет то, что от него зависит
+	 * (фото): иначе анкета успела бы уйти на проверку между проверкой и записью. Без транзакции вызов
+	 * запрещён — блокировка снялась бы сразу.
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public Optional<ProfileStatus> lockedStatus(long profileId) {
+		return profiles.lockStatus(profileId);
 	}
 
 	public Optional<ProfileDraft> draft(long profileId) {

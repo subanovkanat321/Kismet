@@ -1,7 +1,7 @@
 package kg.kismet;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import jakarta.servlet.http.Cookie;
@@ -22,7 +22,8 @@ public class TestClient {
 
 	private final MockMvcTester mvc;
 
-	private final Map<String, Cookie> cookies = new LinkedHashMap<>();
+	// Потокобезопасная: в тестах на одновременные запросы один «браузер» работает из нескольких потоков
+	private final Map<String, Cookie> cookies = new ConcurrentHashMap<>();
 
 	public TestClient(MockMvcTester mvc) {
 		this.mvc = mvc;

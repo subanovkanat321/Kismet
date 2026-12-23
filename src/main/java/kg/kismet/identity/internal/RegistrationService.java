@@ -84,8 +84,15 @@ public class RegistrationService {
 		PasswordPolicy.requireFits(password);
 		var code = String.valueOf(inviteCode).strip().toUpperCase(Locale.ROOT);
 		var role = forRelative ? Role.REPRESENTATIVE : Role.PARTICIPANT;
+		// Сначала дешёвая проверка кода, без блокировки: без действующего кода хеш пароля не считаем вовсе.
+		// Иначе любой прохожий заставлял бы сервер считать bcrypt на каждый свой запрос
+		if (!invites.usable(code, OffsetDateTime.now(clock))) {
+			throw invalidInvite();
+		}
+		// Хеш — до транзакции: пока он считается, не заняты ни соединение с базой, ни строка кода
+		var passwordHash = encoder.encode(password);
 		try {
-			return transactions.execute(status -> registerByInvite(code, role, phone, password, purposes));
+			return transactions.execute(status -> registerByInvite(code, role, phone, passwordHash, purposes));
 		}
 		catch (PhoneTaken e) {
 			// Сама регистрация откатилась целиком; попытку считаем отдельно, уже после отката
@@ -94,14 +101,19 @@ public class RegistrationService {
 		}
 	}
 
-	private CurrentUser registerByInvite(String code, Role role, PhoneNumber phone, String password,
+	private static RuntimeException invalidInvite() {
+		return ApiProblem.exception(HttpStatus.CONFLICT, "invite.invalid");
+	}
+
+	private CurrentUser registerByInvite(String code, Role role, PhoneNumber phone, String passwordHash,
 			Collection<Purpose> purposes) {
 		var now = OffsetDateTime.now(clock);
-		// Строка кода блокируется до конца транзакции: из двух регистраций по одному коду пройдёт одна
+		// Строка кода блокируется до конца транзакции: из двух регистраций по одному коду пройдёт одна.
+		// Проверка выше её не заменяет — между ней и этой строкой код мог занять другой человек
 		if (!invites.lockUsable(code, now)) {
-			throw ApiProblem.exception(HttpStatus.CONFLICT, "invite.invalid");
+			throw invalidInvite();
 		}
-		long id = insert(role, phone, password, null, now);
+		long id = insert(role, phone, passwordHash, null, now);
 		invites.claim(code, id, now);
 		consents.give(id, purposes);
 		audit.record(id, "user.registered", "user", id);
@@ -116,7 +128,9 @@ public class RegistrationService {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "consent.required");
 		}
 		PasswordPolicy.requireFits(password);
-		long id = insertOrRefuse(Role.PARTICIPANT, phone, password, null, OffsetDateTime.now(clock));
+		// Хеш считается внутри транзакции вызывающего (принятие анкеты по ссылке родственника): сюда попадают
+		// только с действующей ссылкой и один раз на анкету, так что удерживать тут нечего
+		long id = insertOrRefuse(Role.PARTICIPANT, phone, encoder.encode(password), null, OffsetDateTime.now(clock));
 		consents.give(id, purposes);
 		audit.record(id, "user.registered", "user", id);
 		events.publishEvent(new UserRegistered(id, Role.PARTICIPANT));
@@ -129,24 +143,24 @@ public class RegistrationService {
 		var phone = PhoneNumber.parse(rawPhone)
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "phone.invalid"));
 		PasswordPolicy.requireFits(password);
-		long id = insertOrRefuse(role, phone, password, managesSex, OffsetDateTime.now(clock));
+		long id = insertOrRefuse(role, phone, encoder.encode(password), managesSex, OffsetDateTime.now(clock));
 		audit.record(actorId, "staff.created", "user", id);
 		return id;
 	}
 
-	private long insertOrRefuse(Role role, PhoneNumber phone, String password, Sex managesSex, OffsetDateTime now) {
+	private long insertOrRefuse(Role role, PhoneNumber phone, String passwordHash, Sex managesSex, OffsetDateTime now) {
 		try {
-			return insert(role, phone, password, managesSex, now);
+			return insert(role, phone, passwordHash, managesSex, now);
 		}
 		catch (PhoneTaken e) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "phone.taken");
 		}
 	}
 
-	private long insert(Role role, PhoneNumber phone, String password, Sex managesSex, OffsetDateTime now) {
+	private long insert(Role role, PhoneNumber phone, String passwordHash, Sex managesSex, OffsetDateTime now) {
 		try {
 			return users.insert(role, protection.seal(phone.value(), UserRepository.phoneContext()),
-					protection.index(phone.value()), encoder.encode(password), managesSex, now);
+					protection.index(phone.value()), passwordHash, managesSex, now);
 		}
 		catch (DuplicateKeyException e) {
 			throw new PhoneTaken();

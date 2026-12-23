@@ -15,6 +15,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -51,8 +52,11 @@ public class AccountRemoval {
 
 	private final ApplicationEventPublisher events;
 
+	private final TransactionTemplate transactions;
+
 	AccountRemoval(UserRepository users, Sessions sessions, Consents consents, PasswordEncoder encoder, JdbcClient jdbc,
-			AuditLog audit, ApplicationEventPublisher events) {
+			AuditLog audit, ApplicationEventPublisher events, TransactionTemplate transactions) {
+		this.transactions = transactions;
 		this.users = users;
 		this.sessions = sessions;
 		this.consents = consents;
@@ -62,17 +66,19 @@ public class AccountRemoval {
 		this.events = events;
 	}
 
-	@Transactional
 	void deleteOwn(CurrentUser user, String password) {
 		var row = users.findById(user.id()).orElseThrow();
 		if (row.role().isStaff()) {
 			// Менеджера убирает главный менеджер: за ним остаются дела и записи в журнале
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
+		// Пароль сверяется до транзакции (bcrypt — десятая доля секунды, база в это время не нужна)
 		if (!PasswordPolicy.matches(encoder, password, row.passwordHash())) {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "password.wrong");
 		}
-		erase(user.id(), "account.deleted");
+		// Через TransactionTemplate, а не вызовом erase(): вызов своего же метода идёт мимо прокси Spring,
+		// и @Transactional на нём не сработал бы — удаление распалось бы на отдельные команды
+		transactions.executeWithoutResult(tx -> erase(user.id(), "account.deleted"));
 	}
 
 	/** Само удаление. Вызывается и заново, если удалённый аккаунт вернулся с резервной копией базы. */

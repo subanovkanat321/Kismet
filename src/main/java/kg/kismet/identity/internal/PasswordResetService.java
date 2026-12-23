@@ -10,7 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import kg.kismet.audit.AuditLog;
 import kg.kismet.identity.ManagerScope;
@@ -62,9 +62,12 @@ class PasswordResetService {
 	/** С ним сверяем код, когда кода нет: ответ занимает столько же времени, сколько настоящая проверка. */
 	private final String dummyHash;
 
+	private final TransactionTemplate transactions;
+
 	PasswordResetService(JdbcClient jdbc, UserRepository users, Sessions sessions, PasswordEncoder encoder,
 			DataProtection protection, AuditLog audit, Clock clock, java.util.List<ManagerScope> scopes,
-			org.springframework.context.ApplicationEventPublisher events) {
+			org.springframework.context.ApplicationEventPublisher events, TransactionTemplate transactions) {
+		this.transactions = transactions;
 		this.scopes = scopes;
 		this.events = events;
 		this.jdbc = jdbc;
@@ -81,7 +84,6 @@ class PasswordResetService {
 	}
 
 	/** Менеджер выдаёт код участнику. Новый код отменяет прежний. */
-	@Transactional
 	Issued issue(CurrentUser manager, String rawPhone) {
 		var user = PhoneNumber.parse(rawPhone)
 			.flatMap(phone -> users.findByPhoneIndex(protection.index(phone.value())))
@@ -95,52 +97,79 @@ class PasswordResetService {
 			code.append(ALPHABET.charAt(RANDOM.nextInt(ALPHABET.length())));
 		}
 		var expires = OffsetDateTime.now(clock).plus(VALID_FOR);
-		jdbc.sql("""
-				insert into password_resets (user_id, code_hash, expires_at) values (:user, :hash, :expires)
-				on conflict (user_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0""")
-			.param("user", user.id())
-			.param("hash", encoder.encode(code.toString()))
-			.param("expires", expires)
-			.update();
-		audit.record(manager.id(), "password.reset_issued", "user", user.id());
+		// Хеш считается до транзакции: это десятая доля секунды работы процессора, база в это время не нужна
+		var hash = encoder.encode(code.toString());
+		transactions.executeWithoutResult(tx -> {
+			jdbc.sql("""
+					insert into password_resets (user_id, code_hash, expires_at) values (:user, :hash, :expires)
+					on conflict (user_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0""")
+				.param("user", user.id())
+				.param("hash", hash)
+				.param("expires", expires)
+				.update();
+			audit.record(manager.id(), "password.reset_issued", "user", user.id());
+		});
 		return new Issued(code.toString(), expires);
 	}
 
 	/**
 	 * Человек вводит код и новый пароль. Ошибка одна на все случаи: не подсказываем, что именно не так.
+	 * <p>
+	 * Адрес открыт без входа, а проверка кода (bcrypt) занимает десятую долю секунды. Поэтому соединение
+	 * с базой на время проверки не держим: иначе несколько адресов, которые шлют сюда запросы подряд,
+	 * заняли бы все соединения, и сайт встал бы для остальных. Шаги: занять попытку — проверить код
+	 * без базы — короткой транзакцией погасить код и сменить пароль.
 	 *
 	 * @return номер аккаунта, которому сменили пароль
 	 */
-	@Transactional(noRollbackFor = org.springframework.web.ErrorResponseException.class)
 	long reset(String rawPhone, String code, String newPassword) {
 		PasswordPolicy.requireFits(newPassword);
-		var now = OffsetDateTime.now(clock);
 		var user = PhoneNumber.parse(rawPhone)
 			.flatMap(phone -> users.findByPhoneIndex(protection.index(phone.value())))
 			.filter(row -> row.active() && !row.role().isStaff())
 			.orElse(null);
-		var hash = user == null ? null
-				: jdbc.sql("select code_hash from password_resets where user_id = :user and expires_at > :now and attempts < :max for update")
-					.param("user", user.id())
-					.param("now", now)
-					.param("max", MAX_ATTEMPTS)
-					.query(String.class)
-					.optional()
-					.orElse(null);
+		// Попытка занимается заранее и одной командой. Считать её после проверки нельзя: десять запросов
+		// в одну секунду все увидели бы «попытки ещё есть» и проверили бы десять кодов вместо пяти
+		var hash = user == null ? null : jdbc.sql("""
+				update password_resets set attempts = attempts + 1
+				where user_id = :user and expires_at > :now and attempts < :max returning code_hash""")
+			.param("user", user.id())
+			.param("now", OffsetDateTime.now(clock))
+			.param("max", MAX_ATTEMPTS)
+			.query(String.class)
+			.optional()
+			.orElse(null);
 		boolean matches = encoder.matches(String.valueOf(code).trim().toUpperCase(Locale.ROOT), hash == null ? dummyHash : hash);
 		if (hash == null || !matches) {
-			if (user != null) {
-				jdbc.sql("update password_resets set attempts = attempts + 1 where user_id = :user").param("user", user.id()).update();
-			}
-			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "reset.invalid");
+			throw invalid();
 		}
-		jdbc.sql("delete from password_resets where user_id = :user").param("user", user.id()).update();
-		users.setPassword(user.id(), encoder.encode(newPassword), false);
-		sessions.closeAll(user.id());
-		audit.record(user.id(), "password.reset", "user", user.id());
-		// Если пароль сменил не сам человек, он узнает об этом при следующем входе (или не сможет войти и позвонит)
-		events.publishEvent(new PasswordResetByCode(user.id()));
-		return user.id();
+		long userId = user.id();
+		var passwordHash = encoder.encode(newPassword);
+		boolean done = transactions.execute(tx -> {
+			// Код гасится ровно один раз: из двух запросов с верным кодом строку удалит один. Если за время
+			// проверки менеджер выдал новый код, хеш уже другой — и старый код не сработает
+			int spent = jdbc.sql("delete from password_resets where user_id = :user and code_hash = :hash")
+				.param("user", userId)
+				.param("hash", hash)
+				.update();
+			if (spent != 1) {
+				return false;
+			}
+			users.setPassword(userId, passwordHash, false);
+			sessions.closeAll(userId);
+			audit.record(userId, "password.reset", "user", userId);
+			// Если пароль сменил не сам человек, он узнает об этом при следующем входе (или не сможет войти и позвонит)
+			events.publishEvent(new PasswordResetByCode(userId));
+			return true;
+		});
+		if (!done) {
+			throw invalid();
+		}
+		return userId;
+	}
+
+	private static RuntimeException invalid() {
+		return ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "reset.invalid");
 	}
 
 }

@@ -3,6 +3,7 @@ package kg.kismet.identity;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -49,6 +50,11 @@ public class Accounts {
 
 	public Optional<Role> roleOf(long userId) {
 		return users.findById(userId).map(UserRepository.UserRow::role);
+	}
+
+	/** Кто из этих людей — сотрудник сервиса (менеджер или главный менеджер). Один запрос на весь список. */
+	public Set<Long> staffAmong(Collection<Long> userIds) {
+		return userIds.isEmpty() ? Set.of() : users.findStaffIds(userIds);
 	}
 
 	/**

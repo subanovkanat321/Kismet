@@ -1,18 +1,31 @@
 package kg.kismet.media.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.zaxxer.hikari.HikariDataSource;
 
 import kg.kismet.IntegrationTest;
 import kg.kismet.MutableClock;
 import kg.kismet.TestWorld;
+import kg.kismet.profile.Profiles;
 import kg.kismet.shared.Sex;
 
 @IntegrationTest
@@ -29,6 +42,172 @@ class MediaTests {
 
 	@Autowired
 	JdbcClient jdbc;
+
+	@Autowired
+	DataSource dataSource;
+
+	@Autowired
+	Profiles profiles;
+
+	@Autowired
+	TransactionTemplate transactions;
+
+	/**
+	 * Загрузка ждёт своей очереди на обработку без соединения с базой, а после обработки проверяет анкету
+	 * заново. Раньше проверка была одна, до обработки: за секунды ожидания анкету успевали отправить
+	 * на проверку, и фото дописывалось уже в отправленную анкету.
+	 */
+	@Test
+	void uploadWaitsWithoutDatabaseConnectionAndChecksProfileAgainAfterwards() throws Exception {
+		var person = world.withFilledProfile(Sex.FEMALE, 2);
+		long id = world.profileOf(person);
+		var worker = Executors.newSingleThreadExecutor();
+		Future<MvcTestResult> upload;
+		// Все места на обработку заняты: загрузка встанет в очередь
+		assertThat(ImageProcessor.UPLOADS.tryAcquire(ImageProcessor.UPLOAD_SLOTS, 5, TimeUnit.SECONDS)).isTrue();
+		try {
+			upload = worker.submit(() -> person.browser().upload("/api/v1/profiles/" + id + "/photos", TestWorld.picture(300, 200)));
+			waitFor(ImageProcessor.UPLOADS::hasQueuedThreads);
+			assertThat(poolIsFreeAtSomeMoment()).isTrue();
+			assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk();
+		}
+		finally {
+			ImageProcessor.UPLOADS.release(ImageProcessor.UPLOAD_SLOTS);
+			worker.shutdown();
+		}
+
+		assertThat(upload.get(15, TimeUnit.SECONDS)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("profile.under_review");
+		assertThat(photoCount(id)).isEqualTo(1);
+	}
+
+	/** Чужое фото ждёт своей очереди на отметку без соединения с базой; просмотр записывается, когда фото готово. */
+	@Test
+	void photoWaitsForItsMarkWithoutDatabaseConnection() throws Exception {
+		var owner = world.submitted(Sex.FEMALE, 2);
+		long photo = TestWorld.number(owner.browser().get("/api/v1/profiles/" + world.profileOf(owner) + "/photos"), "id");
+		var manager = world.manager(Sex.FEMALE);
+		var worker = Executors.newSingleThreadExecutor();
+		Future<MvcTestResult> view;
+		assertThat(ImageProcessor.VIEWS.tryAcquire(ImageProcessor.VIEW_SLOTS, 5, TimeUnit.SECONDS)).isTrue();
+		try {
+			view = worker.submit(() -> manager.browser().get("/api/admin/v1/photos/" + photo));
+			waitFor(ImageProcessor.VIEWS::hasQueuedThreads);
+			assertThat(poolIsFreeAtSomeMoment()).isTrue();
+		}
+		finally {
+			ImageProcessor.VIEWS.release(ImageProcessor.VIEW_SLOTS);
+			worker.shutdown();
+		}
+
+		assertThat(view.get(15, TimeUnit.SECONDS)).hasStatusOk();
+		assertThat(jdbc.sql("select count(*) from photo_views where photo_id = :photo and viewer_user_id = :viewer")
+			.param("photo", photo)
+			.param("viewer", manager.userId())
+			.query(Long.class)
+			.single()).isEqualTo(1);
+	}
+
+	/**
+	 * Две загрузки в одну секунду не обходят предел: вторая ждёт, пока первая запишется, и видит её фото.
+	 * Без очереди обе посчитали бы «ещё есть место» и обе записали бы.
+	 */
+	@Test
+	void uploadWaitsForAnotherUploadOfSameProfileAndSeesItsPhoto() throws Exception {
+		var person = world.participant();
+		long id = world.newProfile(person);
+		person.browser().put("/api/v1/consents/PHOTO", null);
+		var url = "/api/v1/profiles/" + id + "/photos";
+		for (int i = 0; i < MediaService.MAX_PHOTOS - 1; i++) {
+			assertThat(person.browser().upload(url, TestWorld.picture(300, 200))).hasStatus(HttpStatus.CREATED);
+		}
+		var worker = Executors.newSingleThreadExecutor();
+		Future<MvcTestResult> second;
+		try {
+			second = transactions.execute(tx -> {
+				// Первая загрузка в самом разгаре: анкета под блокировкой, фото записано, транзакция ещё не закончена
+				profiles.lockedStatus(id);
+				jdbc.sql("""
+						insert into photos (profile_id, kind, content, width, height, created_at)
+						select profile_id, kind, content, width, height, created_at from photos where profile_id = :id limit 1""")
+					.param("id", id)
+					.update();
+				var request = worker.submit(() -> person.browser().upload(url, TestWorld.picture(300, 200)));
+				assertThatThrownBy(() -> request.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+				return request;
+			});
+		}
+		finally {
+			worker.shutdown();
+		}
+
+		assertThat(second.get(15, TimeUnit.SECONDS)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("photo.too_many");
+		assertThat(photoCount(id)).isEqualTo(MediaService.MAX_PHOTOS);
+	}
+
+	/**
+	 * Анкета не уходит на проверку, пока её фото удаляется: отправка ждёт конца удаления и видит, что
+	 * фото больше нет. Без общей блокировки отправка проверила бы фото до удаления, а статус сменила после.
+	 */
+	@Test
+	void profileIsNotSubmittedWhileItsPhotoIsBeingDeleted() throws Exception {
+		var person = world.withFilledProfile(Sex.MALE, 2);
+		long id = world.profileOf(person);
+		var worker = Executors.newSingleThreadExecutor();
+		Future<MvcTestResult> submit;
+		try {
+			submit = transactions.execute(tx -> {
+				// Удаление в самом разгаре: анкета под блокировкой, фото уже стёрты, транзакция ещё не закончена
+				profiles.lockedStatus(id);
+				jdbc.sql("delete from photos where profile_id = :id and kind = 'PHOTO'").param("id", id).update();
+				var request = worker.submit(() -> person.browser().post("/api/v1/profiles/" + id + "/submit", null));
+				assertThatThrownBy(() -> request.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+				return request;
+			});
+		}
+		finally {
+			worker.shutdown();
+		}
+
+		assertThat(submit.get(15, TimeUnit.SECONDS)).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("profile.incomplete");
+	}
+
+	private long photoCount(long profileId) {
+		return jdbc.sql("select count(*) from photos where profile_id = :id and kind = 'PHOTO'")
+			.param("id", profileId)
+			.query(Long.class)
+			.single();
+	}
+
+	private static void waitFor(BooleanSupplier condition) throws InterruptedException {
+		for (int i = 0; i < 200 && !condition.getAsBoolean(); i++) {
+			Thread.sleep(25);
+		}
+		assertThat(condition.getAsBoolean()).isTrue();
+	}
+
+	/**
+	 * За секунду хотя бы раз не занято ни одного соединения с базой. Чужая фоновая работа может занять
+	 * соединение на миг; запрос, ждущий очереди внутри транзакции, держал бы его всю эту секунду.
+	 */
+	private boolean poolIsFreeAtSomeMoment() throws Exception {
+		var pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+		for (int i = 0; i < 40; i++) {
+			if (pool.getActiveConnections() == 0) {
+				return true;
+			}
+			Thread.sleep(25);
+		}
+		return false;
+	}
 
 	@Test
 	void uploadNeedsConsentAndRealPicture() {

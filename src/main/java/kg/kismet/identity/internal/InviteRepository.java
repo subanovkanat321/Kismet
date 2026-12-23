@@ -45,6 +45,18 @@ class InviteRepository {
 	 * Действует ли код: есть, не использован, не просрочен, не исчерпал попытки. Строка блокируется
 	 * до конца транзакции — вторая регистрация по тому же коду подождёт и увидит его уже занятым.
 	 */
+	/** Действует ли код прямо сейчас. Ничего не блокирует: окончательная проверка — {@link #lockUsable}. */
+	boolean usable(String code, OffsetDateTime now) {
+		return jdbc.sql("""
+				select exists(select 1 from invites
+				    where code = :code and used_at is null and expires_at > :now and failed_attempts < :max)""")
+			.param("code", code)
+			.param("now", now)
+			.param("max", MAX_FAILED)
+			.query(Boolean.class)
+			.single();
+	}
+
 	boolean lockUsable(String code, OffsetDateTime now) {
 		return !jdbc.sql("""
 				select code from invites

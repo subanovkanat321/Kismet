@@ -34,8 +34,19 @@ public class PhotoRepository {
 			.optional();
 	}
 
-	byte[] content(long id) {
-		return jdbc.sql("select content from photos where id = :id").param("id", id).query(byte[].class).single();
+	/** Пусто — фото уже удалено или его содержимое стёрто (селфи после срока хранения). */
+	Optional<byte[]> content(long id) {
+		return jdbc.sql("select content from photos where id = :id and content is not null")
+			.param("id", id)
+			.query(byte[].class)
+			.optional();
+	}
+
+	long countPhotos(long profileId) {
+		return jdbc.sql("select count(*) from photos where profile_id = :profile and kind = 'PHOTO'")
+			.param("profile", profileId)
+			.query(Long.class)
+			.single();
 	}
 
 	long insert(long profileId, boolean selfie, ImageProcessor.Image image, OffsetDateTime now) {

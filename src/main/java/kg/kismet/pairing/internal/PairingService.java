@@ -35,6 +35,7 @@ import kg.kismet.shared.ApiProblem;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.DataProtection;
 import kg.kismet.shared.Sex;
+import kg.kismet.shared.TransactionLock;
 
 /** Что делает сам участник: отвечает кандидату, видит свои пары, останавливает пару. */
 @Service
@@ -71,9 +72,13 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 
 	private final Clock clock;
 
+	private final TransactionLock locks;
+
 	PairingService(InterestRepository interests, PairRepository pairs, Profiles profiles,
 			@org.springframework.context.annotation.Lazy Matching matching, Photos photos, Accounts accounts,
-			DataProtection protection, AuditLog audit, ApplicationEventPublisher events, Clock clock) {
+			DataProtection protection, AuditLog audit, ApplicationEventPublisher events, Clock clock,
+			TransactionLock locks) {
+		this.locks = locks;
 		this.interests = interests;
 		this.pairs = pairs;
 		this.profiles = profiles;
@@ -109,8 +114,10 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 	@Transactional
 	Answer answer(CurrentUser user, long candidateId, boolean interested) {
 		long mine = myActiveProfile(user);
-		interests.lock("interests:" + mine);
-		interests.lock("pair:" + Math.min(mine, candidateId) + ":" + Math.max(mine, candidateId));
+		// Ответы одного человека и встречные ответы двоих — по очереди. Иначе два «интересно» в одну секунду
+		// не увидели бы друг друга (пары бы не было), а два нажатия подряд обошли бы предел в три интереса
+		locks.acquire("interests:" + mine);
+		locks.acquire("pair:" + Math.min(mine, candidateId) + ":" + Math.max(mine, candidateId));
 		// Отвечать можно только тому, кто сейчас среди пяти предложенных: перебрать номера не получится
 		if (matching.current(mine).stream().noneMatch(candidate -> candidate.profileId() == candidateId)) {
 			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "candidate.not_found");

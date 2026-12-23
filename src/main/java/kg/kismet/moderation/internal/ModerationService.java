@@ -32,6 +32,7 @@ import kg.kismet.shared.ApiProblem;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.Role;
 import kg.kismet.shared.Sex;
+import kg.kismet.shared.TransactionLock;
 
 @Service
 class ModerationService implements CandidateFilter {
@@ -59,8 +60,11 @@ class ModerationService implements CandidateFilter {
 
 	private final Clock clock;
 
+	private final TransactionLock locks;
+
 	ModerationService(ModerationRepository repository, Profiles profiles, Pairs pairs, @Lazy Matching matching,
-			Accounts accounts, Notifications notifications, AuditLog audit, Clock clock) {
+			Accounts accounts, Notifications notifications, AuditLog audit, Clock clock, TransactionLock locks) {
+		this.locks = locks;
 		this.repository = repository;
 		this.profiles = profiles;
 		this.pairs = pairs;
@@ -195,7 +199,9 @@ class ModerationService implements CandidateFilter {
 			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "report.not_found");
 		}
 		if (report.targetUserId() != null) {
-			repository.lock("penalty:" + report.targetUserId());
+			// Решения о мерах одному человеку — по очереди. Иначе две жалобы, решённые одновременно, обе
+			// посчитали бы «прежних мер нет» и дали бы два предупреждения вместо предупреждения и ограничения
+			locks.acquire("penalty:" + report.targetUserId());
 		}
 		var now = OffsetDateTime.now(clock);
 		// Анкеты, на которую жаловались, уже нет: о человеке не остаётся ни текста жалобы, ни заметки
@@ -262,7 +268,7 @@ class ModerationService implements CandidateFilter {
 	void decideAppeal(CurrentUser chief, long penaltyId, boolean cancel) {
 		requireChief(chief);
 		var penalty = repository.findPenalty(penaltyId).orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "penalty.not_found"));
-		repository.lock("penalty:" + penalty.userId());
+		locks.acquire("penalty:" + penalty.userId());
 		if (!repository.decideAppeal(penaltyId, cancel)) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "appeal.not_possible");
 		}

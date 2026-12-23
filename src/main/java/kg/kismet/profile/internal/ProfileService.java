@@ -35,6 +35,7 @@ import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.DataProtection;
 import kg.kismet.shared.PhoneNumber;
 import kg.kismet.shared.Role;
+import kg.kismet.shared.TransactionLock;
 
 @Service
 class ProfileService {
@@ -61,6 +62,8 @@ class ProfileService {
 
 	private final Clock clock;
 
+	private final TransactionLock locks;
+
 	private final ErasureJournal journal;
 
 	private final MatchingEdits edits;
@@ -69,7 +72,8 @@ class ProfileService {
 
 	ProfileService(ProfileRepository repository, Profiles profiles, Consents consents, DataProtection protection,
 			List<SubmissionRequirement> requirements, AuditLog audit, ApplicationEventPublisher events, Clock clock,
-			ErasureJournal journal, MatchingEdits edits, List<ReturnRule> returnRules) {
+			ErasureJournal journal, MatchingEdits edits, List<ReturnRule> returnRules, TransactionLock locks) {
+		this.locks = locks;
 		this.edits = edits;
 		this.returnRules = returnRules;
 		this.journal = journal;
@@ -137,6 +141,8 @@ class ProfileService {
 		var phone = PhoneNumber.parse(rawPhone)
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "phone.invalid"));
 		requireProfileConsent(user);
+		// Анкеты одного родственника создаются по очереди: два запроса сразу оба увидели бы «ещё можно»
+		locks.acquire("relatives:" + user.id());
 		if (repository.findByRepresentative(user.id()).size() >= MAX_RELATIVES) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "profile.too_many");
 		}
@@ -255,6 +261,10 @@ class ProfileService {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
 		requireProfileConsent(user);
+		// Строка анкеты блокируется до конца транзакции: фото, которое в эту секунду загружают или
+		// удаляют (Profiles#lockedStatus), либо уже записано и попадёт в проверку ниже, либо подождёт
+		// и увидит, что анкета ушла на проверку
+		repository.lockStatus(profileId);
 		var draft = repository.findDraft(profileId).orElseThrow();
 		var errors = missing(profileId, draft);
 		if (!errors.isEmpty()) {

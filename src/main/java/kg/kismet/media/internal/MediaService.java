@@ -11,11 +11,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import kg.kismet.audit.AuditLog;
 import kg.kismet.consent.ConsentWithdrawn;
 import kg.kismet.identity.Accounts;
-import kg.kismet.shared.Role;
 import kg.kismet.consent.Consents;
 import kg.kismet.consent.Purpose;
 import kg.kismet.media.PhotoAccess;
@@ -51,8 +51,11 @@ class MediaService {
 
 	private final Accounts accounts;
 
+	private final TransactionTemplate transactions;
+
 	MediaService(PhotoRepository repository, Profiles profiles, Consents consents, List<PhotoAccess> viewers,
-			AuditLog audit, Clock clock, Accounts accounts) {
+			AuditLog audit, Clock clock, Accounts accounts, TransactionTemplate transactions) {
+		this.transactions = transactions;
 		this.accounts = accounts;
 		this.repository = repository;
 		this.profiles = profiles;
@@ -90,12 +93,14 @@ class MediaService {
 		if (profiles.access(user, profileId).filter(access -> access == Access.OWNER).isEmpty()) {
 			throw notFound();
 		}
-		return repository.views(profileId)
-			.stream()
-			.map(view -> accounts.roleOf(view.viewerUserId()).filter(Role::isStaff).isPresent()
-					? new Viewed("MANAGER", null, view.at())
-					: new Viewed("PARTICIPANT", profiles.ofOwner(view.viewerUserId()).map(Profiles.Summary::id).orElse(null),
-							view.at()))
+		var views = repository.views(profileId);
+		// Роли и анкеты всех смотревших — двумя запросами, а не двумя на каждого из ста
+		var viewers = views.stream().map(PhotoRepository.View::viewerUserId).toList();
+		var staff = accounts.staffAmong(viewers);
+		var numbers = profiles.numbersByOwner(viewers);
+		return views.stream()
+			.map(view -> staff.contains(view.viewerUserId()) ? new Viewed("MANAGER", null, view.at())
+					: new Viewed("PARTICIPANT", numbers.get(view.viewerUserId()), view.at()))
 			.toList();
 	}
 
@@ -104,58 +109,80 @@ class MediaService {
 		return repository.list(profileId).stream().map(photo -> new Item(photo.id(), photo.selfie(), photo.present())).toList();
 	}
 
-	/** Загрузить фото может только сам человек: это его лицо и его согласие. */
-	@Transactional
+	/**
+	 * Загрузить фото может только сам человек: это его лицо и его согласие.
+	 * <p>
+	 * Картинка обрабатывается до транзакции. Обработка и очередь на неё ({@link ImageProcessor}) занимают
+	 * секунды, и всё это время запрос держал бы соединение с базой. Соединений в пуле немного: несколько
+	 * медленных загрузок оставили бы без базы весь остальной сайт. Транзакция — только на запись.
+	 */
 	Item upload(CurrentUser user, long profileId, boolean selfie, byte[] file) {
-		requireOwnerEditing(user, profileId);
-		if (!consents.has(user.id(), Purpose.PHOTO)) {
-			throw ApiProblem.exception(HttpStatus.CONFLICT, "consent.photo_required");
-		}
+		requireOwner(user, profileId);
+		requireUploadAllowed(user, profiles.summary(profileId).orElseThrow(MediaService::notFound).status());
 		var image = busyAware(() -> ImageProcessor.normalize(file))
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "photo.invalid"));
-		if (selfie) {
-			repository.deleteSelfie(profileId);
-		}
-		else if (repository.list(profileId).stream().filter(photo -> !photo.selfie()).count() >= MAX_PHOTOS) {
-			throw ApiProblem.exception(HttpStatus.CONFLICT, "photo.too_many");
-		}
-		long id = repository.insert(profileId, selfie, image, OffsetDateTime.now(clock));
-		return new Item(id, selfie, true);
+		return transactions.execute(tx -> {
+			// Пока картинка обрабатывалась, анкету могли отправить на проверку, а согласие — отозвать.
+			// Проверяем заново, теперь под блокировкой анкеты: до конца транзакции её статус не изменится,
+			// а вторая загрузка того же человека подождёт и увидит уже записанное фото — предел не обойти
+			requireUploadAllowed(user, profiles.lockedStatus(profileId).orElseThrow(MediaService::notFound));
+			if (selfie) {
+				repository.deleteSelfie(profileId);
+			}
+			else if (repository.countPhotos(profileId) >= MAX_PHOTOS) {
+				throw ApiProblem.exception(HttpStatus.CONFLICT, "photo.too_many");
+			}
+			return new Item(repository.insert(profileId, selfie, image, OffsetDateTime.now(clock)), selfie, true);
+		});
 	}
 
 	@Transactional
 	void delete(CurrentUser user, long photoId) {
 		var photo = repository.find(photoId).orElseThrow(MediaService::notFound);
-		requireOwnerEditing(user, photo.profileId());
+		requireOwner(user, photo.profileId());
+		// Под той же блокировкой, что загрузка: анкета не уйдёт на проверку, пока фото удаляется
+		requireEditable(profiles.lockedStatus(photo.profileId()).orElseThrow(MediaService::notFound));
 		repository.delete(photoId);
 	}
 
 	/**
 	 * Фото для участника. Своё — как есть. Чужое — только если пара это уже разрешает,
 	 * с номером анкеты смотрящего поверх и записью «кто смотрел». Селфи другим не отдаётся никогда.
+	 * <p>
+	 * Общей транзакции нет намеренно, как и у загрузки: номер наносится секунды и ещё ждёт своей очереди,
+	 * а соединение с базой на это время не нужно. Просмотр записывается после обработки и до отдачи:
+	 * запись не удалась — фото не уходит; обработка не удалась — лишнего просмотра в списке нет.
 	 */
-	@Transactional
 	byte[] content(CurrentUser user, long photoId) {
 		var photo = repository.find(photoId).filter(PhotoRepository.Row::present).orElseThrow(MediaService::notFound);
 		if (profiles.access(user, photo.profileId()).filter(access -> access == Access.OWNER).isPresent()) {
-			return repository.content(photoId);
+			return repository.content(photoId).orElseThrow(MediaService::notFound);
 		}
 		if (photo.selfie() || !maySee(user, photo.profileId())) {
 			throw notFound();
 		}
+		var marked = marked(photoId, profiles.ofOwner(user.id()).map(own -> "№" + own.id()).orElse("U" + user.id()));
 		repository.recordView(photo.profileId(), photoId, user.id(), OffsetDateTime.now(clock));
-		var mark = profiles.ofOwner(user.id()).map(own -> "№" + own.id()).orElse("U" + user.id());
-		return busyAware(() -> ImageProcessor.watermark(repository.content(photoId), mark));
+		return marked;
 	}
 
 	/** Фото для менеджера: только анкеты своего пола, с отметкой менеджера и записью в журнал. */
-	@Transactional
 	byte[] contentForManager(CurrentUser manager, long photoId) {
 		var photo = repository.find(photoId).filter(PhotoRepository.Row::present).orElseThrow(MediaService::notFound);
 		profiles.forManager(manager, photo.profileId()).orElseThrow(MediaService::notFound);
-		repository.recordView(photo.profileId(), photoId, manager.id(), OffsetDateTime.now(clock));
-		audit.record(manager.id(), photo.selfie() ? "selfie.viewed" : "photo.viewed", "profile", photo.profileId());
-		return busyAware(() -> ImageProcessor.watermark(repository.content(photoId), "M" + manager.id()));
+		var marked = marked(photoId, "M" + manager.id());
+		// «Кто смотрел» и журнал действий — вместе: либо обе записи, либо ни одной, и только потом фото
+		transactions.executeWithoutResult(tx -> {
+			repository.recordView(photo.profileId(), photoId, manager.id(), OffsetDateTime.now(clock));
+			audit.record(manager.id(), photo.selfie() ? "selfie.viewed" : "photo.viewed", "profile", photo.profileId());
+		});
+		return marked;
+	}
+
+	/** Фото с отметкой смотрящего поверх. Соединение с базой нужно только на чтение файла. */
+	private byte[] marked(long photoId, String mark) {
+		var original = repository.content(photoId).orElseThrow(MediaService::notFound);
+		return busyAware(() -> ImageProcessor.watermark(original, mark));
 	}
 
 	/** Сервер занят другими фото — просим повторить позже, а не копим запросы в памяти. */
@@ -176,7 +203,12 @@ class MediaService {
 	@EventListener
 	void on(ConsentWithdrawn event) {
 		if (event.purpose() == Purpose.PHOTO) {
-			profiles.ofOwner(event.userId()).ifPresent(profile -> repository.deleteAll(profile.id()));
+			profiles.ofOwner(event.userId()).ifPresent(profile -> {
+				// Та же блокировка, что у загрузки: фото, которое в эту секунду дописывается, сначала
+				// запишется — и будет стёрто вместе с остальными, а не останется без согласия
+				profiles.lockedStatus(profile.id());
+				repository.deleteAll(profile.id());
+			});
 		}
 	}
 
@@ -205,12 +237,22 @@ class MediaService {
 		return viewers.stream().anyMatch(rule -> rule.maySeePhotos(user, profileId));
 	}
 
-	private void requireOwnerEditing(CurrentUser user, long profileId) {
+	private void requireOwner(CurrentUser user, long profileId) {
 		var access = profiles.access(user, profileId).orElseThrow(MediaService::notFound);
 		if (access != Access.OWNER) {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
-		var status = profiles.summary(profileId).orElseThrow().status();
+	}
+
+	private void requireUploadAllowed(CurrentUser user, ProfileStatus status) {
+		requireEditable(status);
+		if (!consents.has(user.id(), Purpose.PHOTO)) {
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "consent.photo_required");
+		}
+	}
+
+	/** Фото меняются, только пока анкета — черновик или возвращена на доработку. */
+	private static void requireEditable(ProfileStatus status) {
 		if (status == ProfileStatus.SUBMITTED) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "profile.under_review");
 		}

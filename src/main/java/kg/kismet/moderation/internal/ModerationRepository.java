@@ -37,15 +37,6 @@ class ModerationRepository {
 		this.jdbc = jdbc;
 	}
 
-	/**
-	 * Блокировка до конца транзакции: решения о мерах одному человеку выполняются по очереди.
-	 * Иначе две жалобы, решённые одновременно, обе посчитали бы «прежних мер нет» и дали бы
-	 * два предупреждения вместо предупреждения и ограничения.
-	 */
-	void lock(String key) {
-		jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:key, 0))").param("key", key).query((rs, n) -> 0).list();
-	}
-
 	// ───────────── Блокировки ─────────────
 
 	void block(long blockerUserId, long blockedUserId, OffsetDateTime now) {

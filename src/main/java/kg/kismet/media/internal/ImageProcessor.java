@@ -35,10 +35,14 @@ final class ImageProcessor {
 	 * Сколько загруженных фото обрабатывается одновременно. Раскрытая картинка занимает десятки
 	 * мегабайт памяти; десять загрузок в одну секунду без этого предела исчерпали бы память сервера.
 	 */
-	private static final Semaphore UPLOADS = new Semaphore(2, true);
+	static final int UPLOAD_SLOTS = 2;
+
+	static final Semaphore UPLOADS = new Semaphore(UPLOAD_SLOTS, true);
 
 	/** То же для показа чужих фото: на каждый показ картинка раскрывается, чтобы нанести номер. */
-	private static final Semaphore VIEWS = new Semaphore(4, true);
+	static final int VIEW_SLOTS = 4;
+
+	static final Semaphore VIEWS = new Semaphore(VIEW_SLOTS, true);
 
 	private static final long WAIT_SECONDS = 10;
 

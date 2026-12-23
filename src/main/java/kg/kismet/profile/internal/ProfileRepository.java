@@ -7,7 +7,9 @@ import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -85,11 +87,26 @@ public class ProfileRepository {
 			.optional();
 	}
 
-	public Set<Long> findIdsByOwners(Collection<Long> userIds) {
-		return Set.copyOf(jdbc.sql("select id from profiles where owner_user_id in (:users)")
+	/** Номер анкеты по номеру её владельца. */
+	public Map<Long, Long> findIdsByOwners(Collection<Long> userIds) {
+		var ids = new HashMap<Long, Long>();
+		jdbc.sql("select owner_user_id, id from profiles where owner_user_id in (:users)")
 			.param("users", userIds)
-			.query(Long.class)
-			.list());
+			.query((rs, n) -> ids.put(rs.getLong(1), rs.getLong(2)))
+			.list();
+		return ids;
+	}
+
+	/**
+	 * Статус анкеты; её строка блокируется до конца транзакции. «for no key update» — та же блокировка,
+	 * что берёт обычный UPDATE: смена статуса и вторая такая же операция ждут, а вставка строк,
+	 * которые на анкету ссылаются (ответы, фото), — нет.
+	 */
+	public Optional<ProfileStatus> lockStatus(long id) {
+		return jdbc.sql("select status from profiles where id = :id for no key update")
+			.param("id", id)
+			.query((rs, n) -> ProfileStatus.valueOf(rs.getString(1)))
+			.optional();
 	}
 
 	List<Summary> findByRepresentative(long userId) {
@@ -242,7 +259,7 @@ public class ProfileRepository {
 			.list();
 	}
 
-	public java.util.Map<Sex, Integer> countApproved() {
+	public Map<Sex, Integer> countApproved() {
 		var counts = new java.util.EnumMap<Sex, Integer>(Sex.class);
 		counts.put(Sex.MALE, 0);
 		counts.put(Sex.FEMALE, 0);
@@ -256,7 +273,7 @@ public class ProfileRepository {
 	 * Числа для показателей. «Ждёт проверки дольше срока» считается от того же срока, что и очередь
 	 * менеджера ({@link ReviewService#REVIEW_PERIOD}), и по часам приложения, а не базы.
 	 */
-	public java.util.Map<String, Integer> stats(OffsetDateTime now) {
+	public Map<String, Integer> stats(OffsetDateTime now) {
 		var stats = new java.util.LinkedHashMap<String, Integer>();
 		jdbc.sql("""
 				select count(*), count(*) filter (where submitted_at is not null),

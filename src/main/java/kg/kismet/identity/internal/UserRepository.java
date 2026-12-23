@@ -3,8 +3,10 @@ package kg.kismet.identity.internal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -82,6 +84,13 @@ public class UserRepository {
 		return jdbc.sql("select " + COLUMNS + " from users where role in ('MANAGER', 'CHIEF_MANAGER') order by id")
 			.query(UserRepository::row)
 			.list();
+	}
+
+	public Set<Long> findStaffIds(Collection<Long> ids) {
+		return Set.copyOf(jdbc.sql("select id from users where id in (:ids) and role in ('MANAGER', 'CHIEF_MANAGER')")
+			.param("ids", ids)
+			.query(Long.class)
+			.list());
 	}
 
 	boolean chiefExists() {
