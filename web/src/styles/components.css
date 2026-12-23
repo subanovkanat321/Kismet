@@ -627,7 +627,9 @@ ul.plain {
   border-radius: var(--r-chip);
 }
 
+/* Значок не сжимается, когда метке тесно: иначе от него остаётся точка */
 .badge svg {
+  flex: none;
   width: 0.9rem;
   height: 0.9rem;
 }

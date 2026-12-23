@@ -129,7 +129,7 @@ export default function Pairs() {
 
               {pair.askMet && (
                 <div className="report">
-                  <h4>{t('pairs.askMet')}</h4>
+                  <h3>{t('pairs.askMet')}</h3>
                   <span className="actions">
                     {(['YES', 'NOT_YET', 'NO'] as const).map((answer) => (
                       <button

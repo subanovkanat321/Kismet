@@ -37,7 +37,13 @@ function useTopicText(questionText: (id: number) => string | undefined) {
   }
 }
 
-/** Шапка карточки человека: знак вместо фото, заголовок, возраст с ростом и кольцо с процентом. */
+/**
+ * Шапка карточки человека: знак вместо фото, заголовок, возраст с ростом и кольцо с процентом.
+ *
+ * Уровни заголовков идут подряд, без пропусков: страница — h1, карточка человека — h2, блоки
+ * внутри карточки (темы совпадения, жалоба, вопрос о встрече) — h3. По заголовкам страницу
+ * листает программа чтения с экрана, и пропущенный уровень выглядит для неё как потерянный раздел.
+ */
 export function PersonHead(props: { title: string; profile?: CandidateProfile; percent?: number; children?: ReactNode }) {
   const { t } = useTranslation()
   const ageText = useAgeText()
@@ -46,7 +52,7 @@ export function PersonHead(props: { title: string; profile?: CandidateProfile; p
     <div className="candidate-head">
       <AvatarMark />
       <div>
-        <h3>{props.title}</h3>
+        <h2>{props.title}</h2>
         {profile && (
           <p className="note">
             {ageText(profile.age)}
@@ -76,7 +82,7 @@ export function MatchBlock({ match, questionText }: { match: MatchCard; question
         .filter(([, topics]) => topics.length > 0)
         .map(([title, topics, tone]) => (
           <div key={title} className={tone}>
-            <h4>{title}</h4>
+            <h3>{title}</h3>
             <ul>
               {topics.map((topic) => (
                 <li key={`${topic.section}-${topic.questionId}-${topic.item}`}>{topicText(topic)}</li>
@@ -149,10 +155,10 @@ export function ReportForm({ profileNumber, onDone, onCancel }: { profileNumber:
 
   return (
     <form className="report" onSubmit={(event) => void submit(event)}>
-      <h4>
+      <h3>
         <Flag aria-hidden="true" />
         {t('report.title', { id: profileNumber })}
-      </h4>
+      </h3>
       <p className="note">{t('report.lead')}</p>
       <label className="field">
         <span>{t('report.reason')}</span>

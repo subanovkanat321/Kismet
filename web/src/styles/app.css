@@ -357,7 +357,9 @@
   display: block;
 }
 
-/* ── Карточка человека и совпадения ────────────────────── */
+/* ── Карточка человека и совпадения ──────────────────────
+   Уровень заголовка зависит от места: в кабинете карточка — h2 под заголовком страницы,
+   на главной пример карточки — h3 под заголовком раздела. Вид от уровня не зависит. */
 .candidate-head {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -365,12 +367,13 @@
   align-items: center;
 }
 
-.candidate-head h3 {
+.candidate-head :is(h2, h3) {
   font-family: var(--font-display);
   font-variant-numeric: lining-nums;
   font-size: 1.55rem;
   font-weight: 600;
   line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
 .match {
@@ -383,9 +386,10 @@
   gap: 0.4rem;
 }
 
-.match h4 {
+.match :is(h3, h4) {
   font-size: 0.78rem;
   font-weight: 700;
+  line-height: 1.35;
   color: var(--accent-700);
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -420,7 +424,7 @@
   border-radius: var(--radius);
 }
 
-.match .warning h4 {
+.match .warning :is(h3, h4) {
   color: var(--warn);
 }
 
@@ -477,7 +481,7 @@
     --ring-size: 4.2rem !important;
   }
 
-  .candidate-head h3 {
+  .candidate-head :is(h2, h3) {
     font-size: 1.3rem;
     overflow-wrap: anywhere;
   }
@@ -492,7 +496,7 @@
     grid-area: 1 / 1;
   }
 
-  .candidate-head h3 {
+  .candidate-head :is(h2, h3) {
     grid-area: 1 / 2;
   }
 
@@ -500,7 +504,7 @@
     grid-area: 1 / 3;
   }
 
-  .candidate-head > div > :not(h3) {
+  .candidate-head > div > :not(h2, h3) {
     grid-column: 1 / -1;
   }
 }
@@ -516,7 +520,7 @@
     --ring-size: 3.6rem !important;
   }
 
-  .candidate-head h3 {
+  .candidate-head :is(h2, h3) {
     font-size: 1.15rem;
   }
 }
@@ -547,7 +551,7 @@
   }
 
   /* Заголовки трёх колонок бывают в одну и в две строки — списки под ними начинаем с одного уровня */
-  .person .match > div:not(.warning) h4 {
+  .person .match > div:not(.warning) :is(h3, h4) {
     min-height: 2.6em;
   }
 }
@@ -562,14 +566,17 @@
   border-radius: var(--radius);
 }
 
-.report h4 {
+.report :is(h3, h4) {
   display: flex;
   gap: 0.5rem;
   align-items: center;
   font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0;
 }
 
-.report h4 svg {
+.report :is(h3, h4) svg {
   width: 1.1rem;
   height: 1.1rem;
   color: var(--brand);
@@ -789,7 +796,7 @@
   font-family: var(--font-body);
   font-size: 0.95rem;
   font-weight: 700;
-  color: var(--brand);
+  color: var(--brand-text);
   background: var(--brand-50);
   border-radius: 50%;
 }
@@ -1040,7 +1047,7 @@
   padding: 0.5rem;
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--brand);
+  color: var(--brand-text);
   text-align: center;
   cursor: pointer;
   background: var(--brand-50);

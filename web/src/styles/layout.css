@@ -84,6 +84,11 @@ main {
   color: inherit;
 }
 
+/* Знак держит свой размер, даже если названию рядом тесно */
+.brand .logo-mark {
+  flex: none;
+}
+
 /* Знак: два кольца. Первое — цвета темы, второе — цвета украшений. */
 .logo-mark .ring-a {
   stroke: var(--brand);
@@ -438,6 +443,15 @@ main {
 @media (min-width: 60rem) {
   .app-main {
     padding-bottom: 4rem;
+  }
+}
+
+/* Появление снизу. Общее для всего сайта: им пользуются и первый экран главной (landing.css),
+   и страницы кабинета с панелью менеджера (ниже). */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
   }
 }
 

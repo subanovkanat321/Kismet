@@ -75,13 +75,13 @@ p {
 }
 
 a {
-  color: var(--brand);
+  color: var(--brand-text);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
 }
 
 a:hover {
-  color: var(--brand-600);
+  color: var(--brand-700);
 }
 
 img,
