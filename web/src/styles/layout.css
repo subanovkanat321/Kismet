@@ -19,7 +19,7 @@ main {
   top: 0;
   z-index: 40;
   color: var(--ink);
-  background: rgb(251 247 240 / 88%);
+  background: rgb(var(--paper-rgb) / 88%);
   border-bottom: 1px solid var(--line);
   backdrop-filter: saturate(1.4) blur(12px);
   transition:

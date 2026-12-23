@@ -7,7 +7,9 @@
   --font-display: 'Cormorant Garamond Variable', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
 
   /* Бумага и чернила */
-  --paper: #fbf7f0;
+  --paper: #ffffff;
+  /* Те же числа — для полупрозрачных шапок: rgb(var(--paper-rgb) / 90%) */
+  --paper-rgb: 255 255 255;
   --paper-2: #f4ecdf;
   --surface: #ffffff;
   --ink: #211a17;

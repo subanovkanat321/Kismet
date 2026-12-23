@@ -44,7 +44,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    # Лимиты памяти: 512 + 768 + 64 + 128 ≈ 1,5 ГБ. Без лимитов один разросшийся контейнер
+    # Лимиты памяти: 512 + 768 + 128 + 128 ≈ 1,5 ГБ. Без лимитов один разросшийся контейнер
     # может выдавить остальные
     mem_limit: 512m
     security_opt: *hardening
@@ -125,7 +125,8 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
-    mem_limit: 64m
+    # В эту память входят и общие области nginx: счётчики лимитов (2 × 10 МБ) и кэш сессий TLS (10 МБ)
+    mem_limit: 128m
     logging: *logging
 
   certbot:

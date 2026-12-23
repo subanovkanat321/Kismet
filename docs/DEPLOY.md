@@ -54,7 +54,13 @@ git clone https://github.com/subanovkanat321/Kismet.git /opt/kismet && cd /opt/k
 cp .env.example .env && chmod 600 .env && nano .env
 ```
 
-Пароль базы и два ключа шифрования придумывает команда (запустить три раза, по разу на строку):
+Пароль базы придумывает команда:
+
+```bash
+openssl rand -hex 24
+```
+
+Два ключа шифрования — эта (запустить два раза, по разу на ключ):
 
 ```bash
 openssl rand -base64 32

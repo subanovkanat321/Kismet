@@ -431,7 +431,7 @@
   top: var(--header-h);
   z-index: 30;
   margin: 1.5rem calc(-1 * var(--gutter)) 1.25rem;
-  background: rgb(251 247 240 / 92%);
+  background: rgb(var(--paper-rgb) / 92%);
   border-bottom: 1px solid var(--line);
   backdrop-filter: blur(10px);
 }
@@ -651,7 +651,7 @@
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--ink-2);
-  background: rgb(251 247 240 / 92%);
+  background: rgb(var(--paper-rgb) / 92%);
   border-bottom: 1px solid var(--line);
   backdrop-filter: blur(10px);
 }
