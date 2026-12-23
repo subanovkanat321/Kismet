@@ -74,7 +74,16 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   return json as T
 }
 
+/**
+ * Лимит сервера на файл — 12 МБ (deploy/nginx). Килобайт запаса — на служебные строки запроса
+ * вокруг файла.
+ */
+const MAX_UPLOAD_BYTES = 12 * 1024 * 1024 - 1024
+
 async function upload<T>(url: string, file: File): Promise<T> {
+  // Проверяем до отправки: иначе человек сначала отправил бы весь файл через мобильный интернет
+  // и только потом узнал, что он не подходит. Ответ — тот же, что дал бы сервер
+  if (file.size > MAX_UPLOAD_BYTES) throw new ApiError(413, {})
   const form = new FormData()
   form.append('file', file)
   const token = await ensureCsrfToken()

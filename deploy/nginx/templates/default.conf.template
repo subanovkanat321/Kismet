@@ -1,0 +1,145 @@
+server_tokens off;
+# Docker DNS: адрес app заново раз в 10 с — после пересборки контейнера nginx не держит старый IP
+resolver 127.0.0.11 valid=10s;
+
+# Журнал запросов. В него не попадает:
+#   строка запроса (?…) — $uri её не содержит;
+#   одноразовый ключ из ссылки «передать анкету»: он стоит прямо в адресе, вместо него пишем ***.
+# Номер запроса ($request_id) тот же, что в логе приложения (заголовок X-Request-Id)
+map $uri $logged_uri {
+    ~^/claim/                                    /claim/***;
+    ~^/api/v1/claims/[^/]+(?<claim_rest>/.*)?$   /api/v1/claims/***$claim_rest;
+    default                                      $uri;
+}
+log_format main_rid '$remote_addr [$time_local] "$request_method $logged_uri" $status $body_bytes_sent '
+                    '$request_time rid=$request_id "$http_user_agent"';
+
+# Показывать ли сайт в поиске (snippets/security-headers.conf). Пока идёт разработка — нет
+map $host $robots_tag {
+    default "${KISMET_ROBOTS_TAG}";
+}
+
+# Ограничение частоты с одного адреса. Это грубый внешний слой от потока запросов; точный счёт
+# попыток входа (по телефону и устройству) ведёт само приложение.
+#   auth — вход, регистрация, сброс пароля: 30 в минуту. Пустой ключ не считается, поэтому лимит
+#          действует только на POST. С одного адреса мобильного оператора выходят сотни людей,
+#          поэтому не строже;
+#   api  — все запросы к приложению: 20 в секунду
+map $request_method $post_limit_key {
+    POST    $binary_remote_addr;
+    default "";
+}
+limit_req_zone $post_limit_key     zone=auth:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=api:10m  rate=20r/s;
+limit_req_status 429;
+
+server {
+    listen 80;
+    server_name _;
+    # Let's Encrypt проверяет домен, скачивая файл по этому адресу (его кладёт certbot)
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${KISMET_DOMAIN};
+
+    ssl_certificate     /etc/nginx/certs/current/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/current/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    # Размер тела запроса. Обычные запросы к приложению — короткий JSON, им хватает 128 КБ.
+    # Больше можно только при загрузке фото (location ниже)
+    client_max_body_size 128k;
+    # Свой формат журнала (на уровне server — иначе каждая строка писалась бы дважды)
+    access_log /var/log/nginx/access.log main_rid;
+
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript application/json image/svg+xml application/manifest+json;
+
+    # Сайт: файлы, собранные из web/ (deploy/nginx/Dockerfile)
+    root /usr/share/nginx/html;
+
+    include /etc/nginx/snippets/security-headers.conf;
+    proxy_set_header Host $host;
+    # Адрес человека пишем сами, а не дописываем к присланному: иначе его можно подделать
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Request-Id $request_id;
+    proxy_connect_timeout 3s;
+    # Заголовки безопасности ставит только nginx: дубли от приложения убираем
+    proxy_hide_header Strict-Transport-Security;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header X-XSS-Protection;
+    proxy_hide_header Referrer-Policy;
+
+    # Адрес приложения — переменной: nginx стартует, даже если приложение ещё не поднялось,
+    # и находит его заново после пересоздания контейнера
+    set $app http://app:8080;
+
+    # Служебные адреса наружу закрыты; открыт только общий ответ «жив / не жив»
+    location = /actuator/health {
+        proxy_pass $app;
+    }
+    location /actuator/ {
+        return 404;
+    }
+
+    # Вход, регистрация, сброс пароля, второй шаг входа менеджера, принятие переданной анкеты
+    location ~ ^/api/(v1|admin/v1)/auth/(login|register|reset|totp|totp/confirm)$ {
+        limit_req zone=auth burst=20 nodelay;
+        limit_req zone=api burst=100 nodelay;
+        proxy_pass $app;
+    }
+    location ~ ^/api/v1/claims/[^/]+/accept$ {
+        limit_req zone=auth burst=20 nodelay;
+        limit_req zone=api burst=100 nodelay;
+        proxy_pass $app;
+    }
+
+    # Загрузка фото: до 12 МБ. Большой файл отсекает nginx (ответ 413 сразу, сайт показывает текст
+    # http.413), до приложения он не доходит. Лимит приложения (application.yaml, multipart) не
+    # меньше этого: если бы на большой файл отвечало оно, человек ждал бы ответа минуту — приложение
+    # отвечает, не дочитав файл, а nginx после ответа перестаёт его досылать
+    location ~ ^/api/v1/profiles/[0-9]+/photos$ {
+        client_max_body_size 12m;
+        limit_req zone=api burst=100 nodelay;
+        proxy_pass $app;
+    }
+
+    # Остальные запросы к приложению. Если оно перезапускается (обновление), nginx отвечает 502 —
+    # сайт показывает человеку «Сайт обновляется» (тексты ошибок http.502 в web/src/i18n)
+    location /api/ {
+        limit_req zone=api burst=100 nodelay;
+        proxy_pass $app;
+    }
+
+    # Файлы сборки: в имени — отпечаток содержимого (index-CS4ZuVhT.js). Изменился файл — изменилось
+    # имя, поэтому браузеру можно хранить их год. Нет файла — честный 404, а не страница сайта:
+    # иначе вкладка, открытая до обновления, получила бы HTML вместо скрипта
+    location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # Всё остальное: файл, если он есть (значки, robots.txt), иначе index.html — адреса страниц
+    # (/cabinet, /profile/12) разбирает React в браузере. no-cache: браузер каждый раз спрашивает,
+    # не изменился ли index.html, и после обновления сразу получает новую версию сайта
+    location / {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri /index.html;
+    }
+}

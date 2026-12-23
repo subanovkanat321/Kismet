@@ -63,6 +63,17 @@ public class UserRepository {
 			.optional();
 	}
 
+	/** Зашифрованный телефон и его отпечаток — как они лежат в базе. */
+	record StoredPhone(String sealed, byte[] index) {
+	}
+
+	/** Телефон любого живого аккаунта: по нему при старте проверяются ключи шифрования ({@link KeyCheck}). */
+	Optional<StoredPhone> anyStoredPhone() {
+		return jdbc.sql("select phone_sealed, phone_index from users where phone_sealed <> '' order by id limit 1")
+			.query((rs, row) -> new StoredPhone(rs.getString("phone_sealed"), rs.getBytes("phone_index")))
+			.optional();
+	}
+
 	public Optional<UserRow> findById(long id) {
 		return jdbc.sql("select " + COLUMNS + " from users where id = :id").param("id", id).query(UserRepository::row).optional();
 	}

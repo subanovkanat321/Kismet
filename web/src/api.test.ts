@@ -51,3 +51,22 @@ test('чтение данных токена не требует', async () => {
 
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/profiles'])
 })
+
+// Найдено при проверке сервера: файл чуть больше лимита уходил целиком, и ответа человек ждал минуту
+test('слишком большой файл не отправляется: сразу ошибка «файл слишком большой»', async () => {
+  const big = new File([new Uint8Array(12 * 1024 * 1024)], 'big.jpg', { type: 'image/jpeg' })
+
+  await expect(api.upload('/api/v1/profiles/7/photos', big)).rejects.toMatchObject({ status: 413, code: 'http.413' })
+
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+
+test('обычный файл отправляется', async () => {
+  document.cookie = 'XSRF-TOKEN=known; path=/'
+  fetchMock.mockImplementation(() => Promise.resolve(new Response('{"id":5}', { status: 200 })))
+
+  const saved = await api.upload<{ id: number }>('/api/v1/profiles/7/photos', new File(['x'], 'face.jpg', { type: 'image/jpeg' }))
+
+  expect(saved.id).toBe(5)
+  expect(fetchMock.mock.calls[0][1].body.get('file').name).toBe('face.jpg')
+})

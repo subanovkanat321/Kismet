@@ -1,0 +1,151 @@
+# Сервер: один VPS (от 2 ГБ памяти, лучше 4 — см. docs/DEPLOY.md). Первый запуск и обновление —
+# скриптом ./deploy/update.sh, откат — ./deploy/rollback.sh.
+# Все секреты — в .env рядом с этим файлом (шаблон: .env.example), в git его нет.
+#
+# Наружу открыт только nginx (80 и 443). Приложение и база доступны лишь внутри сети Docker.
+
+# Своё имя проекта: иначе им стало бы имя папки (kismet), как у compose.yaml для ноутбука,
+# и оба стека делили бы один том pgdata — сервер подхватил бы локальную базу с её паролем.
+# Не менять после первого запуска: тома с данными останутся под старым именем
+name: kismet-prod
+
+# Логи контейнеров (`docker compose logs`): не больше 5 файлов по 10 МБ на сервис — иначе
+# они растут без конца и однажды забивают диск
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Процесс в контейнере не может получить больше прав, чем у него есть при запуске (setuid-файлы,
+# su, sudo не сработают): если в приложении или образе найдут дыру, повысить права до root нечем
+x-hardening: &hardening
+  - no-new-privileges:true
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    # Память Postgres под лимит 512 МБ (по умолчанию он рассчитан на машину побольше):
+    #   shared_buffers 128MB — кэш страниц; остальное — кэш ОС и процессы соединений;
+    #   max_connections 40 — пул приложения (10) + pg_dump копии + psql руками, с запасом.
+    #     Каждое соединение — свой процесс (~5–10 МБ), поэтому не 100 по умолчанию;
+    #   work_mem 4MB — на одну сортировку в запросе;
+    #   maintenance_work_mem 64MB — VACUUM, индексы в миграциях, pg_restore
+    command: postgres -c shared_buffers=128MB -c max_connections=40 -c work_mem=4MB -c maintenance_work_mem=64MB
+    environment:
+      POSTGRES_DB: kismet
+      POSTGRES_USER: kismet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kismet -d kismet"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # Лимиты памяти: 512 + 768 + 64 + 128 ≈ 1,5 ГБ. Без лимитов один разросшийся контейнер
+    # может выдавить остальные
+    mem_limit: 512m
+    security_opt: *hardening
+    logging: *logging
+
+  app:
+    # Метка «current» — то, что сейчас должно работать; «previous» — прошлая версия для отката.
+    # Их переставляют deploy/update.sh и deploy/rollback.sh. Новую версию update.sh собирает
+    # под меткой «next» (APP_TAG=next), не трогая работающую
+    image: kismet-app:${APP_TAG:-current}
+    build:
+      context: .
+    restart: unless-stopped
+    # Готовность: приложение поднялось И база отвечает (группа readiness в application.yaml).
+    # update.sh ждёт этого ответа (`up --wait`). В образе нет curl — запрос средствами bash
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    # Приложению нужно до 20 с, чтобы дописать начатые запросы; Docker по умолчанию ждёт 10
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/kismet
+      SPRING_DATASOURCE_USERNAME: kismet
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DOCKER_COMPOSE_ENABLED: "false"
+      # Ключи шифрования телефонов и чувствительных ответов. Копию хранить вне сервера:
+      # без них не прочитать ни базу, ни её резервную копию
+      KISMET_DATA_KEY: ${KISMET_DATA_KEY:?задайте KISMET_DATA_KEY в .env (openssl rand -base64 32)}
+      KISMET_INDEX_KEY: ${KISMET_INDEX_KEY:?задайте KISMET_INDEX_KEY в .env (openssl rand -base64 32)}
+      # Первый главный менеджер: создаётся при старте, пока главного менеджера нет. После первого
+      # входа и смены пароля обе строки из .env убрать
+      KISMET_CHIEF_PHONE: ${KISMET_CHIEF_PHONE:-}
+      KISMET_CHIEF_PASSWORD: ${KISMET_CHIEF_PASSWORD:-}
+      # Журнал удалений — в своём томе, отдельно от базы: восстановление базы из копии его не откатывает
+      KISMET_ERASURE_JOURNAL: /app/journal/erasure.log
+      # С какого числа одобренных анкет каждого пола открываются кандидаты (ТЗ — 30)
+      KISMET_MATCHING_MIN_PROFILES_PER_SEX: ${KISMET_MATCHING_MIN_PROFILES_PER_SEX:-30}
+    volumes:
+      - journal:/app/journal
+    # Куча Java — 65% лимита (~500 МБ), остальное — память вне кучи (Dockerfile)
+    mem_limit: 768m
+    security_opt: *hardening
+    logging: *logging
+
+  nginx:
+    image: kismet-nginx:${APP_TAG:-current}
+    build:
+      # Из корня: образу нужны и web/ (сайт), и deploy/nginx/ (настройки)
+      context: .
+      dockerfile: deploy/nginx/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      KISMET_DOMAIN: ${KISMET_DOMAIN:?задайте KISMET_DOMAIN в .env}
+      # Заголовок X-Robots-Tag: пока сайт в разработке, поисковики его не показывают.
+      # К запуску — пустое значение в .env (KISMET_ROBOTS_TAG=), тогда заголовка не будет.
+      # «-» без двоеточия: значение по умолчанию только если переменной нет совсем
+      KISMET_ROBOTS_TAG: ${KISMET_ROBOTS_TAG-noindex, nofollow}
+    volumes:
+      - letsencrypt:/etc/letsencrypt:ro
+      - acme:/var/www/acme:ro
+    # nginx отвечает: на порту 80 он отдаёт переадресацию на https. С ошибкой в настройках nginx
+    # не стартует вовсе — update.sh это заметит и вернёт прежнюю версию. $$ — так в compose пишется $
+    healthcheck:
+      test: ["CMD-SHELL", "[ \"$$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)\" = 301 ]"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    mem_limit: 64m
+    logging: *logging
+
+  certbot:
+    image: certbot/certbot:v5.1.0
+    restart: unless-stopped
+    depends_on:
+      - nginx
+    entrypoint: ["/bin/sh", "/deploy/certbot.sh"]
+    environment:
+      KISMET_DOMAIN: ${KISMET_DOMAIN}
+    volumes:
+      - ./deploy/certbot.sh:/deploy/certbot.sh:ro
+      - letsencrypt:/etc/letsencrypt
+      - acme:/var/www/acme
+    mem_limit: 128m
+    security_opt: *hardening
+    logging: *logging
+
+volumes:
+  pgdata:
+  journal:
+  letsencrypt:
+  acme:

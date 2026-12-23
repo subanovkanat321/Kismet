@@ -23,7 +23,8 @@ spring:
       republish-outstanding-events-on-restart: true
   servlet:
     multipart:
-      # Фото с телефона; больше — ответ 413. В базе хранится уменьшенная копия
+      # Фото с телефона; больше — ответ 413. В базе хранится уменьшенная копия. На сервере большой
+      # файл раньше отсекает nginx (deploy/nginx, 12 МБ) — эти числа не должны быть меньше его лимита
       max-file-size: 12MB
       max-request-size: 13MB
   session:
