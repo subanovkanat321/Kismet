@@ -69,7 +69,7 @@ export default function Reviews() {
           <ul className="tasks">
             {queue.map((item) => (
               <li key={item.id} className={item.overdue ? 'overdue' : undefined}>
-                <span className="icon-badge teal">
+                <span className="icon-badge deep">
                   <ClipboardCheck aria-hidden="true" />
                 </span>
                 <div>
@@ -78,7 +78,7 @@ export default function Reviews() {
                   </strong>
                   <Due at={item.dueAt} overdue={item.overdue} />
                 </div>
-                <Link className="button small teal" to={`/admin/reviews/${item.id}`}>
+                <Link className="button small deep" to={`/admin/reviews/${item.id}`}>
                   {t('review.open')}
                 </Link>
               </li>
@@ -97,7 +97,7 @@ export default function Reviews() {
             <ul className="tasks">
               {claims.map((item) => (
                 <li key={item.id}>
-                  <span className="icon-badge gold">
+                  <span className="icon-badge accent">
                     <UserRoundCheck aria-hidden="true" />
                   </span>
                   <div>
@@ -110,7 +110,7 @@ export default function Reviews() {
                   </button>
                   {link?.id === item.id && link.phoneKnown && <p className="task-more callout warn">{t('review.claimKnown')}</p>}
                   {link?.id === item.id && (
-                    <p className="task-more callout gold">
+                    <p className="task-more callout accent">
                       <span>
                         {t('review.claimSend', { phone: phoneText(link.phone) })} <code>{window.location.origin + link.path}</code>
                       </span>

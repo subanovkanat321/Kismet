@@ -54,7 +54,7 @@ export default function Rules() {
         </p>
 
         <h2>{t('rules.meetTitle')}</h2>
-        <div className="callout gold">
+        <div className="callout accent">
           <MapPin aria-hidden="true" />
           <ul style={{ paddingLeft: '1.1rem' }}>
             {[1, 2, 3].map((n) => (

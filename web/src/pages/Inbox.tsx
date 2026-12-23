@@ -14,12 +14,12 @@ interface Inbox {
 
 // Значок сообщения — по первой части его кода («pair.created» → пара)
 const icons: Record<string, [LucideIcon, string]> = {
-  profile: [ClipboardCheck, 'teal'],
+  profile: [ClipboardCheck, 'deep'],
   pair: [HeartHandshake, ''],
-  report: [Flag, 'gold'],
+  report: [Flag, 'accent'],
   penalty: [ShieldAlert, ''],
-  appeal: [Scale, 'teal'],
-  password: [KeyRound, 'gold'],
+  appeal: [Scale, 'deep'],
+  password: [KeyRound, 'accent'],
 }
 const penaltyTone = { WARNING: 'warn', RESTRICTION: 'warn', BAN: 'danger' } as const
 
@@ -85,7 +85,7 @@ export default function InboxPage() {
           ) : (
             <ul className="rows card">
               {inbox.items.map((item) => {
-                const [Icon, tone] = icons[item.code.split('.')[0]] ?? [Bell, 'gold']
+                const [Icon, tone] = icons[item.code.split('.')[0]] ?? [Bell, 'accent']
                 const unread = fresh.has(item.id)
                 return (
                   <li key={item.id} className={unread ? 'unread' : undefined}>

@@ -4,20 +4,33 @@ import { useNavigate } from 'react-router-dom'
 import { LogOut, Trash2 } from 'lucide-react'
 import { api, type ConsentText, type Purpose } from '../api'
 import { useSession } from '../session'
-import { ErrorText, Modal, OkText, PageHead, PasswordField, useConfirm, useErrorText, useOnMount } from '../ui'
+import { ErrorText, Modal, OkText, PageHead, PasswordField, ThemeSwitch, useConfirm, useErrorText, useOnMount } from '../ui'
 
-/** Согласия, пароль, выход и удаление аккаунта. */
+/** Оформление, согласия, пароль, выход и удаление аккаунта. */
 export default function Settings() {
   const { t } = useTranslation()
   return (
     <>
       <PageHead title={t('settings.title')} lead={t('settings.lead')} />
       <div className="stack loose">
+        <Appearance />
         <ConsentList />
         <PasswordForm />
         <Account />
       </div>
     </>
+  )
+}
+
+/** Выбор оформления: зелёное или розовое. Меняется сразу и хранится на этом устройстве. */
+function Appearance() {
+  const { t } = useTranslation()
+  return (
+    <section className="card">
+      <h2 className="section-title">{t('theme.title')}</h2>
+      <p className="note">{t('theme.lead')}</p>
+      <ThemeSwitch />
+    </section>
   )
 }
 

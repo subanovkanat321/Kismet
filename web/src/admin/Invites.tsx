@@ -63,7 +63,7 @@ export default function Invites() {
             <h2 className="section-title" id="free-title">
               <Ticket aria-hidden="true" />
               {t('adm.invites.free')}
-              <span className="badge teal">{free.length}</span>
+              <span className="badge deep">{free.length}</span>
             </h2>
             {free.length === 0 && <p className="note">{t('adm.invites.none')}</p>}
             <ul className="codes">

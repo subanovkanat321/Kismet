@@ -138,7 +138,7 @@ export default function Review() {
             </figure>
           </div>
           {pictures.length === 0 && <p className="note">{t('adm.reviews.noPhotos')}</p>}
-          {detail.relativeStarted && <p className="callout gold">{t('review.relativeStarted')}</p>}
+          {detail.relativeStarted && <p className="callout accent">{t('review.relativeStarted')}</p>}
           {check?.tooFast && (
             <p className="callout warn">
               <TriangleAlert aria-hidden="true" />
@@ -190,7 +190,7 @@ export default function Review() {
           <ErrorText>{error}</ErrorText>
           {!returning && (
             <div className="actions">
-              <button className="button teal" type="button" disabled={busy} onClick={() => void approve()}>
+              <button className="button deep" type="button" disabled={busy} onClick={() => void approve()}>
                 <Check aria-hidden="true" />
                 {t('review.approve')}
               </button>

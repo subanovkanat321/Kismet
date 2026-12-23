@@ -82,7 +82,7 @@ export default function Reports() {
               const { report, overdue, proposed, earlier } = view
               return (
                 <li key={report.id} className={overdue ? 'overdue' : undefined}>
-                  <span className="icon-badge gold">
+                  <span className="icon-badge accent">
                     <Flag aria-hidden="true" />
                   </span>
                   <div>
@@ -163,7 +163,7 @@ export default function Reports() {
               <ul className="tasks">
                 {appeals.map((penalty) => (
                   <li key={penalty.id}>
-                    <span className="icon-badge teal">
+                    <span className="icon-badge deep">
                       <Scale aria-hidden="true" />
                     </span>
                     <div>
@@ -184,7 +184,7 @@ export default function Reports() {
                       )}
                       <div className="actions">
                         <button
-                          className="button small teal"
+                          className="button small deep"
                           type="button"
                           disabled={busy}
                           onClick={() => void send(`/api/admin/v1/penalties/${penalty.id}/decision`, { cancel: true })}

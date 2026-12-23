@@ -1,64 +1,195 @@
-/* Основа оформления: цвета, шрифты, отступы. Всё остальное берёт значения отсюда. */
+/* Основа оформления: цвета, шрифты, скругления. Всё остальное берёт значения отсюда.
+
+   Оформлений два, вёрстка одна. Тему выбирает человек (см. src/theme.ts), и она меняет
+   только значения в этом файле: цвета, форму кнопок и карточек, краски сцены на главной.
+   Имена говорят о роли, а не о цвете: --brand — главный цвет, --accent — украшения,
+   --deep — тёмные блоки. Цветов бренда «числами» в остальных файлах быть не должно. */
 :root {
   color-scheme: light;
 
-  /* Шрифты лежат на нашем сервере (пакеты @fontsource): в них есть киргизские ң, ө, ү */
+  /* Шрифт лежит на нашем сервере (пакет @fontsource): в нём есть киргизские ң, ө, ү.
+     Заголовки набраны им же, только жирнее и плотнее (см. base.css). */
   --font-body: 'Onest Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Cormorant Garamond Variable', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-display: var(--font-body);
 
-  /* Бумага и чернила */
   --paper: #ffffff;
-  /* Те же числа — для полупрозрачных шапок: rgb(var(--paper-rgb) / 90%) */
+  /* Те же числа — для полупрозрачных слоёв: rgb(var(--paper-rgb) / 90%) */
   --paper-rgb: 255 255 255;
-  --paper-2: #f4ecdf;
   --surface: #ffffff;
-  --ink: #211a17;
-  --ink-2: #4f463f;
-  --muted: #6e6257;
-  --line: #e6dccb;
-  --line-strong: #cfc1aa;
 
-  /* Гранат — главный цвет; тёмная бирюза — второй; золото — для украшений */
-  --wine: #7b1e2b;
-  --wine-600: #651825;
-  --wine-700: #4f121c;
-  --wine-50: #f9eeee;
-  --teal: #1d4b47;
-  --teal-700: #143633;
-  --teal-900: #0d2423;
-  --teal-50: #e7f1ef;
-  --gold: #b88a3e;
-  --gold-700: #86611d;
-  --gold-300: #e3c78d;
-  --gold-50: #fbf4e4;
-
-  --ok: #1c6a43;
-  --ok-bg: #e7f4ec;
-  --ok-line: #b9dcc6;
-  --danger: #9b1c1c;
-  --danger-bg: #fdeeed;
-  --danger-line: #f0c4c1;
+  --ok: #17694a;
+  --ok-bg: #e8f5ee;
+  --ok-line: #b7dcc8;
+  --danger: #a11d1d;
+  --danger-600: #861616;
+  --danger-bg: #fdefee;
+  --danger-line: #f1c5c2;
   --warn: #7a5200;
-  --warn-bg: #fff5d9;
+  --warn-bg: #fff6dc;
   --warn-line: #ecd595;
-  --info-bg: var(--teal-50);
-  --info-line: #bdd8d3;
+  --info-bg: var(--brand-50);
+  --info-line: var(--brand-100);
 
   --radius-s: 8px;
-  --radius: 14px;
-  --radius-l: 22px;
+  --radius: 12px;
+  --radius-l: 20px;
+  --radius-xl: 32px;
   --radius-pill: 999px;
 
-  --shadow-1: 0 1px 2px rgb(64 40 20 / 6%), 0 2px 8px rgb(64 40 20 / 5%);
-  --shadow-2: 0 2px 4px rgb(64 40 20 / 6%), 0 12px 32px rgb(64 40 20 / 10%);
-  --shadow-3: 0 24px 64px rgb(40 20 10 / 24%);
+  --shadow-1: 0 1px 2px rgb(var(--ink-rgb) / 5%), 0 8px 24px -12px rgb(var(--ink-rgb) / 12%);
+  --shadow-2: 0 2px 4px rgb(var(--ink-rgb) / 5%), 0 18px 40px -14px rgb(var(--ink-rgb) / 18%);
+  --shadow-3: 0 34px 70px -24px rgb(var(--ink-rgb) / 42%);
+  /* Тень под главной кнопкой: того же цвета, что и кнопка */
+  --shadow-brand: 0 12px 26px -12px rgb(var(--brand-rgb) / 70%);
 
-  --gutter: clamp(1rem, 4vw, 2rem);
-  --content: 72rem;
+  --gutter: clamp(1.125rem, 4vw, 2rem);
+  --content: 77.5rem;
   --narrow: 44rem;
-  --header-h: 4rem;
+  --header-h: 4.5rem;
   --tabbar-h: 4.25rem;
 
-  /* Узор-ромбы для тёмных блоков: напоминает ковёр шырдак */
-  --pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%23e3c78d' stroke-opacity='.13'%3E%3Cpath d='M32 4 60 32 32 60 4 32Z'/%3E%3Cpath d='M32 18 46 32 32 46 18 32Z'/%3E%3C/g%3E%3Cpath d='M32 27l5 5-5 5-5-5z' fill='%23e3c78d' fill-opacity='.12'/%3E%3C/svg%3E");
+  /* Плавность движений: быстро в начале, мягко в конце; вторая — с лёгким «пружинящим» перелётом */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Звено орнамента «кочкор мүйүз» (бараний рог). Это трафарет: элемент закрашивают нужным цветом
+     и вырезают по этой форме (mask), поэтому одна картинка служит на светлом и на тёмном фоне. */
+  --orn-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='30' viewBox='0 0 60 30'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M30 22C30 12 22 5 13 5C6 5 1 10 1 16C1 21 5 25 10 25C14 25 17 22 17 18C17 15.5 15 13.5 12.5 13.5M30 22C30 12 38 5 47 5C54 5 59 10 59 16C59 21 55 25 50 25C46 25 43 22 43 18C43 15.5 45 13.5 47.5 13.5M30 22L30 29'/%3E%3C/g%3E%3Cpath d='M30 0L33.5 4L30 8L26.5 4Z'/%3E%3C/svg%3E");
+}
+
+/* ── Зелёное оформление (по умолчанию): изумруд и золото, тонкие линии, горы ── */
+:root,
+:root[data-theme='emerald'] {
+  /* Мягкая подложка: дорожки шкал, чередование блоков, нажатые строки */
+  --paper-2: #f3f7f5;
+  --ink: #0f1f1b;
+  --ink-rgb: 15 31 27;
+  --ink-2: #44524e;
+  --muted: #62706b;
+  --line: #e3e9e6;
+  --line-strong: #cbd6d1;
+
+  --brand: #0c6b56;
+  --brand-rgb: 12 107 86;
+  --brand-600: #0a5a48;
+  --brand-700: #084a3c;
+  --brand-100: #d5e8e2;
+  --brand-50: #edf5f2;
+  /* Заливка главной кнопки: белый текст читается на любом её участке */
+  --brand-grad: linear-gradient(135deg, #0f7b63, #0a5a48);
+
+  /* Золото: -700 — для текста на белом, остальное — украшения */
+  --accent: #b98a3c;
+  --accent-700: #85601c;
+  --accent-300: #d8b56d;
+  --accent-rgb: 216 181 109;
+  --accent-50: #faf4e6;
+  --accent-line: #ecdcb6;
+
+  --deep: #0a5646;
+  --deep-700: #063a2f;
+  --deep-900: #04271f;
+  --deep-rgb: 4 39 31;
+  /* Текст на тёмных блоках: основной и приглушённый */
+  --on-deep: #dbe6e3;
+  --on-deep-2: #a9bdb9;
+
+  /* Форма: прямоугольники с небольшим скруглением, без теней — только тонкая линия */
+  --r-btn: 14px;
+  --r-btn-s: 12px;
+  --r-card: 20px;
+  --r-field: 12px;
+  --r-chip: 10px;
+  --r-tile: 14px;
+  --r-avatar: 14px;
+  --r-panel: 36px;
+  --avatar-bg: var(--brand-50);
+  --card-shadow: none;
+  /* Орнамент есть только в зелёном оформлении: 1 — показать ленту, 0 — спрятать */
+  --orn-show: 1;
+  /* Еле заметный узор из тех же рогов для тёмных блоков */
+  --pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='84' height='54' viewBox='-12 -12 84 54'%3E%3Cg fill='none' stroke='%23d8b56d' stroke-opacity='.11' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M30 22C30 12 22 5 13 5C6 5 1 10 1 16C1 21 5 25 10 25C14 25 17 22 17 18C17 15.5 15 13.5 12.5 13.5M30 22C30 12 38 5 47 5C54 5 59 10 59 16C59 21 55 25 50 25C46 25 43 22 43 18C43 15.5 45 13.5 47.5 13.5M30 22L30 29'/%3E%3C/g%3E%3Cpath fill='%23d8b56d' fill-opacity='.11' d='M30 0L33.5 4L30 8L26.5 4Z'/%3E%3C/svg%3E");
+  --h-weight: 700;
+  --h-track: -0.04em;
+  --eyebrow-color: var(--accent-700);
+  --eyebrow-rule: 2.1rem;
+  --eyebrow-track: 0.16em;
+  --eyebrow-weight: 800;
+
+  /* Сцена: небо, три ряда гор, светило и металл колец (доли от 0 до 1 для WebGL) */
+  --scene-sky: linear-gradient(165deg, #0f7b63 0%, #0a5646 48%, #063a2f 100%);
+  --scene-far: #16806a;
+  --scene-mid: #0b5a49;
+  --scene-near: #063a2e;
+  --scene-snow: #f2f8f5;
+  --scene-orb: radial-gradient(circle at 40% 40%, #f3dba2, #d8b56d);
+  --scene-orb-rgb: 216 181 109;
+  --scene-metal: 1 0.8 0.42;
+  /* Кружок-образец в переключателе оформления */
+  --swatch-emerald: linear-gradient(135deg, #0f7b63 50%, #d8b56d 50%);
+  --swatch-rose: linear-gradient(135deg, #e2503c 50%, #d6336c 50%);
+}
+
+/* ── Розовое оформление: коралл и роза, круглые кнопки, мягкие тени ───────── */
+:root[data-theme='rose'] {
+  --paper-2: #f6f7fa;
+  --ink: #131722;
+  --ink-rgb: 19 23 34;
+  --ink-2: #4a5162;
+  --muted: #6a7284;
+  --line: #eceef3;
+  --line-strong: #d5d9e2;
+
+  --brand: #d0305f;
+  --brand-rgb: 208 48 95;
+  --brand-600: #b9264f;
+  --brand-700: #9c1d41;
+  --brand-100: #ffd9e2;
+  --brand-50: #fff1f3;
+  --brand-grad: linear-gradient(135deg, #d63d30, #d6336c);
+
+  --accent: #f0764e;
+  --accent-700: #b3401d;
+  --accent-300: #ffb59c;
+  --accent-rgb: 255 181 156;
+  --accent-50: #fff3ef;
+  --accent-line: #ffd9cc;
+
+  --deep: #5a1a3a;
+  --deep-700: #43122b;
+  --deep-900: #2b0b1c;
+  --deep-rgb: 43 11 28;
+  --on-deep: #f3e1e8;
+  --on-deep-2: #cdaebb;
+
+  --r-btn: 999px;
+  --r-btn-s: 999px;
+  --r-card: 22px;
+  --r-field: 14px;
+  --r-chip: 999px;
+  --r-tile: 16px;
+  --r-avatar: 50%;
+  --r-panel: 40px;
+  --avatar-bg: linear-gradient(135deg, #ffe9e2, #ffdbe6);
+  --card-shadow: var(--shadow-1);
+  --orn-show: 0;
+  --pattern: none;
+  /* Справка в розовом оформлении — на нейтральной подложке: розовая читалась бы как ошибка */
+  --info-bg: #f6f7fa;
+  --info-line: #e2e5ec;
+  --h-weight: 800;
+  --h-track: -0.045em;
+  --eyebrow-color: var(--brand);
+  --eyebrow-rule: 0rem;
+  --eyebrow-track: 0.08em;
+  --eyebrow-weight: 700;
+
+  --scene-sky: linear-gradient(170deg, #e2503c 0%, #d6336c 46%, #6f1a4a 100%);
+  --scene-far: #c9426f;
+  --scene-mid: #8a2156;
+  --scene-near: #52133a;
+  --scene-snow: #ffe9df;
+  --scene-orb: radial-gradient(circle at 40% 40%, #fff6d8, #ffc98a);
+  --scene-orb-rgb: 255 214 170;
+  --scene-metal: 1 0.74 0.64;
 }

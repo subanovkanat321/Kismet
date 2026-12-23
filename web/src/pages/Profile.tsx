@@ -227,7 +227,7 @@ export default function Profile() {
             <span>{t('profile.readOnly')}</span>
           </p>
         )}
-        {profile.access === 'REPRESENTATIVE_EDIT' && <p className="callout gold">{t('profile.relatives.limitedNote')}</p>}
+        {profile.access === 'REPRESENTATIVE_EDIT' && <p className="callout accent">{t('profile.relatives.limitedNote')}</p>}
         {profile.status === 'SUBMITTED' && (
           <p className="callout warn">
             <Lock aria-hidden="true" />

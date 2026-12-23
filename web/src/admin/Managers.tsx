@@ -52,7 +52,7 @@ export default function Managers() {
           <ul className="rows">
             {staff?.map((member) => (
               <li key={member.id}>
-                <span className="icon-badge teal">
+                <span className="icon-badge deep">
                   <UserRound aria-hidden="true" />
                 </span>
                 <span>

@@ -30,7 +30,7 @@ interface Detail {
 }
 
 const outcomes = ['YES', 'THINKING', 'NO_ANSWER', 'NO', 'PRESSURE'] as const
-const outcomeLook = { YES: 'teal', THINKING: '', NO_ANSWER: '', NO: '', PRESSURE: 'danger-text' } as const
+const outcomeLook = { YES: 'deep', THINKING: '', NO_ANSWER: '', NO: '', PRESSURE: 'danger-text' } as const
 const followups = ['CONTINUING', 'ENGAGED', 'ENDED'] as const
 const taskIcon = { CALL: PhoneCall, FOLLOWUP: PhoneCall, ESCALATED: Scale } as const
 
@@ -107,7 +107,7 @@ export default function PairTasks() {
               ].filter(Boolean)
               return (
                 <li key={key(task)} className={task.overdue ? 'overdue' : undefined}>
-                  <span className={`icon-badge ${task.task === 'ESCALATED' ? 'gold' : ''}`}>
+                  <span className={`icon-badge ${task.task === 'ESCALATED' ? 'accent' : ''}`}>
                     <Icon aria-hidden="true" />
                   </span>
                   <div>
@@ -125,14 +125,14 @@ export default function PairTasks() {
                     </span>
                   </div>
                   {!opened && (
-                    <button className="button small teal" type="button" onClick={() => void open(task)}>
+                    <button className="button small deep" type="button" onClick={() => void open(task)}>
                       {t('adminPairs.open')}
                     </button>
                   )}
                   {opened && (
                     <div className="task-more stack">
                       <div className="contact">
-                        <span className="icon-badge teal">
+                        <span className="icon-badge deep">
                           <UserRound aria-hidden="true" />
                         </span>
                         <div>
@@ -146,7 +146,7 @@ export default function PairTasks() {
                           </a>
                         )}
                       </div>
-                      {detail.relativeStarted && <p className="callout gold">{t('adminPairs.relativeStarted')}</p>}
+                      {detail.relativeStarted && <p className="callout accent">{t('adminPairs.relativeStarted')}</p>}
                       {task.task === 'CALL' && (
                         <>
                           <p className="callout">{t('adminPairs.script')}</p>
@@ -201,7 +201,7 @@ export default function PairTasks() {
                         <div className="stack tight" role="group" aria-label={t('adm.pairs.chief')}>
                           <span className="field-label">{t('adm.pairs.chief')}</span>
                           <span className="actions">
-                            <button className="button small teal" type="button" disabled={busy} onClick={() => void send('resolve', { resume: true })}>
+                            <button className="button small deep" type="button" disabled={busy} onClick={() => void send('resolve', { resume: true })}>
                               {t('adminPairs.resume')}
                             </button>
                             <button className="button small danger-text" type="button" disabled={busy} onClick={() => void send('resolve', { resume: false })}>

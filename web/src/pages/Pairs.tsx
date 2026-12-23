@@ -10,7 +10,7 @@ import { MatchTopics } from './Candidates'
 // Сколько шагов пути пройдено на каждой стадии: интерес → звонок менеджера → телефон открыт
 const stepsDone: Record<PairStage, number> = { CALLING: 1, PAUSED: 1, ESCALATED: 1, INTRODUCED: 3, ENGAGED: 3, CLOSED: 0 }
 const stageTone: Record<PairStage, string> = {
-  CALLING: 'teal',
+  CALLING: 'deep',
   PAUSED: 'warn',
   ESCALATED: 'warn',
   INTRODUCED: 'ok',
@@ -121,7 +121,7 @@ export default function Pairs() {
                 </div>
               )}
               {pair.phone && (
-                <p className="callout gold">
+                <p className="callout accent">
                   <ShieldAlert aria-hidden="true" />
                   <span>{t('pairs.safety')}</span>
                 </p>

@@ -175,7 +175,7 @@ export default function Photos() {
               <ul className="rows">
                 {views.map((view) => (
                   <li key={`${view.kind}-${view.viewerNumber}-${view.at}`}>
-                    <span className={`icon-badge ${view.kind === 'MANAGER' ? 'teal' : 'gold'}`}>
+                    <span className={`icon-badge ${view.kind === 'MANAGER' ? 'deep' : 'accent'}`}>
                       {view.kind === 'MANAGER' ? <ShieldCheck /> : <UserRound />}
                     </span>
                     <span>

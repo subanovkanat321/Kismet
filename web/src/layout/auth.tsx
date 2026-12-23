@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import heroArt from '../assets/hero.svg'
 import { Ornament } from '../brand'
+import { SceneBackdrop } from '../scene'
 
-/** Страница входа или регистрации: слева форма, справа (на широком экране) картинка с мыслью сервиса. */
+/** Страница входа или регистрации: слева форма, справа (на широком экране) картина с мыслью сервиса. */
 export function AuthShell(props: { title: string; lead?: ReactNode; quote: string; children: ReactNode }) {
   return (
     <div className="auth">
@@ -16,7 +16,7 @@ export function AuthShell(props: { title: string; lead?: ReactNode; quote: strin
         </div>
       </section>
       <aside className="auth-art on-dark">
-        <img src={heroArt} alt="" />
+        <SceneBackdrop />
         <blockquote>
           <Ornament />
           <p>{props.quote}</p>

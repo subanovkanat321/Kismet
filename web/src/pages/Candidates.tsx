@@ -51,7 +51,7 @@ function Waiting({ gate }: { gate: CandidatesView['gate'] }) {
   return (
     <section className="card gate">
       <div className="row" style={{ justifyContent: 'flex-start' }}>
-        <span className="icon-badge gold">
+        <span className="icon-badge accent">
           <Hourglass />
         </span>
         <p style={{ flex: 1 }}>{t('match.waiting', gate)}</p>
@@ -172,7 +172,7 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
           <ul className="rows">
             {pending.pending.map((item) => (
               <li key={item.profileNumber}>
-                <span className="icon-badge gold">
+                <span className="icon-badge accent">
                   <Hourglass />
                 </span>
                 <span>{t('match.pendingItem', { id: item.profileNumber, date: dateText(item.expiresAt) })}</span>

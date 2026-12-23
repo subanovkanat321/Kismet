@@ -220,7 +220,7 @@ function AdminLogin({ onDone }: { onDone: (me: AdminMe) => void }) {
   return (
     <Gate>
       <form className="card stack admin-gate-card" onSubmit={(event) => void submit(event)}>
-        <span className="icon-badge teal">
+        <span className="icon-badge deep">
           <ShieldCheck aria-hidden="true" />
         </span>
         <h1>{t('admin.loginTitle')}</h1>
@@ -312,14 +312,14 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
   return (
     <Gate>
       <form className="card stack admin-gate-card" onSubmit={(event) => void confirm(event)}>
-        <span className="icon-badge teal">
+        <span className="icon-badge deep">
           <Smartphone aria-hidden="true" />
         </span>
         <h1>{t('admin.setupTitle')}</h1>
         <p className="note">{t('admin.setupLead')}</p>
         <h2 className="step-title">{t('adm.setupStep1')}</h2>
         {!secret && (
-          <button className="button teal" type="button" onClick={() => void start()}>
+          <button className="button deep" type="button" onClick={() => void start()}>
             {t('admin.setupStart')}
           </button>
         )}

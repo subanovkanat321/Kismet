@@ -108,7 +108,7 @@ export default function Register() {
           />
         </div>
         {profileText && (
-          <fieldset className="callout gold consent-box">
+          <fieldset className="callout accent consent-box">
             <legend className="visually-hidden">{t('register.consent')}</legend>
             <Check
               label={i18n.language === 'ky' ? profileText.textKy : profileText.textRu}

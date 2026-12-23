@@ -64,7 +64,7 @@ export default function Home() {
           </h1>
           <p className="hero-lead">{t('landing.heroLead')}</p>
           <div className="actions">
-            <Link className="button gold large" to="/register">
+            <Link className="button light large" to="/register">
               {t('home.register')}
               <ArrowRight />
             </Link>
@@ -159,7 +159,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="band sand">
+      <section className="band soft">
         <div className="container">
           <Reveal className="kin on-dark">
             <p className="eyebrow">{t('landing.kinEyebrow')}</p>
@@ -187,7 +187,7 @@ export default function Home() {
           <div className="cards four">
             {safety.map(([key, Icon]) => (
               <article key={key}>
-                <span className="icon-badge teal">
+                <span className="icon-badge deep">
                   <Icon />
                 </span>
                 <h3>{t(`landing.safety.${key}.title`)}</h3>
@@ -198,7 +198,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="band sand" id="faq">
+      <section className="band soft" id="faq">
         <div className="container narrow">
           <Reveal className="band-head center">
             <p className="eyebrow">{t('landing.faqEyebrow')}</p>
@@ -223,7 +223,7 @@ export default function Home() {
           <h2>{t('landing.ctaTitle')}</h2>
           <p>{t('landing.ctaLead')}</p>
           <div className="actions">
-            <Link className="button gold large" to="/register">
+            <Link className="button light large" to="/register">
               {t('home.register')}
             </Link>
             <Link className="button glass large" to="/login">

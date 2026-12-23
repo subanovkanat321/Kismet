@@ -17,6 +17,7 @@ import { languages, type Language } from './i18n'
 import { ky } from './i18n/ky'
 import { ru } from './i18n/ru'
 import { ageKey, dateText, waitText } from './text'
+import { setTheme, themes, useTheme } from './theme'
 
 /**
  * Текст ошибки для человека: по коду с сервера, на выбранном языке. Берём прямо из словаря,
@@ -172,6 +173,32 @@ export function LanguageSwitch() {
   )
 }
 
+/**
+ * Переключатель оформления: зелёное или розовое. Выбор хранится на устройстве (см. theme.ts).
+ * compact — только кружки-образцы без подписей: для подвала и шапки панели менеджера.
+ */
+export function ThemeSwitch({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation()
+  const theme = useTheme()
+  return (
+    <div role="group" aria-label={t('theme.title')} className={`theme-switch ${compact ? 'compact' : ''}`}>
+      {themes.map((item) => (
+        <button
+          key={item}
+          type="button"
+          aria-pressed={theme === item}
+          aria-label={compact ? t(`theme.${item}`) : undefined}
+          title={compact ? t(`theme.${item}`) : undefined}
+          onClick={() => setTheme(item)}
+        >
+          <i className={item} aria-hidden="true" />
+          {!compact && t(`theme.${item}`)}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** Словарь анкеты на выбранном языке — для ключей с точками и для списков вариантов. */
 export function useProfileTexts() {
   const { i18n } = useTranslation()
@@ -219,12 +246,48 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title?: stri
   )
 }
 
-/** Кольцо с процентом совпадения. */
+/**
+ * true, когда элемент хотя бы раз попал в окно браузера. Там, где браузер не умеет за этим
+ * следить (старые браузеры, тесты), — сразу true: содержимое не должно остаться невидимым.
+ */
+export function useSeen<T extends Element>(rootMargin = '0px 0px -8% 0px') {
+  const element = useRef<T>(null)
+  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined')
+
+  useEffect(() => {
+    const node = element.current
+    if (!node || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setSeen(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [rootMargin])
+
+  return [element, seen] as const
+}
+
+/** Какую часть окружности занимает цветной кончик дуги в кольце. */
+const RING_TIP = 0.07
+
+/**
+ * Кольцо с процентом совпадения. Дуга дорисовывается, когда кольцо попадает в окно; её кончик
+ * окрашен цветом украшений. Само число не анимируется: его читает программа чтения с экрана.
+ */
 export function Ring({ percent, size = 88, label }: { percent: number; size?: number; label: string }) {
+  const [element, seen] = useSeen<HTMLSpanElement>('0px')
   const radius = 42
   const length = 2 * Math.PI * radius
+  const drawn = seen ? Math.max(0, Math.min(100, percent)) / 100 : 0
+  const tip = Math.min(RING_TIP, drawn)
   return (
-    <span className="ring" style={{ '--ring-size': `${size}px` } as never} role="img" aria-label={label}>
+    <span ref={element} className="ring" style={{ '--ring-size': `${size}px` } as never} role="img" aria-label={label}>
       <svg viewBox="0 0 100 100" aria-hidden="true">
         <circle className="track" cx="50" cy="50" r={radius} fill="none" strokeWidth="8" />
         <circle
@@ -235,7 +298,19 @@ export function Ring({ percent, size = 88, label }: { percent: number; size?: nu
           fill="none"
           strokeWidth="8"
           strokeDasharray={length}
-          strokeDashoffset={length * (1 - Math.max(0, Math.min(100, percent)) / 100)}
+          strokeDashoffset={length * (1 - drawn)}
+        />
+        {/* Кончик дуги: короткий штрих, сдвинутый к её концу */}
+        <circle
+          className="tip"
+          cx="50"
+          cy="50"
+          r={radius}
+          fill="none"
+          strokeWidth="8"
+          strokeDasharray={`${length * tip} ${length}`}
+          strokeDashoffset={-length * (drawn - tip)}
+          opacity={drawn > 0 ? 1 : 0}
         />
       </svg>
       <b aria-hidden="true">
@@ -246,29 +321,19 @@ export function Ring({ percent, size = 88, label }: { percent: number; size?: nu
   )
 }
 
-/** Блок плавно появляется, когда до него долистали. Без JavaScript или анимаций он просто виден. */
-export function Reveal({ children, className = '' }: { children: ReactNode; className?: string }) {
-  const element = useRef<HTMLDivElement>(null)
-  const [shown, setShown] = useState(typeof IntersectionObserver === 'undefined')
-
-  useEffect(() => {
-    const node = element.current
-    if (!node || typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShown(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '0px 0px -8% 0px' },
-    )
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [])
-
+/**
+ * Блок плавно появляется, когда до него долистали. delay — задержка в миллисекундах: соседние
+ * блоки появляются по очереди. Вид появления задаёт класс (например, rise — «встаёт» из глубины).
+ * Без JavaScript-наблюдателя или при выключенных анимациях блок просто виден.
+ */
+export function Reveal({ children, className = '', delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
+  const [element, seen] = useSeen<HTMLDivElement>()
   return (
-    <div ref={element} className={`reveal ${shown ? 'shown' : ''} ${className}`}>
+    <div
+      ref={element}
+      className={`reveal ${seen ? 'shown' : ''} ${className}`}
+      style={delay ? ({ '--delay': `${delay}ms` } as never) : undefined}
+    >
       {children}
     </div>
   )

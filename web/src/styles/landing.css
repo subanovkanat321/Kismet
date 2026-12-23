@@ -30,7 +30,7 @@
   inset: 0;
   z-index: -1;
   content: '';
-  background: linear-gradient(180deg, rgb(11 32 31 / 0%) calc(100% - 24rem), rgb(11 32 31 / 35%) calc(100% - 21rem), rgb(11 32 31 / 0%) calc(100% - 15rem));
+  background: linear-gradient(180deg, rgb(var(--deep-rgb) / 0%) calc(100% - 24rem), rgb(var(--deep-rgb) / 35%) calc(100% - 21rem), rgb(var(--deep-rgb) / 0%) calc(100% - 15rem));
 }
 
 .hero-body {
@@ -49,7 +49,7 @@
 
 .hero h1 em {
   font-style: italic;
-  color: var(--gold-300);
+  color: var(--accent-300);
 }
 
 .hero-lead {
@@ -74,7 +74,7 @@
   flex: none;
   width: 1rem;
   height: 1rem;
-  color: var(--gold-300);
+  color: var(--accent-300);
 }
 
 @media (min-width: 56rem) {
@@ -85,8 +85,8 @@
 
   .hero::before {
     background:
-      linear-gradient(90deg, rgb(11 32 31 / 90%) 0%, rgb(11 32 31 / 62%) 38%, rgb(11 32 31 / 0%) 68%),
-      linear-gradient(180deg, rgb(11 32 31 / 55%) 0%, rgb(11 32 31 / 0%) 30%);
+      linear-gradient(90deg, rgb(var(--deep-rgb) / 90%) 0%, rgb(var(--deep-rgb) / 62%) 38%, rgb(var(--deep-rgb) / 0%) 68%),
+      linear-gradient(180deg, rgb(var(--deep-rgb) / 55%) 0%, rgb(var(--deep-rgb) / 0%) 30%);
   }
 
   .hero-body {
@@ -134,7 +134,7 @@
   font-size: clamp(2rem, 1.5rem + 2vw, 2.9rem);
   font-weight: 700;
   line-height: 1;
-  color: var(--wine);
+  color: var(--brand);
 }
 
 .trust dt small {
@@ -180,7 +180,7 @@
 
 .band.dark {
   color: #dbe6e3;
-  background-color: var(--teal-900);
+  background-color: var(--deep-900);
   background-image: var(--pattern);
 }
 
@@ -248,7 +248,7 @@
   font-size: 3.2rem;
   font-weight: 700;
   line-height: 1;
-  color: var(--gold-300);
+  color: var(--accent-300);
   content: counter(how, decimal-leading-zero);
   opacity: 0.75;
 }
@@ -281,13 +281,13 @@
   align-content: start;
   padding: 1.5rem;
   background: rgb(255 255 255 / 5%);
-  border: 1px solid rgb(227 199 141 / 24%);
+  border: 1px solid rgb(var(--accent-rgb) / 24%);
   border-radius: var(--radius-l);
 }
 
 .principles .icon-badge {
-  color: var(--gold-300);
-  background: rgb(227 199 141 / 14%);
+  color: var(--accent-300);
+  background: rgb(var(--accent-rgb) / 14%);
 }
 
 .principles p {
@@ -344,7 +344,7 @@
   width: 1.25rem;
   height: 1.25rem;
   margin-top: 0.18rem;
-  color: var(--teal);
+  color: var(--deep);
 }
 
 /* Пример карточки совпадения */
@@ -361,7 +361,7 @@
   inset: 1.25rem 1rem -0.8rem 1rem;
   z-index: 0;
   content: '';
-  background: var(--gold-300);
+  background: var(--accent-300);
   border-radius: var(--radius-l);
   opacity: 0.45;
   transform: rotate(1.5deg);
@@ -396,8 +396,8 @@
   overflow: hidden;
   color: #f5e9ea;
   background:
-    linear-gradient(135deg, rgb(79 18 28 / 96%), rgb(123 30 43 / 92%)),
-    var(--wine);
+    linear-gradient(135deg, rgb(var(--brand-rgb) / 96%), rgb(var(--brand-rgb) / 92%)),
+    var(--brand);
   border-radius: var(--radius-l);
   box-shadow: var(--shadow-2);
 }
@@ -427,7 +427,7 @@
 }
 
 .kin .ticks svg {
-  color: var(--gold-300);
+  color: var(--accent-300);
 }
 
 /* Данные и безопасность */
@@ -500,8 +500,8 @@
   height: 0.6rem;
   margin-right: 0.25rem;
   content: '';
-  border-right: 2px solid var(--wine);
-  border-bottom: 2px solid var(--wine);
+  border-right: 2px solid var(--brand);
+  border-bottom: 2px solid var(--brand);
   transform: rotate(45deg) translate(-2px, -2px);
   transition: transform 0.2s;
 }
@@ -521,7 +521,7 @@
   overflow: hidden;
   color: #fff;
   text-align: center;
-  background: var(--teal-900);
+  background: var(--deep-900);
   isolation: isolate;
 }
 
@@ -540,7 +540,7 @@
   inset: 0;
   z-index: -1;
   content: '';
-  background: linear-gradient(180deg, rgb(11 32 31 / 88%) 0%, rgb(11 32 31 / 60%) 55%, rgb(11 32 31 / 20%) 100%);
+  background: linear-gradient(180deg, rgb(var(--deep-rgb) / 88%) 0%, rgb(var(--deep-rgb) / 60%) 55%, rgb(var(--deep-rgb) / 20%) 100%);
 }
 
 .cta .container {
@@ -588,7 +588,7 @@
   padding: 1.1rem 1.25rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-left: 4px solid var(--wine);
+  border-left: 4px solid var(--brand);
   border-radius: var(--radius);
 }
 
@@ -635,5 +635,5 @@
   flex: none;
   width: 1.1rem;
   height: 1.1rem;
-  color: var(--gold-300);
+  color: var(--accent-300);
 }

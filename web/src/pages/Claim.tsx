@@ -98,7 +98,7 @@ export default function Claim() {
               <Check label={t('register.adult')} checked={adult} onChange={(e) => setAdult(e.target.checked)} required />
               <Check label={t('register.notMarried')} checked={notMarried} onChange={(e) => setNotMarried(e.target.checked)} required />
             </div>
-            <div className="callout gold consent-box">
+            <div className="callout accent consent-box">
               <Check
                 label={consent ? (i18n.language === 'ky' ? consent.textKy : consent.textRu) : t('purpose.PROFILE')}
                 checked={agreed}

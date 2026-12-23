@@ -1,0 +1,66 @@
+/* Картина сайта: небо, светило и горы (см. src/scene.tsx). Краски задаёт оформление:
+   в зелёном это горы на рассвете, в розовом — на закате. */
+
+.mountains .far {
+  fill: var(--scene-far);
+}
+
+.mountains .snow {
+  fill: var(--scene-snow);
+  opacity: 0.92;
+}
+
+.mountains .mid {
+  fill: var(--scene-mid);
+}
+
+.mountains .near {
+  fill: var(--scene-near);
+}
+
+/* Фон тёмного блока */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--scene-sky);
+}
+
+.backdrop-orb {
+  position: absolute;
+  top: 16%;
+  right: 14%;
+  width: 5.4rem;
+  height: 5.4rem;
+  background: var(--scene-orb);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.4rem rgb(var(--scene-orb-rgb) / 12%),
+    0 0 0 3.1rem rgb(var(--scene-orb-rgb) / 6%),
+    0 0 5rem 1rem rgb(var(--scene-orb-rgb) / 30%);
+  animation: orb-breathe 7s ease-in-out infinite;
+}
+
+.backdrop .mountains {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  width: 100%;
+  height: min(62%, 30rem);
+}
+
+@keyframes orb-breathe {
+  50% {
+    box-shadow:
+      0 0 0 1.9rem rgb(var(--scene-orb-rgb) / 10%),
+      0 0 0 4.2rem rgb(var(--scene-orb-rgb) / 4%),
+      0 0 6.5rem 1.6rem rgb(var(--scene-orb-rgb) / 36%);
+  }
+}
+
+/* Разделитель: в зелёном оформлении — бараний рог, в розовом — два кольца на линии */
+:root[data-theme='rose'] .ornament .orn-horn,
+:root:not([data-theme='rose']) .ornament .orn-rings {
+  display: none;
+}

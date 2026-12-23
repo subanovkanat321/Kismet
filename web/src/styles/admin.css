@@ -24,7 +24,7 @@
   align-items: center;
   padding: 0.7rem var(--gutter) 0;
   color: #e3ecea;
-  background-color: var(--teal-900);
+  background-color: var(--deep-900);
   background-image: var(--pattern);
 }
 
@@ -43,7 +43,7 @@
   font-family: var(--font-body);
   font-size: 0.66rem;
   font-weight: 700;
-  color: var(--gold-300);
+  color: var(--accent-300);
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
@@ -110,9 +110,9 @@
 }
 
 .admin-nav .badge.count {
-  color: var(--teal-900);
-  background: var(--gold-300);
-  border-color: var(--gold-300);
+  color: var(--deep-900);
+  background: var(--accent-300);
+  border-color: var(--accent-300);
 }
 
 .admin-who {
@@ -190,7 +190,7 @@
   }
 
   .admin-nav a[aria-current='page'] {
-    box-shadow: inset 3px 0 0 var(--gold-300);
+    box-shadow: inset 3px 0 0 var(--accent-300);
   }
 
   .admin-nav .badge.count {
@@ -238,9 +238,9 @@
   display: grid;
   grid-template-rows: auto 1fr;
   min-height: 100dvh;
-  background-color: var(--teal-900);
+  background-color: var(--deep-900);
   background-image:
-    radial-gradient(60rem 30rem at 50% -10%, rgb(184 138 62 / 24%), transparent 60%), var(--pattern);
+    radial-gradient(60rem 30rem at 50% -10%, rgb(var(--accent-rgb) / 24%), transparent 60%), var(--pattern);
 }
 
 .admin-gate > header {
@@ -293,8 +293,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.9rem 1rem;
-  background: var(--gold-50);
-  border: 1px dashed var(--gold);
+  background: var(--accent-50);
+  border: 1px dashed var(--accent);
   border-radius: var(--radius);
 }
 
@@ -338,7 +338,7 @@
 
 a.stat:hover {
   color: var(--ink);
-  border-color: var(--gold-300);
+  border-color: var(--accent-300);
   box-shadow: var(--shadow-2);
   transform: translateY(-2px);
 }
@@ -357,7 +357,7 @@ a.stat:hover {
   flex: none;
   width: 1rem;
   height: 1rem;
-  color: var(--gold-700);
+  color: var(--accent-700);
 }
 
 /* Число — тем же шрифтом, что и весь текст панели: заголовочный шрифт здесь читался бы как украшение */
@@ -656,7 +656,7 @@ p.task-more > span {
   gap: 0.75rem 1rem;
   align-items: center;
   padding: 0.9rem 1rem;
-  background: var(--teal-50);
+  background: var(--brand-50);
   border: 1px solid var(--info-line);
   border-radius: var(--radius);
 }
@@ -699,13 +699,13 @@ p.task-more > span {
   font-size: 0.75rem;
   font-weight: 600;
   color: #fff;
-  background: rgb(20 12 8 / 66%);
+  background: rgb(var(--ink-rgb) / 66%);
   border-radius: var(--radius-pill);
 }
 
 /* Селфи выделено рамкой: с ним сверяют остальные фото */
 .review-photos .selfie {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -832,8 +832,8 @@ p.task-more > span {
   height: 0.6rem;
   margin: 0 0.25rem 0 auto;
   content: '';
-  border-right: 2px solid var(--wine);
-  border-bottom: 2px solid var(--wine);
+  border-right: 2px solid var(--brand);
+  border-bottom: 2px solid var(--brand);
   transform: rotate(45deg) translate(-2px, -2px);
   transition: transform 0.2s;
 }

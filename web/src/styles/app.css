@@ -4,7 +4,7 @@
 .journey {
   gap: 1.5rem;
   background:
-    radial-gradient(120% 140% at 100% 0%, rgb(227 199 141 / 28%), transparent 55%),
+    radial-gradient(120% 140% at 100% 0%, rgb(var(--accent-rgb) / 28%), transparent 55%),
     var(--surface);
 }
 
@@ -64,14 +64,14 @@
 }
 
 .quick a:hover {
-  background: var(--gold-50);
-  border-color: var(--gold-300);
+  background: var(--accent-50);
+  border-color: var(--accent-300);
 }
 
 .quick a svg {
   width: 1.25rem;
   height: 1.25rem;
-  color: var(--wine);
+  color: var(--brand);
 }
 
 .quick a progress {
@@ -111,7 +111,7 @@
 
 .tile:hover {
   color: var(--ink);
-  border-color: var(--gold-300);
+  border-color: var(--accent-300);
   box-shadow: var(--shadow-2);
   transform: translateY(-2px);
 }
@@ -231,7 +231,7 @@
 .match h4 {
   font-size: 0.78rem;
   font-weight: 700;
-  color: var(--gold-700);
+  color: var(--accent-700);
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
@@ -254,7 +254,7 @@
   width: 0.4rem;
   height: 0.4rem;
   content: '';
-  background: var(--gold);
+  background: var(--accent);
   transform: rotate(45deg);
 }
 
@@ -352,7 +352,7 @@
 .report h4 svg {
   width: 1.1rem;
   height: 1.1rem;
-  color: var(--wine);
+  color: var(--brand);
 }
 
 /* ── Списки строк: значок, текст, дата ─────────────────── */
@@ -473,8 +473,8 @@
 }
 
 .section-nav a:hover {
-  color: var(--wine);
-  border-color: var(--gold-300);
+  color: var(--brand);
+  border-color: var(--accent-300);
 }
 
 .section-nav a b {
@@ -483,19 +483,19 @@
   width: 1.5rem;
   height: 1.5rem;
   font-size: 0.75rem;
-  color: var(--gold-700);
-  background: var(--gold-50);
+  color: var(--accent-700);
+  background: var(--accent-50);
   border-radius: 50%;
 }
 
 .section-nav a[aria-current] {
   color: #fff;
-  background: var(--teal);
-  border-color: var(--teal);
+  background: var(--deep);
+  border-color: var(--deep);
 }
 
 .section-nav a[aria-current] b {
-  color: var(--teal);
+  color: var(--deep);
   background: #fff;
 }
 
@@ -542,14 +542,14 @@
   }
 
   .section-nav a[aria-current] {
-    color: var(--teal);
-    background: var(--teal-50);
+    color: var(--deep);
+    background: var(--brand-50);
     border-color: transparent;
   }
 
   .section-nav a[aria-current] b {
     color: #fff;
-    background: var(--teal);
+    background: var(--deep);
   }
 }
 
@@ -568,8 +568,8 @@
   font-family: var(--font-body);
   font-size: 0.95rem;
   font-weight: 700;
-  color: var(--wine);
-  background: var(--wine-50);
+  color: var(--brand);
+  background: var(--brand-50);
   border-radius: 50%;
 }
 
@@ -586,7 +586,7 @@
   gap: 0.75rem;
   align-items: center;
   padding: 1rem;
-  background: var(--gold-50);
+  background: var(--accent-50);
   border: 1px dashed #dcc48f;
   border-radius: var(--radius);
 }
@@ -594,7 +594,7 @@
 .consent-prompt > svg {
   width: 1.25rem;
   height: 1.25rem;
-  color: var(--gold-700);
+  color: var(--accent-700);
 }
 
 .consent-prompt > div {
@@ -623,7 +623,7 @@
 
 .submit-card {
   background:
-    radial-gradient(120% 140% at 100% 0%, rgb(227 199 141 / 26%), transparent 55%),
+    radial-gradient(120% 140% at 100% 0%, rgb(var(--accent-rgb) / 26%), transparent 55%),
     var(--surface);
   border-color: #e8d7b0;
 }
@@ -686,7 +686,7 @@
   width: 1.3rem;
   height: 1.3rem;
   margin-top: 0.1rem;
-  color: var(--teal);
+  color: var(--deep);
 }
 
 .question.answered {
@@ -723,18 +723,18 @@
   width: 1.15rem;
   height: 1.15rem;
   margin: 0;
-  accent-color: var(--teal);
+  accent-color: var(--deep);
 }
 
 .option:has(input:checked) {
   font-weight: 600;
-  color: var(--teal-700);
-  background: var(--teal-50);
-  border-color: var(--teal);
+  color: var(--deep-700);
+  background: var(--brand-50);
+  border-color: var(--deep);
 }
 
 .option:has(input:focus-visible) {
-  outline: 2px solid var(--gold-700);
+  outline: 2px solid var(--accent-700);
   outline-offset: 2px;
 }
 
@@ -794,7 +794,7 @@
   height: 2.25rem;
   color: #fff;
   cursor: pointer;
-  background: rgb(20 12 8 / 62%);
+  background: rgb(var(--ink-rgb) / 62%);
   border: 0;
   border-radius: 50%;
   backdrop-filter: blur(4px);
@@ -819,10 +819,10 @@
   padding: 0.5rem;
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--wine);
+  color: var(--brand);
   text-align: center;
   cursor: pointer;
-  background: var(--wine-50);
+  background: var(--brand-50);
   border: 1.5px dashed #d9a9ae;
   border-radius: var(--radius);
   transition: background-color 0.15s;
@@ -845,7 +845,7 @@
 }
 
 .photo-add:focus-within {
-  outline: 2px solid var(--gold-700);
+  outline: 2px solid var(--accent-700);
   outline-offset: 2px;
 }
 
