@@ -1,0 +1,53 @@
+package kg.kismet;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import java.time.Duration;
+import java.time.Instant;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+
+/**
+ * Фоновая работа упала — в лог идёт класс ошибки и место в коде, но не её текст: в тексте ошибки
+ * базы бывают личные данные. Проверяем настоящие пулы приложения, а не обработчики по отдельности:
+ * важно, что обработчики к ним подключены.
+ */
+@IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
+class BackgroundErrorsTests {
+
+	@Autowired
+	FailingBackgroundWork work;
+
+	@Autowired
+	ThreadPoolTaskScheduler scheduler;
+
+	@Test
+	void failedEventHandlerIsLoggedWithoutExceptionText(CapturedOutput output) {
+		work.failInBackground();
+
+		await().atMost(Duration.ofSeconds(10))
+			.untilAsserted(() -> assertThat(output.getAll())
+				.contains("Ошибка в фоновом обработчике FailingBackgroundWork.failInBackground: java.lang.IllegalStateException"));
+		assertThat(output.getAll()).doesNotContain(FailingBackgroundWork.SECRET);
+	}
+
+	@Test
+	void failedScheduledTaskIsLoggedWithoutExceptionText(CapturedOutput output) {
+		scheduler.schedule(() -> {
+			throw new IllegalStateException(FailingBackgroundWork.SECRET);
+		}, Instant.now());
+
+		await().atMost(Duration.ofSeconds(10))
+			.untilAsserted(() -> assertThat(output.getAll())
+				.contains("Ошибка в задаче по расписанию: java.lang.IllegalStateException"));
+		assertThat(output.getAll()).doesNotContain(FailingBackgroundWork.SECRET);
+	}
+
+}

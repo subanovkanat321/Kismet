@@ -4,6 +4,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Locale;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -126,7 +127,7 @@ class PasswordResetService {
 					.query(String.class)
 					.optional()
 					.orElse(null);
-		boolean matches = encoder.matches(String.valueOf(code).trim().toUpperCase(), hash == null ? dummyHash : hash);
+		boolean matches = encoder.matches(String.valueOf(code).trim().toUpperCase(Locale.ROOT), hash == null ? dummyHash : hash);
 		if (hash == null || !matches) {
 			if (user != null) {
 				jdbc.sql("update password_resets set attempts = attempts + 1 where user_id = :user").param("user", user.id()).update();

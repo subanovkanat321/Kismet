@@ -280,7 +280,16 @@ public class TestWorld {
 			.formatted(sex == Sex.MALE ? "Азамат" : "Айжана", sex);
 	}
 
+	/**
+	 * Тело успешного ответа. Статус проверяется здесь же: иначе проверка «в ответе нет такого-то
+	 * текста» проходила бы и на ответе 401, 403 или 500 — в теле ошибки этого текста тоже нет.
+	 */
 	public static String body(MvcTestResult result) {
+		assertThat(result.getResponse().getStatus()).as("статус ответа %s", raw(result)).isBetween(200, 299);
+		return raw(result);
+	}
+
+	private static String raw(MvcTestResult result) {
 		try {
 			return result.getResponse().getContentAsString();
 		}

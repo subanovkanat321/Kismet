@@ -374,6 +374,31 @@ class ModerationTests {
 		assertThat(world.participant().browser().get("/api/admin/v1/metrics")).hasStatus(HttpStatus.FORBIDDEN);
 	}
 
+	/**
+	 * «Просрочено» в показателях считается по часам приложения — тем же, по которым менеджер видит сроки
+	 * в своих списках. Тест переводит именно их; часы базы стоят на месте.
+	 */
+	@Test
+	void overdueMetricsFollowApplicationClock() {
+		// звонок паре — срок 3 дня
+		var calling = world.couple();
+		world.pair(calling[0], calling[1]);
+		// жалоба — срок 24 часа (пара при жалобе закрывается, поэтому для звонка выше — другая пара)
+		var couple = world.couple();
+		world.pair(couple[0], couple[1]);
+		couple[1].browser().post("/api/v1/reports", "{\"profileNumber\":" + world.profileOf(couple[0]) + ",\"reason\":\"FAKE\"}");
+		// проверка анкеты — срок 24 часа
+		world.submitted(Sex.FEMALE, 2);
+		var before = world.chief().browser().get("/api/admin/v1/metrics");
+
+		clock.advance(Duration.ofDays(3).plusMinutes(1));
+
+		var after = world.chief().browser().get("/api/admin/v1/metrics");
+		for (var metric : List.of("callsOverdue", "reportsOverdue", "reviewsOverdue")) {
+			assertThat(TestWorld.number(after, metric)).as(metric).isGreaterThan(TestWorld.number(before, metric));
+		}
+	}
+
 	@Autowired
 	org.springframework.jdbc.core.simple.JdbcClient jdbc;
 

@@ -1,6 +1,7 @@
 package kg.kismet.profile;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.Period;
 import java.util.Collection;
 import java.util.List;
@@ -79,8 +80,8 @@ public class Profiles {
 	}
 
 	/** Числа для показателей: сколько анкет создано, отправлено, одобрено, ждёт проверки дольше срока. */
-	public Map<String, Integer> stats() {
-		return profiles.stats();
+	public Map<String, Integer> stats(OffsetDateTime now) {
+		return profiles.stats(now);
 	}
 
 	/** Сколько одобренных анкет каждого пола. */

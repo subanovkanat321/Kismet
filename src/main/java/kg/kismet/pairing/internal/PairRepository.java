@@ -93,14 +93,21 @@ public class PairRepository {
 			.list();
 	}
 
-	public java.util.Map<String, Integer> stats() {
+	/**
+	 * Числа для показателей. Просроченный звонок считается так же, как в списке дел менеджера: у стороны,
+	 * которая ещё не сказала «да», вышел её срок — личный («перезвонить через два дня») или общий.
+	 */
+	public java.util.Map<String, Integer> stats(OffsetDateTime now) {
 		var stats = new java.util.LinkedHashMap<String, Integer>();
 		jdbc.sql("""
 				select count(*), count(*) filter (where introduced_at is not null),
 				       count(*) filter (where male_met = 'YES' or female_met = 'YES'),
 				       count(*) filter (where stage = 'ENGAGED'),
-				       count(*) filter (where stage = 'CALLING' and call_due_at < now())
+				       count(*) filter (where stage = 'CALLING' and (
+				           (male_consent is distinct from 'YES' and coalesce(male_next_call_at, call_due_at) < :now)
+				           or (female_consent is distinct from 'YES' and coalesce(female_next_call_at, call_due_at) < :now)))
 				from pairs""")
+			.param("now", now)
 			.query((rs, n) -> {
 				stats.put("pairs", rs.getInt(1));
 				stats.put("introduced", rs.getInt(2));

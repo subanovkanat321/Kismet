@@ -13,6 +13,7 @@ import kg.kismet.profile.internal.ErasureJournal.AccountErased;
 import kg.kismet.profile.internal.ErasureJournal.ConsentWithdrawal;
 import kg.kismet.profile.internal.ErasureJournal.Entry;
 import kg.kismet.profile.internal.ErasureJournal.ProfileErased;
+import kg.kismet.shared.Failures;
 
 /**
  * При старте стирает то, что человек уже стирал, но что вернулось с резервной копией базы:
@@ -64,7 +65,8 @@ class ErasureReplay {
 				}
 			}
 			catch (RuntimeException e) {
-				log.error("Запись журнала удалений не повторена: {}", entry.getClass().getSimpleName(), e);
+				// Без текста ошибки: это ошибка базы, в ней бывают данные строки
+				log.error("Запись журнала удалений не повторена: {}: {}", entry.getClass().getSimpleName(), Failures.describe(e));
 			}
 		}
 		return erased;

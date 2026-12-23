@@ -8,7 +8,11 @@ import java.time.ZoneId;
 /** Часы для тестов, которые можно перевести вперёд. */
 public class MutableClock extends Clock {
 
-	private Instant now;
+	/**
+	 * volatile: тест переводит часы в своём потоке, а читают их ещё и фоновые потоки приложения
+	 * (задачи по расписанию, обработчики событий). Без volatile они могли бы не увидеть новое время.
+	 */
+	private volatile Instant now;
 
 	private final ZoneId zone;
 

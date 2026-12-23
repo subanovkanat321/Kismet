@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import org.springframework.context.annotation.Lazy;
@@ -227,8 +228,8 @@ class ModerationService implements CandidateFilter {
 		long id = repository.insertPenalty(owner, current.map(Profiles.Summary::id).orElse(reportedProfileId), kind,
 				reason.name(), reportId, manager.id(), now, kind == Kind.RESTRICTION ? now.plus(RESTRICTION) : null,
 				now.plus(APPEAL_PERIOD));
-		audit.record(manager.id(), "penalty." + kind.name().toLowerCase(), "penalty", id);
-		notifications.send(owner, "penalty." + kind.name().toLowerCase(), id);
+		audit.record(manager.id(), "penalty." + kind.name().toLowerCase(Locale.ROOT), "penalty", id);
+		notifications.send(owner, "penalty." + kind.name().toLowerCase(Locale.ROOT), id);
 		if (kind == Kind.BAN) {
 			current.ifPresent(profile -> pairs.withdraw(profile.id(), manager.id(), "MODERATION"));
 			accounts.block(manager.id(), owner);

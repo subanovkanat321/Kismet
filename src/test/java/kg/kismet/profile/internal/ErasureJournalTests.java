@@ -2,7 +2,12 @@ package kg.kismet.profile.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +34,9 @@ class ErasureJournalTests {
 	@Autowired
 	JdbcClient jdbc;
 
+	/** Папка журнала в тестах — из {@code src/test/resources/config/application.yaml}. */
+	private static final Path JOURNAL_FOLDER = Path.of("target/erasure-journal");
+
 	@Test
 	void deletedProfileIsErasedAgainAfterRestoreFromBackup() {
 		var person = world.withFilledProfile(Sex.FEMALE, 2);
@@ -44,6 +52,35 @@ class ErasureJournalTests {
 
 		assertThat(exists(id)).isFalse();
 		assertThat(replay.replay()).isZero();
+	}
+
+	/**
+	 * Время записи строки берётся с часов приложения, как все времена в проекте. В тестах эти часы
+	 * стоят на месте (пока тест их не переведёт), поэтому время в строке совпадает с ними до секунды.
+	 */
+	@Test
+	void journalLineIsStampedByApplicationClock() throws Exception {
+		var person = world.withFilledProfile(Sex.FEMALE, 2);
+		long id = world.profileOf(person);
+		assertThat(person.browser().delete("/api/v1/profiles/" + id)).hasStatus(HttpStatus.NO_CONTENT);
+
+		var line = journalLines().stream().filter(row -> row.startsWith(id + ";")).findFirst().orElseThrow();
+		var writtenAt = OffsetDateTime.parse(line.substring(line.lastIndexOf(';') + 1));
+		assertThat(writtenAt.toInstant()).isEqualTo(clock.instant());
+	}
+
+	/**
+	 * Строки журнала как они лежат в файле. Имя файла в тестах случайное и известно только самому
+	 * журналу, поэтому читаем всю его папку: номера анкет в одном прогоне не повторяются.
+	 */
+	private List<String> journalLines() throws IOException {
+		var lines = new ArrayList<String>();
+		try (var files = Files.list(JOURNAL_FOLDER)) {
+			for (var file : files.toList()) {
+				lines.addAll(Files.readAllLines(file));
+			}
+		}
+		return lines;
 	}
 
 	/** После восстановления номера выдаются заново: тот же номер может достаться другому человеку. */

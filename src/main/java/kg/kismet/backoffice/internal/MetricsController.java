@@ -1,5 +1,7 @@
 package kg.kismet.backoffice.internal;
 
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -27,19 +29,24 @@ class MetricsController {
 
 	private final Matching matching;
 
-	MetricsController(Profiles profiles, Pairs pairs, Moderation moderation, Matching matching) {
+	private final Clock clock;
+
+	MetricsController(Profiles profiles, Pairs pairs, Moderation moderation, Matching matching, Clock clock) {
 		this.profiles = profiles;
 		this.pairs = pairs;
 		this.moderation = moderation;
 		this.matching = matching;
+		this.clock = clock;
 	}
 
 	@GetMapping("/api/admin/v1/metrics")
 	Map<String, Integer> metrics() {
+		// «Сейчас» берём один раз и по часам приложения: все три числа «просрочено» считаются на один момент
+		var now = OffsetDateTime.now(clock);
 		var all = new LinkedHashMap<String, Integer>();
-		all.putAll(profiles.stats());
-		all.putAll(pairs.stats());
-		all.putAll(moderation.stats());
+		all.putAll(profiles.stats(now));
+		all.putAll(pairs.stats(now));
+		all.putAll(moderation.stats(now));
 		// Сколько одобренных анкет каждого пола нужно, чтобы подбор открылся: панель рисует шкалу «4 из 30»
 		all.put("gateNeeded", matching.gate().needed());
 		return all;

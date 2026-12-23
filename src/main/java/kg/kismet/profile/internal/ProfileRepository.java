@@ -252,15 +252,20 @@ public class ProfileRepository {
 		return counts;
 	}
 
-	public java.util.Map<String, Integer> stats() {
+	/**
+	 * Числа для показателей. «Ждёт проверки дольше срока» считается от того же срока, что и очередь
+	 * менеджера ({@link ReviewService#REVIEW_PERIOD}), и по часам приложения, а не базы.
+	 */
+	public java.util.Map<String, Integer> stats(OffsetDateTime now) {
 		var stats = new java.util.LinkedHashMap<String, Integer>();
 		jdbc.sql("""
 				select count(*), count(*) filter (where submitted_at is not null),
 				       count(*) filter (where status = 'APPROVED'),
 				       count(*) filter (where status = 'APPROVED' and sex = 'MALE'),
 				       count(*) filter (where status = 'APPROVED' and sex = 'FEMALE'),
-				       count(*) filter (where status = 'SUBMITTED' and submitted_at < now() - interval '24 hours')
+				       count(*) filter (where status = 'SUBMITTED' and submitted_at < :deadline)
 				from profiles""")
+			.param("deadline", now.minus(ReviewService.REVIEW_PERIOD))
 			.query((rs, n) -> {
 				stats.put("profiles", rs.getInt(1));
 				stats.put("submitted", rs.getInt(2));

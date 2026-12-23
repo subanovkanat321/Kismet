@@ -9,6 +9,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -98,7 +99,7 @@ final class ImageProcessor {
 			}
 			var reader = readers.next();
 			try {
-				var format = reader.getFormatName().toLowerCase();
+				var format = reader.getFormatName().toLowerCase(Locale.ROOT);
 				if (!format.equals("jpeg") && !format.equals("png")) {
 					return Optional.empty();
 				}

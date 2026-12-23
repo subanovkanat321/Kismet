@@ -3,6 +3,7 @@ package kg.kismet.notify.internal;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
@@ -88,7 +89,7 @@ class NotifyController {
 	/** Обоим в паре — одно и то же сообщение; причина закрытия в нём не называется. */
 	@EventListener
 	void on(PairChanged event) {
-		var code = "pair." + event.what().toLowerCase();
+		var code = "pair." + event.what().toLowerCase(Locale.ROOT);
 		toOwner(event.maleProfileId(), code, event.pairId());
 		toOwner(event.femaleProfileId(), code, event.pairId());
 	}

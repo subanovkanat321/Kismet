@@ -18,6 +18,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import kg.kismet.shared.ApiProblem;
+import kg.kismet.shared.Failures;
 
 /**
  * Ошибки всех контроллеров — в одном формате: Problem Details с полем {@code code}
@@ -68,26 +69,8 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 			// Отказ в доступе из контроллера обрабатывает Spring Security (401 / 403)
 			throw ex;
 		}
-		log.error("Необработанная ошибка: {}", describe(ex));
+		log.error("Необработанная ошибка: {}", Failures.describe(ex));
 		return ResponseEntity.internalServerError().body(ApiProblem.of(HttpStatus.INTERNAL_SERVER_ERROR, "internal"));
-	}
-
-	/** Цепочка «класс ошибки → класс причины» и первая строка нашего кода в стеке. */
-	static String describe(Throwable ex) {
-		var text = new StringBuilder();
-		for (Throwable cause = ex; cause != null && text.length() < 500; cause = cause.getCause()) {
-			text.append(text.isEmpty() ? "" : " <- ").append(cause.getClass().getName());
-			for (var frame : cause.getStackTrace()) {
-				if (frame.getClassName().startsWith("kg.kismet")) {
-					text.append(" at ").append(frame);
-					break;
-				}
-			}
-			if (cause.getCause() == cause) {
-				break;
-			}
-		}
-		return text.toString();
 	}
 
 }
