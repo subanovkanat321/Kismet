@@ -189,11 +189,15 @@ class ProfileService {
 		if (!errors.isEmpty()) {
 			throw incomplete("validation.failed", errors);
 		}
-		if (meta.status() == ProfileStatus.APPROVED && affectsMatching(current, draft)) {
+		// Пересчёт подбора нужен, только если изменилось то, на что он смотрит. Форма сохраняется сама,
+		// пока человек печатает, и без этой проверки каждая правка «о себе» запускала бы пересчёт
+		// анкеты со всеми анкетами другого пола
+		boolean rematch = meta.status() == ProfileStatus.APPROVED && affectsMatching(current, draft);
+		if (rematch) {
 			edits.register(user.id(), profileId);
 		}
 		repository.saveDraft(profileId, scrubbed(draft));
-		if (meta.status() == ProfileStatus.APPROVED) {
+		if (rematch) {
 			events.publishEvent(new ProfileChanged(profileId));
 		}
 		return view(user, profileId);

@@ -60,6 +60,11 @@ class SecurityConfiguration {
 			.logout(logout -> logout.logoutUrl("/api/v1/auth/logout")
 				.logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
 				.permitAll())
+			// Запрос без входа на закрытый адрес не запоминаем. По умолчанию Spring Security кладёт такой запрос
+			// в сессию, чтобы после входа вернуть человека на ту же страницу. У нас API: после входа никто
+			// никуда не возвращается, а каждая такая сессия — строка в базе на 14 дней. Сканеры и роботы
+			// плодили бы их тысячами
+			.requestCache(cache -> cache.disable())
 			// Приложение — API для фронта: вместо редиректа на страницу входа отвечаем кодом 401
 			.exceptionHandling(errors -> errors
 				.authenticationEntryPoint(

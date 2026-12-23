@@ -4,6 +4,7 @@ import java.sql.Array;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -106,6 +107,16 @@ public class QuestionRepository {
 	public Map<Long, Integer> answerCounts() {
 		var counts = new HashMap<Long, Integer>();
 		jdbc.sql("select question_id, count(*) from answers group by question_id")
+			.query((rs, n) -> counts.put(rs.getLong(1), rs.getInt(2)))
+			.list();
+		return counts;
+	}
+
+	/** То же, но только по названным вопросам: читается часть таблицы (индекс по вопросу), а не вся. */
+	public Map<Long, Integer> answerCounts(Collection<Long> questionIds) {
+		var counts = new HashMap<Long, Integer>();
+		jdbc.sql("select question_id, count(*) from answers where question_id in (:ids) group by question_id")
+			.param("ids", questionIds)
 			.query((rs, n) -> counts.put(rs.getLong(1), rs.getInt(2)))
 			.list();
 		return counts;

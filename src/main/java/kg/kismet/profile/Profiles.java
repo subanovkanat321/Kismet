@@ -68,10 +68,7 @@ public class Profiles {
 	 * главный менеджер — любые. Иначе пусто (вызывающий отвечает 404).
 	 */
 	public Optional<Summary> forManager(CurrentUser manager, long profileId) {
-		return profiles.findSummary(profileId)
-			.filter(profile -> manager.role().isStaff())
-			.filter(profile -> manager.managesSex() == null || profile.sex() == null
-					|| manager.managesSex() == profile.sex());
+		return profiles.findSummary(profileId).filter(profile -> manager.manages(profile.sex()));
 	}
 
 	/** Одобренные и не скрытые анкеты этого пола — те, кого можно предлагать. */

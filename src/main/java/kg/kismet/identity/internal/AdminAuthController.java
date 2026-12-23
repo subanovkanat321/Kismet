@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -49,8 +50,11 @@ class AdminAuthController {
 
 	private final PasswordChange passwords;
 
+	private final TransactionTemplate transactions;
+
 	AdminAuthController(LoginService logins, Sessions sessions, UserRepository users, DataProtection protection,
-			Clock clock, AuditLog audit, PasswordChange passwords) {
+			Clock clock, AuditLog audit, PasswordChange passwords, TransactionTemplate transactions) {
+		this.transactions = transactions;
 		this.logins = logins;
 		this.sessions = sessions;
 		this.users = users;
@@ -116,10 +120,13 @@ class AdminAuthController {
 				protection.open(row.totpSealed(), UserRepository.totpContext(user.id())), body.code(), clock.instant())) {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "auth.totp_wrong");
 		}
-		users.setTotp(user.id(), row.totpSealed(), true);
-		audit.record(user.id(), "staff.totp_enabled", "user", user.id());
-		// Неполный вход закрывается: дальше — обычный вход с паролем и кодом
-		sessions.closeAll(user.id());
+		// Одной транзакцией: второй шаг включён, это записано в журнал, неполный вход закрыт
+		// (дальше — обычный вход с паролем и кодом). По отдельности могло бы сохраниться только что-то одно
+		transactions.executeWithoutResult(status -> {
+			users.setTotp(user.id(), row.totpSealed(), true);
+			audit.record(user.id(), "staff.totp_enabled", "user", user.id());
+			sessions.closeAll(user.id());
+		});
 	}
 
 	/**
@@ -131,7 +138,6 @@ class AdminAuthController {
 	void changePassword(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody PasswordRequest body,
 			HttpServletRequest request) {
 		passwords.change(user.id(), body.currentPassword(), body.newPassword(), request.getSession().getId());
-		audit.record(user.id(), "staff.password_changed", "user", user.id());
 	}
 
 }

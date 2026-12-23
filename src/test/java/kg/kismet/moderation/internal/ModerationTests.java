@@ -362,6 +362,28 @@ class ModerationTests {
 		assertThat(couple[0].browser().get("/api/v1/candidates")).bodyJson().extractingPath("$.state").isEqualTo("READY");
 	}
 
+	/** Жалобу решает менеджер того, кто жаловался. Менеджеру другого пола она не видна ни в списке, ни по номеру. */
+	@Test
+	void reportIsHiddenFromManagerOfOtherSexEvenByNumber() {
+		var couple = world.couple();
+		world.pair(couple[0], couple[1]);
+		long reportId = TestWorld.number(couple[0].browser()
+			.post("/api/v1/reports", "{\"profileNumber\":" + world.profileOf(couple[1]) + ",\"reason\":\"FAKE\"}"), "id");
+		var womenManager = world.manager(Sex.FEMALE);
+		var mine = "$[?(@.report.id==" + reportId + ")]";
+
+		assertThat(womenManager.browser().post("/api/admin/v1/reports/" + reportId + "/resolve", "{\"justified\":true}"))
+			.hasStatus(HttpStatus.NOT_FOUND)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("report.not_found");
+
+		assertThat(womenManager.browser().get("/api/admin/v1/reports")).hasStatusOk().bodyJson().extractingPath(mine).asArray().isEmpty();
+		assertThat(world.manager(Sex.MALE).browser().get("/api/admin/v1/reports")).hasStatusOk().bodyJson().extractingPath(mine).asArray().hasSize(1);
+		assertThat(jdbc.sql("select status from reports where id = :id").param("id", reportId).query(String.class).single())
+			.isEqualTo("OPEN");
+	}
+
 	@Test
 	void metricsAreNumbersOnly() {
 		world.approved(Sex.FEMALE, 2);

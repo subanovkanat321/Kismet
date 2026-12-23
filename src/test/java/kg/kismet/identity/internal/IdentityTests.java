@@ -207,6 +207,11 @@ class IdentityTests {
 		assertThat(laptop.get("/api/v1/consents")).hasStatusOk();
 		assertThat(phoneBrowser.get("/api/v1/consents")).hasStatus(HttpStatus.UNAUTHORIZED);
 		assertThat(phoneBrowser.post("/api/v1/auth/login", loginJson(phone, "brand-new-pass-2"))).hasStatusOk();
+		// Смена пароля участника записана в журнал один раз: неудачная попытка следа не оставляет
+		assertThat(jdbc.sql("select count(*) from audit_log where actor_id = :id and action = 'user.password_changed'")
+			.param("id", users.findByPhoneIndex(protection.index(phone)).orElseThrow().id())
+			.query(Long.class)
+			.single()).isEqualTo(1);
 	}
 
 	@Test

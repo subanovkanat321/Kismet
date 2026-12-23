@@ -86,11 +86,17 @@ public class PairRepository {
 			.list();
 	}
 
-	/** Пары, где менеджеру есть что делать: звонки, проверка через 7 и 30 дней, дела главного. */
+	/**
+	 * Пары, где менеджеру есть что делать: звонки, проверка через 7 и 30 дней, дела главного.
+	 * Пары на паузе и знакомства, где оба звонка «как дела» уже сделаны, сюда не попадают: дел по ним
+	 * нет, а копятся такие пары всё время работы сервиса. Условие повторяет частичный индекс
+	 * pairs_tasks_idx (миграция V17) — менять их нужно вместе.
+	 */
 	List<Pair> findActive() {
-		return jdbc.sql("select * from pairs where stage in ('CALLING', 'PAUSED', 'ESCALATED', 'INTRODUCED') order by call_due_at")
-			.query(PairRepository::pair)
-			.list();
+		return jdbc.sql("""
+				select * from pairs
+				where stage in ('CALLING', 'ESCALATED') or (stage = 'INTRODUCED' and followup30_at is null)
+				order by call_due_at""").query(PairRepository::pair).list();
 	}
 
 	/**

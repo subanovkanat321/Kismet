@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -101,8 +102,8 @@ class CallService {
 		var now = OffsetDateTime.now(clock);
 		return pairs.findActive()
 			.stream()
-			.flatMap(pair -> (manager.managesSex() == null ? List.of(Sex.FEMALE, Sex.MALE) : List.of(manager.managesSex()))
-				.stream()
+			.flatMap(pair -> Stream.of(Sex.FEMALE, Sex.MALE)
+				.filter(manager::manages)
 				.map(side -> task(pair, side, now, manager.role() == Role.CHIEF_MANAGER)))
 			.filter(java.util.Objects::nonNull)
 			.sorted(java.util.Comparator.comparing(Task::dueAt))
@@ -257,7 +258,8 @@ class CallService {
 	@Transactional
 	void followup(CurrentUser manager, long pairId, Followup outcome, String note) {
 		var pair = pairs.findForUpdate(pairId).filter(found -> found.stage() == PairStage.INTRODUCED).orElseThrow(CallService::notFound);
-		if (manager.managesSex() == Sex.MALE) {
+		// Эти звонки делает тот, кто ведёт девушку. Менеджер парня про пару знает, поэтому ответ — «нельзя», а не «нет такой»
+		if (!manager.manages(Sex.FEMALE)) {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
 		var now = OffsetDateTime.now(clock);
@@ -287,7 +289,7 @@ class CallService {
 
 	/** Менеджер ведёт свою сторону; главный менеджер называет сторону сам. */
 	private static Sex side(CurrentUser manager, Sex sideParam) {
-		if (manager.managesSex() != null) {
+		if (manager.role() != Role.CHIEF_MANAGER) {
 			return manager.managesSex();
 		}
 		if (sideParam == null) {

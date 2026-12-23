@@ -158,7 +158,7 @@ class ModerationService implements CandidateFilter {
 		return repository.findOpenReports()
 			.stream()
 			.map(report -> view(report, now))
-			.filter(view -> manager.managesSex() == null || view.reporterSex() == manager.managesSex())
+			.filter(view -> manager.manages(view.reporterSex()))
 			.toList();
 	}
 
@@ -191,8 +191,7 @@ class ModerationService implements CandidateFilter {
 	@Transactional
 	void resolve(CurrentUser manager, long reportId, boolean justified, String note) {
 		var report = repository.findReport(reportId).orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "report.not_found"));
-		var reporterSex = reporterSex(report);
-		if (manager.managesSex() != null && reporterSex != manager.managesSex()) {
+		if (!manager.manages(reporterSex(report))) {
 			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "report.not_found");
 		}
 		if (report.targetUserId() != null) {
@@ -249,11 +248,8 @@ class ModerationService implements CandidateFilter {
 	void appealByPhone(CurrentUser manager, long penaltyId, String text) {
 		var penalty = repository.findPenalty(penaltyId)
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "penalty.not_found"));
-		if (manager.role() != Role.CHIEF_MANAGER) {
-			var sex = profiles.ofOwner(penalty.userId()).map(Profiles.Summary::sex).orElse(null);
-			if (sex == null || sex != manager.managesSex()) {
-				throw ApiProblem.exception(HttpStatus.NOT_FOUND, "penalty.not_found");
-			}
+		if (!manager.manages(profiles.ofOwner(penalty.userId()).map(Profiles.Summary::sex).orElse(null))) {
+			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "penalty.not_found");
 		}
 		if (!repository.appeal(penaltyId, text.strip(), OffsetDateTime.now(clock))) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "appeal.not_possible");

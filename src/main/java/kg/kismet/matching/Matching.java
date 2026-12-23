@@ -7,6 +7,7 @@ import java.time.Period;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -193,48 +194,71 @@ public class Matching {
 	 */
 	@Transactional
 	public void recompute(long profileId) {
-		scores.deleteAllOf(profileId);
-		var me = inMatching(profileId) ? side(profileId) : Optional.<Side>empty();
-		if (me.isEmpty()) {
-			return;
-		}
-		var questions = countedQuestions();
-		var now = OffsetDateTime.now(clock);
-		// Хранится не всё, а лучшие (ScoreStore#kept). Тех, кому уже ответили, не храним: иначе они
-		// занимали бы места, и после полусотни ответов новых кандидатов человек бы не увидел
-		var excluded = excludedFor(profileId);
-		var hiddenFrom = new HashSet<Long>();
-		filters.forEach(filter -> hiddenFrom.addAll(filter.hiddenFrom(profileId)));
-		for (long otherId : profiles.approvedVisible(me.get().profile().sex().opposite())) {
-			var other = side(otherId);
-			if (other.isEmpty() || MatchRules.rejected(me.get(), other.get()).isPresent()) {
-				continue;
-			}
-			var result = MatchRules.score(me.get(), other.get(), questions);
-			int flags = result.card().redFlags().size();
-			if (!excluded.contains(otherId)) {
-				scores.save(profileId, otherId, result.percent(), flags, now);
-			}
-			if (!hiddenFrom.contains(otherId)) {
-				scores.save(otherId, profileId, result.percent(), flags, now);
-			}
-		}
+		recompute(profileId, new Run());
 		scores.prune();
 	}
 
 	/**
 	 * Пересчитать всех: ночью и после смены правил. После пересчёта люди, менявшие ответы или
 	 * требования, снова видят кандидатов.
+	 * <p>
+	 * Каждая девушка сравнивается с каждым парнем, поэтому её анкету и ответы читаем один раз
+	 * за ночь ({@link Run}), а не заново для каждого парня: запросов к базе становится
+	 * «парни + девушки» вместо «парни × девушки». Лишние строки тоже убираем один раз, в конце.
+	 * Цена — память под анкеты одного пола и то, что ответ, изменённый прямо во время пересчёта,
+	 * учтётся только следующей ночью (сам человек до неё кандидатов и так не видит).
 	 */
 	@Transactional
 	public void recomputeAll() {
-		var startedAt = OffsetDateTime.now(clock);
-		var all = new ArrayList<>(profiles.approvedVisible(Sex.MALE));
+		var run = new Run();
 		// Пары «парень — девушка» считаются со стороны парней; девушек без пары чистим отдельно
 		profiles.approvedVisible(Sex.FEMALE).forEach(scores::deleteAllOf);
-		all.forEach(this::recompute);
+		profiles.approvedVisible(Sex.MALE).forEach(profileId -> recompute(profileId, run));
+		scores.prune();
 		// Изменения, сделанные уже во время пересчёта, дождутся следующей ночи
-		edits.applied(startedAt);
+		edits.applied(run.startedAt);
+	}
+
+	/** То, что за один пересчёт читается один раз: вопросы, входящие в расчёт, и анкеты второй стороны. */
+	private final class Run {
+
+		private final OffsetDateTime startedAt = OffsetDateTime.now(clock);
+
+		private final List<Question> questions = countedQuestions();
+
+		private final Map<Long, Optional<Side>> others = new HashMap<>();
+
+		Optional<Side> other(long profileId) {
+			return others.computeIfAbsent(profileId, Matching.this::side);
+		}
+
+	}
+
+	private void recompute(long profileId, Run run) {
+		scores.deleteAllOf(profileId);
+		var me = inMatching(profileId) ? side(profileId) : Optional.<Side>empty();
+		if (me.isEmpty()) {
+			return;
+		}
+		// Хранится не всё, а лучшие (ScoreStore#kept). Тех, кому уже ответили, не храним: иначе они
+		// занимали бы места, и после полусотни ответов новых кандидатов человек бы не увидел
+		var excluded = excludedFor(profileId);
+		var hiddenFrom = new HashSet<Long>();
+		filters.forEach(filter -> hiddenFrom.addAll(filter.hiddenFrom(profileId)));
+		for (long otherId : profiles.approvedVisible(me.get().profile().sex().opposite())) {
+			var other = run.other(otherId);
+			if (other.isEmpty() || MatchRules.rejected(me.get(), other.get()).isPresent()) {
+				continue;
+			}
+			var result = MatchRules.score(me.get(), other.get(), run.questions);
+			int flags = result.card().redFlags().size();
+			if (!excluded.contains(otherId)) {
+				scores.save(profileId, otherId, result.percent(), flags, run.startedAt);
+			}
+			if (!hiddenFrom.contains(otherId)) {
+				scores.save(otherId, profileId, result.percent(), flags, run.startedAt);
+			}
+		}
 	}
 
 	private boolean inMatching(long profileId) {
@@ -260,8 +284,11 @@ public class Matching {
 	}
 
 	private List<Question> countedQuestions() {
-		Map<Long, Integer> counts = questionnaire.answerCounts();
-		return MatchRules.counted(questionnaire.activeQuestions(), counts, MIN_ANSWERS_FOR_NEW_QUESTION);
+		var active = questionnaire.activeQuestions();
+		// Число ответов нужно только вопросам, добавленным после запуска: они входят в расчёт после 30 ответов.
+		// Пока таких вопросов нет, запроса нет вовсе, а раньше на каждую карточку читалась вся таблица ответов
+		var added = active.stream().filter(question -> !question.core()).map(Question::id).toList();
+		return MatchRules.counted(active, questionnaire.answerCounts(added), MIN_ANSWERS_FOR_NEW_QUESTION);
 	}
 
 }

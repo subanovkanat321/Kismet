@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -43,8 +44,11 @@ class StaffController {
 
 	private final Duration inviteValidFor;
 
+	private final TransactionTemplate transactions;
+
 	StaffController(InviteRepository invites, RegistrationService registration, UserRepository users, AuditLog audit,
-			Clock clock, @Value("${kismet.invites.valid-for}") Duration inviteValidFor) {
+			Clock clock, @Value("${kismet.invites.valid-for}") Duration inviteValidFor, TransactionTemplate transactions) {
+		this.transactions = transactions;
 		this.invites = invites;
 		this.registration = registration;
 		this.users = users;
@@ -67,8 +71,12 @@ class StaffController {
 	@ResponseStatus(HttpStatus.CREATED)
 	InviteRepository.Invite createInvite(@AuthenticationPrincipal CurrentUser user) {
 		var now = OffsetDateTime.now(clock);
-		var code = invites.create(user.id(), now, now.plus(inviteValidFor));
-		audit.record(user.id(), "invite.created", "invite", null);
+		// Код и запись «кто его выдал» — одной транзакцией: кода без следа в журнале не бывает
+		var code = transactions.execute(status -> {
+			var created = invites.create(user.id(), now, now.plus(inviteValidFor));
+			audit.record(user.id(), "invite.created", "invite", null);
+			return created;
+		});
 		return new InviteRepository.Invite(code, now, now.plus(inviteValidFor), false);
 	}
 

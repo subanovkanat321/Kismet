@@ -79,7 +79,8 @@ class ClaimService {
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "profile.not_found"));
 		var summary = repository.findSummary(profileId).orElseThrow();
 		if (!canManage(manager, summary.sex())) {
-			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
+			// Тот же ответ, что и «такой анкеты нет»: менеджеру другого пола незачем знать, что она существует
+			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "profile.not_found");
 		}
 		var bytes = new byte[32];
 		RANDOM.nextBytes(bytes);
@@ -130,9 +131,13 @@ class ClaimService {
 		}
 	}
 
-	/** Менеджер ведёт анкеты одного пола; главный — любые. Пол ещё не указан — любой менеджер. */
+	/**
+	 * Обычное правило ({@link CurrentUser#manages}) с одной оговоркой: родственник мог ещё не указать пол,
+	 * и тогда ссылку отправляет любой менеджер — как и показывает очередь (findAwaitingClaim). Иначе
+	 * такие анкеты ждали бы одного главного менеджера.
+	 */
 	static boolean canManage(CurrentUser manager, Sex profileSex) {
-		return manager.managesSex() == null || profileSex == null || manager.managesSex() == profileSex;
+		return profileSex == null ? manager.role().isStaff() : manager.manages(profileSex);
 	}
 
 	private ProfileRepository.Claim find(String token) {

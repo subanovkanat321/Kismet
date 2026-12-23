@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 import kg.kismet.identity.ManagerScope;
 import kg.kismet.shared.CurrentUser;
 
-/** Менеджер работает с аккаунтом участника, если ведёт анкеты его пола. Нет анкеты или пола — только главный. */
+/** Менеджер работает с аккаунтом участника, если ведёт анкеты его пола. Нет анкеты — только главный (это решает вызывающий). */
 @Component
 class SexScope implements ManagerScope {
 
@@ -17,9 +17,7 @@ class SexScope implements ManagerScope {
 
 	@Override
 	public boolean covers(CurrentUser manager, long userId) {
-		return manager.managesSex() != null && repository.findByOwner(userId)
-			.filter(profile -> profile.sex() == manager.managesSex())
-			.isPresent();
+		return repository.findByOwner(userId).filter(profile -> manager.manages(profile.sex())).isPresent();
 	}
 
 }

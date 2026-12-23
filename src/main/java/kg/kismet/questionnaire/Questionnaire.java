@@ -1,5 +1,6 @@
 package kg.kismet.questionnaire;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -26,9 +27,13 @@ public class Questionnaire {
 		return repository.findAnswers(profileId);
 	}
 
-	/** Сколько анкет ответили на каждый вопрос: новый вопрос входит в процент после 30 ответов. */
-	public Map<Long, Integer> answerCounts() {
-		return repository.answerCounts();
+	/**
+	 * Сколько анкет ответили на каждый из этих вопросов: новый вопрос входит в процент после 30 ответов.
+	 * Вопросы называет вызывающий, потому что считать ответы по всей таблице дорого, а нужно это число
+	 * только для вопросов, добавленных после запуска.
+	 */
+	public Map<Long, Integer> answerCounts(Collection<Long> questionIds) {
+		return questionIds.isEmpty() ? Map.of() : repository.answerCounts(questionIds);
 	}
 
 }

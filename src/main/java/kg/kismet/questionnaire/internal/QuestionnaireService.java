@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import kg.kismet.audit.AuditLog;
 import kg.kismet.consent.ConsentWithdrawn;
 import kg.kismet.consent.Consents;
 import kg.kismet.consent.Purpose;
@@ -43,8 +44,11 @@ class QuestionnaireService implements SubmissionRequirement {
 
 	private final MatchingEdits edits;
 
+	private final AuditLog audit;
+
 	QuestionnaireService(QuestionRepository repository, Profiles profiles, Consents consents,
-			ApplicationEventPublisher events, Clock clock, MatchingEdits edits) {
+			ApplicationEventPublisher events, Clock clock, MatchingEdits edits, AuditLog audit) {
+		this.audit = audit;
 		this.edits = edits;
 		this.repository = repository;
 		this.profiles = profiles;
@@ -55,6 +59,41 @@ class QuestionnaireService implements SubmissionRequirement {
 
 	/** Вопрос вместе с ответом человека (если уже отвечал). */
 	record Item(Question question, Answer answer) {
+	}
+
+	/**
+	 * Новый вопрос. Одна транзакция на вопрос, его варианты ответа и запись в журнале: если что-то
+	 * из этого не сохранится, не останется ничего. Иначе в тесте у всех появился бы вопрос с выбором
+	 * без части вариантов.
+	 */
+	@Transactional
+	long create(CurrentUser chief, Question question) {
+		long id = repository.insertQuestion(question, OffsetDateTime.now(clock));
+		audit.record(chief.id(), "question.created", "question", id);
+		return id;
+	}
+
+	/**
+	 * Снять вопрос с показа. Вопросы основного теста снять нельзя: на ответах на них держатся правила
+	 * подбора (отношение к религии, дети, табак — см. MatchRules в модуле matching). Без такого вопроса
+	 * новый человек не смог бы на него ответить и молча остался бы без кандидатов. Основной тест
+	 * меняется миграцией вместе с правилами, а не кнопкой.
+	 */
+	@Transactional
+	void retire(CurrentUser chief, long questionId) {
+		var question = repository.findQuestions(true)
+			.stream()
+			.filter(active -> active.id() == questionId)
+			.findFirst()
+			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "question.not_found"));
+		if (question.core()) {
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "question.core");
+		}
+		if (!repository.retire(questionId, OffsetDateTime.now(clock))) {
+			// между чтением и записью вопрос успел снять кто-то другой
+			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "question.not_found");
+		}
+		audit.record(chief.id(), "question.retired", "question", questionId);
 	}
 
 	/**

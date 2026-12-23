@@ -148,10 +148,15 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 
 	List<PairView> pairs(CurrentUser user) {
 		long mine = myProfile(user);
-		return pairs.findOf(mine).stream().map(pair -> view(user, mine, pair)).toList();
+		var all = pairs.findOf(mine);
+		// Карточки совпадения нужны только открытым парам. Считаем их одним вызовом: свои ответы и список
+		// вопросов читаются один раз, а не заново для каждой пары
+		var cards = matching.visibleCards(mine,
+				all.stream().filter(pair -> pair.stage().open()).map(pair -> pair.other(mine)).toList());
+		return all.stream().map(pair -> view(mine, pair, cards.get(pair.other(mine)))).toList();
 	}
 
-	private PairView view(CurrentUser user, long mine, Pair pair) {
+	private PairView view(long mine, Pair pair, MatchCard card) {
 		long other = pair.other(mine);
 		if (!pair.stage().open() && pair.stage() != PairStage.ENGAGED) {
 			return new PairView(pair.id(), pair.stage(), other, null, List.of(), null, null, null, false, null);
@@ -171,8 +176,8 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 				&& !now.isBefore(pair.introducedAt().plus(ASK_MET_AFTER));
 		boolean open = pair.stage().open();
 		return new PairView(pair.id(), pair.stage(), other, open ? profiles.pairedView(other, today).orElse(null) : null,
-				open ? photos.photoIds(other) : List.of(), open ? matching.visibleCard(mine, other).orElse(null) : null, phone,
-				companion, askMet, pair.state(mySide).met());
+				open ? photos.photoIds(other) : List.of(), open ? card : null, phone, companion, askMet,
+				pair.state(mySide).met());
 	}
 
 	/**
@@ -258,11 +263,8 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 		if (owner == null) {
 			return Set.of();
 		}
-		var ids = new HashSet<Long>();
-		for (long userId : interests.avoidedBy(owner)) {
-			profiles.ofOwner(userId).ifPresent(profile -> ids.add(profile.id()));
-		}
-		return ids;
+		// Нынешние анкеты этих людей — одним запросом, а не по запросу на человека
+		return profiles.ofOwners(interests.avoidedBy(owner));
 	}
 
 	@Override

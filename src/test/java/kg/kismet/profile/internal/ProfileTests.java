@@ -8,15 +8,46 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 
 import kg.kismet.IntegrationTest;
 import kg.kismet.MutableClock;
 import kg.kismet.TestClient;
 import kg.kismet.TestWorld;
+import kg.kismet.profile.ProfileChanged;
 import kg.kismet.shared.Sex;
 
 @IntegrationTest
+@RecordApplicationEvents
 class ProfileTests {
+
+	/** События приложения, опубликованные за время одного теста. */
+	@Autowired
+	ApplicationEvents published;
+
+	/**
+	 * Одобренная анкета: правка «о себе» подбор не трогает, смена региона — пересчитывает. Форма
+	 * сохраняется сама, пока человек печатает; без этого различия каждая буква запускала бы пересчёт
+	 * анкеты со всеми анкетами другого пола.
+	 */
+	@Test
+	void onlyChangesThatAffectMatchingAskForRecompute() {
+		var person = world.approved(Sex.MALE, 2);
+		long id = world.profileOf(person);
+		var json = TestWorld.fullProfileJson(Sex.MALE);
+
+		assertThat(person.browser().put("/api/v1/profiles/" + id, json.replace("люблю горы", "люблю горы и книги"))).hasStatusOk();
+		assertThat(recomputesAskedFor(id)).isZero();
+
+		assertThat(person.browser().put("/api/v1/profiles/" + id, json.replace("\"region\":\"BISHKEK\"", "\"region\":\"OSH_CITY\"")))
+			.hasStatusOk();
+		assertThat(recomputesAskedFor(id)).isEqualTo(1);
+	}
+
+	private long recomputesAskedFor(long profileId) {
+		return published.stream(ProfileChanged.class).filter(event -> event.profileId() == profileId).count();
+	}
 
 	@Autowired
 	TestWorld world;
@@ -175,9 +206,10 @@ class ProfileTests {
 		// Опубликовать анкету родственник не может
 		assertThat(relative.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatus(HttpStatus.FORBIDDEN);
 
-		// Ссылку берёт менеджер девушек; менеджер парней — нет
+		// Ссылку берёт менеджер девушек. Менеджеру парней ответ тот же, что и «такой анкеты нет»:
+		// ему незачем знать, что она существует
 		assertThat(world.manager(Sex.MALE).browser().post("/api/admin/v1/profiles/" + id + "/claim-link", null))
-			.hasStatus(HttpStatus.FORBIDDEN);
+			.hasStatus(HttpStatus.NOT_FOUND);
 		var link = world.manager(Sex.FEMALE).browser().post("/api/admin/v1/profiles/" + id + "/claim-link", null);
 		assertThat(link).hasStatusOk().bodyJson().extractingPath("$.phone").isEqualTo(personPhone);
 		var token = TestWorld.text(link, "path").substring("/claim/".length());

@@ -1,7 +1,5 @@
 package kg.kismet.questionnaire.internal;
 
-import java.time.Clock;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -20,7 +18,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import kg.kismet.audit.AuditLog;
 import kg.kismet.questionnaire.Question;
 import kg.kismet.questionnaire.Section;
 import kg.kismet.shared.ApiProblem;
@@ -33,19 +30,13 @@ class QuestionnaireController {
 
 	private final QuestionRepository repository;
 
-	private final AuditLog audit;
-
-	private final Clock clock;
-
 	private final kg.kismet.profile.Profiles profiles;
 
-	QuestionnaireController(QuestionnaireService service, QuestionRepository repository, AuditLog audit, Clock clock,
+	QuestionnaireController(QuestionnaireService service, QuestionRepository repository,
 			kg.kismet.profile.Profiles profiles) {
 		this.profiles = profiles;
 		this.service = service;
 		this.repository = repository;
-		this.audit = audit;
-		this.clock = clock;
 	}
 
 	record AnswerRequest(@NotNull Integer value, Integer importance) {
@@ -122,11 +113,8 @@ class QuestionnaireController {
 		for (int i = 0; i < options.size(); i++) {
 			numbered.add(new Question.Option(i + 1, options.get(i).textRu(), options.get(i).textKy()));
 		}
-		long id = repository.insertQuestion(new Question(0, body.section(), body.kind(), body.textRu(), body.textKy(),
-				body.asksImportance(), body.ordinal(), null, java.util.Set.of(), 0, true, numbered, null, false, false),
-				OffsetDateTime.now(clock));
-		audit.record(user.id(), "question.created", "question", id);
-		return new Created(id);
+		return new Created(service.create(user, new Question(0, body.section(), body.kind(), body.textRu(), body.textKy(),
+				body.asksImportance(), body.ordinal(), null, java.util.Set.of(), 0, true, numbered, null, false, false)));
 	}
 
 	/** Вопрос не удаляется, а снимается с показа: прежние ответы и история остаются. */
@@ -134,10 +122,7 @@ class QuestionnaireController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@PreAuthorize("hasRole('CHIEF_MANAGER')")
 	void retire(@AuthenticationPrincipal CurrentUser user, @PathVariable long id) {
-		if (!repository.retire(id, OffsetDateTime.now(clock))) {
-			throw ApiProblem.exception(HttpStatus.NOT_FOUND, "question.not_found");
-		}
-		audit.record(user.id(), "question.retired", "question", id);
+		service.retire(user, id);
 	}
 
 }

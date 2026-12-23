@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 /**
@@ -21,6 +22,9 @@ class SecurityTests {
 	@Autowired
 	MockMvcTester mvc;
 
+	@Autowired
+	JdbcClient jdbc;
+
 	@Test
 	void unknownApiAddressIsClosedWithoutRedirect() {
 		var response = assertThat(mvc.get().uri("/api/v1/profiles/1").header("X-Request-Id", "4f1c2b9e8d7a6f5e4d3c2b1a0f9e8d7c"));
@@ -29,6 +33,24 @@ class SecurityTests {
 			// Номер запроса ставится раньше Spring Security: он есть и у отказа
 			.hasHeader("X-Request-Id", "4f1c2b9e8d7a6f5e4d3c2b1a0f9e8d7c");
 		response.bodyJson().extractingPath("$.code").isEqualTo("auth.required");
+	}
+
+	/**
+	 * Запрос без входа не заводит сессию. Иначе каждый сканер, робот и просто адрес, вставленный
+	 * в строку браузера, оставлял бы в базе строку на 14 дней. Заголовок Accept здесь как у браузера
+	 * или curl: именно такие запросы Spring Security по умолчанию запоминает в сессии.
+	 */
+	@Test
+	void anonymousRequestToClosedAddressCreatesNoSession() {
+		long before = jdbc.sql("select count(*) from spring_session").query(Long.class).single();
+
+		for (var accept : new String[] { "*/*", "text/html" }) {
+			assertThat(mvc.get().uri("/api/v1/profiles/1").header("Accept", accept)).hasStatus(401)
+				.cookies()
+				.doesNotContainCookie("SESSION");
+		}
+
+		assertThat(jdbc.sql("select count(*) from spring_session").query(Long.class).single()).isEqualTo(before);
 	}
 
 	@Test
