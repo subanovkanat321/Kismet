@@ -274,6 +274,65 @@ class IdentityTests {
 			.single()).isEqualTo(1);
 	}
 
+	/** Первый пароль менеджеру задаёт главный. Менеджер заменяет его своим — и главный его больше не знает. */
+	@Test
+	void managerChangesOwnPassword() {
+		var phone = TestClient.newPhone();
+		long id = registration.createStaff(null, Role.MANAGER, phone, PASSWORD, Sex.FEMALE);
+		var secret = Totp.newSecret();
+		users.setTotp(id, protection.seal(secret, UserRepository.totpContext(id)), true);
+		var office = new TestClient(mvc);
+		var home = new TestClient(mvc);
+		assertThat(office.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret)))).hasStatusOk();
+		assertThat(home.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret)))).hasStatusOk();
+
+		assertThat(office.post("/api/admin/v1/auth/password",
+				"{\"currentPassword\":\"nope-nope-nope-1\",\"newPassword\":\"my-own-password-2\"}"))
+			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("password.wrong");
+		// Для менеджера пароль длиннее, чем для участника: не короче 10 знаков
+		assertThat(office.post("/api/admin/v1/auth/password",
+				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"short-1\"}"))
+			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("validation.failed");
+		assertThat(office.post("/api/admin/v1/auth/password",
+				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"my-own-password-2\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		// Вход, с которого меняли, остаётся; остальные закрыты
+		assertThat(office.get("/api/admin/v1/invites")).hasStatusOk();
+		assertThat(home.get("/api/admin/v1/invites")).hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(home.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret))))
+			.hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(home.post("/api/admin/v1/auth/login", loginJson(phone, "my-own-password-2", code(secret))))
+			.hasStatusOk();
+		assertThat(jdbc.sql("select count(*) from audit_log where actor_id = :id and action = 'staff.password_changed'")
+			.param("id", id)
+			.query(Long.class)
+			.single()).isEqualTo(1);
+	}
+
+	/** Пока второй шаг входа не настроен, сменить пароль нельзя: вход неполный. */
+	@Test
+	void passwordChangeNeedsFullStaffLogin() {
+		var phone = TestClient.newPhone();
+		registration.createStaff(null, Role.MANAGER, phone, PASSWORD, Sex.MALE);
+		var browser = new TestClient(mvc);
+		assertThat(browser.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD))).hasStatusOk();
+
+		assertThat(browser.post("/api/admin/v1/auth/password",
+				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"my-own-password-2\"}"))
+			.hasStatus(HttpStatus.FORBIDDEN);
+		// И участник своим адресом пароль менеджера не меняет — и наоборот
+		assertThat(new TestClient(mvc).post("/api/admin/v1/auth/password",
+				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"my-own-password-2\"}"))
+			.hasStatus(HttpStatus.UNAUTHORIZED);
+	}
+
 	@Test
 	void ordinaryManagerCannotCreateManagers() {
 		var phone = TestClient.newPhone();

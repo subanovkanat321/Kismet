@@ -7,6 +7,7 @@ import {
   Flag,
   KeyRound,
   LayoutDashboard,
+  LockKeyhole,
   LogOut,
   PhoneCall,
   ShieldCheck,
@@ -21,6 +22,7 @@ import { ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, useEr
 import { AdminProvider, type Work } from './context'
 import Invites from './Invites'
 import Managers from './Managers'
+import MyPassword from './MyPassword'
 import PairTasks from './PairTasks'
 import { CopyButton } from './parts'
 import PasswordReset from './PasswordReset'
@@ -147,6 +149,10 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => void }) {
               )}
             </p>
             <LanguageSwitch />
+            <Link className="button glass small" to="/admin/password">
+              <LockKeyhole aria-hidden="true" />
+              <span>{t('adm.myPassword.title')}</span>
+            </Link>
             <button className="button glass small" type="button" onClick={onLogout}>
               <LogOut aria-hidden="true" />
               <span>{t('common.logout')}</span>
@@ -163,6 +169,7 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => void }) {
             <Route path="invites" element={<Invites />} />
             <Route path="team" element={chief ? <Managers /> : <Navigate to="/admin" replace />} />
             <Route path="reset" element={<PasswordReset />} />
+            <Route path="password" element={<MyPassword />} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>
         </main>

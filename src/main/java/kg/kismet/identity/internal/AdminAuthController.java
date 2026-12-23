@@ -8,6 +8,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -45,20 +47,26 @@ class AdminAuthController {
 
 	private final AuditLog audit;
 
+	private final PasswordChange passwords;
+
 	AdminAuthController(LoginService logins, Sessions sessions, UserRepository users, DataProtection protection,
-			Clock clock, AuditLog audit) {
+			Clock clock, AuditLog audit, PasswordChange passwords) {
 		this.logins = logins;
 		this.sessions = sessions;
 		this.users = users;
 		this.protection = protection;
 		this.clock = clock;
 		this.audit = audit;
+		this.passwords = passwords;
 	}
 
 	record LoginRequest(@NotBlank String phone, @NotBlank String password, String code) {
 	}
 
 	record CodeRequest(@NotBlank String code) {
+	}
+
+	record PasswordRequest(@NotBlank String currentPassword, @NotNull @Size(min = 10, max = 72) String newPassword) {
 	}
 
 	/** @param totpSetupRequired вход неполный: сначала нужно настроить приложение с кодами */
@@ -112,6 +120,18 @@ class AdminAuthController {
 		audit.record(user.id(), "staff.totp_enabled", "user", user.id());
 		// Неполный вход закрывается: дальше — обычный вход с паролем и кодом
 		sessions.closeAll(user.id());
+	}
+
+	/**
+	 * Менеджер меняет свой пароль. Первый пароль ему задаёт главный менеджер (а главному — настройка
+	 * сервера), поэтому после первого входа его нужно заменить своим.
+	 */
+	@PostMapping("/password")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void changePassword(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody PasswordRequest body,
+			HttpServletRequest request) {
+		passwords.change(user.id(), body.currentPassword(), body.newPassword(), request.getSession().getId());
+		audit.record(user.id(), "staff.password_changed", "user", user.id());
 	}
 
 }

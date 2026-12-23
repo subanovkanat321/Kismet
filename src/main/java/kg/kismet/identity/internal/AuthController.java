@@ -12,7 +12,6 @@ import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,7 +20,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import kg.kismet.consent.Purpose;
-import kg.kismet.shared.ApiProblem;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.Role;
 
@@ -38,15 +36,15 @@ class AuthController {
 
 	private final UserRepository users;
 
-	private final PasswordEncoder encoder;
+	private final PasswordChange passwords;
 
 	AuthController(RegistrationService registration, LoginService logins, Sessions sessions, UserRepository users,
-			PasswordEncoder encoder) {
+			PasswordChange passwords) {
 		this.registration = registration;
 		this.logins = logins;
 		this.sessions = sessions;
 		this.users = users;
-		this.encoder = encoder;
+		this.passwords = passwords;
 	}
 
 	record RegisterRequest(@NotBlank String inviteCode, @NotBlank String phone,
@@ -94,13 +92,7 @@ class AuthController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void changePassword(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody PasswordRequest body,
 			HttpServletRequest request) {
-		var row = users.findById(user.id()).orElseThrow();
-		if (!PasswordPolicy.matches(encoder, body.currentPassword(), row.passwordHash())) {
-			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "password.wrong");
-		}
-		PasswordPolicy.requireFits(body.newPassword());
-		users.setPassword(user.id(), encoder.encode(body.newPassword()), false);
-		sessions.closeOthers(user.id(), request.getSession().getId());
+		passwords.change(user.id(), body.currentPassword(), body.newPassword(), request.getSession().getId());
 	}
 
 }

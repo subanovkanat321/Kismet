@@ -173,3 +173,35 @@ test('проверка анкеты: возраст рядом с датой р�
   // После решения менеджер возвращается к очереди
   expect(await screen.findByRole('heading', { level: 1, name: 'Анкеты на проверке' })).toBeTruthy()
 })
+
+// Первый пароль менеджеру задаёт главный: сменить его на свой можно в панели любому менеджеру
+test('менеджер меняет свой пароль: оба пароля уходят на сервер, неверный текущий — понятный текст', async () => {
+  server['/api/admin/v1/auth/me'] = manager
+  let wrong = true
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/admin/v1/auth/password') {
+      if (wrong) return respond(422, { status: 422, code: 'password.wrong' })
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }
+    if (options?.method === 'POST') return respond(200, {})
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin')
+
+  fireEvent.click(await screen.findByRole('link', { name: 'Мой пароль' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Мой пароль' })).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Текущий пароль'), { target: { value: 'given-by-chief-1' } })
+  fireEvent.change(screen.getByLabelText(/^Новый пароль/), { target: { value: 'my-own-password-2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('Текущий пароль неверный')
+
+  wrong = false
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+  expect(await screen.findByText('Пароль изменён. На других устройствах нужно войти заново.')).toBeTruthy()
+  expect(posts('/api/admin/v1/auth/password')).toEqual([
+    { currentPassword: 'given-by-chief-1', newPassword: 'my-own-password-2' },
+    { currentPassword: 'given-by-chief-1', newPassword: 'my-own-password-2' },
+  ])
+  // После успеха поля очищены
+  expect((screen.getByLabelText('Текущий пароль') as HTMLInputElement).value).toBe('')
+})
