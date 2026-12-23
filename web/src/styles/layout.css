@@ -441,6 +441,30 @@ main {
   }
 }
 
+/* Блоки страницы кабинета и панели менеджера мягко поднимаются при открытии, один за другим.
+   Движение короткое и идёт один раз; после него у блока не остаётся ни сдвига, ни прозрачности. */
+@media (prefers-reduced-motion: no-preference) {
+  .app-main > .container > *,
+  .admin-main > * {
+    animation: rise-in 0.55s var(--ease-out) backwards;
+  }
+
+  .app-main > .container > :nth-child(2),
+  .admin-main > :nth-child(2) {
+    animation-delay: 70ms;
+  }
+
+  .app-main > .container > :nth-child(3),
+  .admin-main > :nth-child(3) {
+    animation-delay: 140ms;
+  }
+
+  .app-main > .container > :nth-child(n + 4),
+  .admin-main > :nth-child(n + 4) {
+    animation-delay: 210ms;
+  }
+}
+
 .tabbar {
   position: fixed;
   right: 0;

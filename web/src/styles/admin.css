@@ -1,9 +1,6 @@
-/* Панель менеджера: меню разделов, плитки с числами, списки дел, проверка анкеты. */
+/* Панель менеджера: меню разделов, плитки с числами, списки дел, проверка анкеты.
+   Цвета полос и шкал (--chart, --chart-track) задаёт оформление, см. tokens.css. */
 :root {
-  /* Цвет полос и шкал. Проверен на различимость и контраст с белой карточкой
-     (обычный бирюзовый сайта для полос слишком тёмный и «сереет»). */
-  --chart: #0e8f7e;
-  --chart-track: #d8eeea;
   --admin-side: 17rem;
 }
 
@@ -23,9 +20,10 @@
   gap: 0.6rem 1rem;
   align-items: center;
   padding: 0.7rem var(--gutter) 0;
-  color: #e3ecea;
+  color: var(--on-deep);
   background-color: var(--deep-900);
-  background-image: var(--pattern);
+  /* Мягкий свет в верхнем углу и узор (узор есть только в зелёном оформлении) */
+  background-image: radial-gradient(30rem 18rem at 0% 0%, rgb(var(--brand-rgb) / 34%), transparent 70%), var(--pattern);
 }
 
 /* Телефон: в первой строке название и кнопки, во второй — лента разделов */
@@ -50,7 +48,32 @@
 
 .admin-side .languages,
 .admin-gate .languages {
-  background: rgb(255 255 255 / 16%);
+  background: rgb(255 255 255 / 12%);
+  border-color: rgb(255 255 255 / 22%);
+}
+
+/* Невыбранный язык на тёмном фоне — светлым текстом (обычный тёмный здесь не виден) */
+.admin-side .languages button:not([aria-pressed='true']),
+.admin-gate .languages button:not([aria-pressed='true']) {
+  color: var(--on-deep);
+}
+
+.admin-side .languages button:not([aria-pressed='true']):hover,
+.admin-gate .languages button:not([aria-pressed='true']):hover {
+  color: #fff;
+  background: rgb(255 255 255 / 12%);
+}
+
+/* Язык и оформление — рядом. На телефоне в шапке места нет: переключатель оформления
+   там спрятан, выбрать оформление можно на странице «Пароль и оформление». */
+.admin-switches {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.admin-switches .theme-switch {
+  display: none;
 }
 
 .admin-nav {
@@ -213,12 +236,16 @@
   }
 
   .admin-who p small {
-    color: #b9cbc7;
+    color: var(--on-deep-2);
   }
 
-  .admin-who .languages {
-    align-self: flex-start;
-    margin-left: 0.5rem;
+  .admin-switches {
+    justify-content: space-between;
+    padding-inline: 0.5rem 0.25rem;
+  }
+
+  .admin-switches .theme-switch {
+    display: inline-flex;
   }
 
   .admin-who .button span {
@@ -248,7 +275,7 @@
   gap: 1rem;
   align-items: center;
   padding: 1rem var(--gutter);
-  color: #e3ecea;
+  color: var(--on-deep);
 }
 
 .admin-gate > main {
@@ -454,6 +481,35 @@ a.stat:hover {
   border-radius: inherit;
 }
 
+/* Заполнение шкалы и полосы «вырастает» от левого края при открытии страницы.
+   Меняется только масштаб по ширине, поэтому движение рисует видеокарта. */
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .meter > span,
+  .bar-plot .bar {
+    transform-origin: left;
+    animation: grow-x 0.8s var(--ease-out) backwards;
+  }
+
+  .meters li:nth-child(2) .meter > span,
+  .bars li:nth-child(2) .bar {
+    animation-delay: 70ms;
+  }
+
+  .bars li:nth-child(3) .bar {
+    animation-delay: 140ms;
+  }
+
+  .bars li:nth-child(n + 4) .bar {
+    animation-delay: 210ms;
+  }
+}
+
 .meter-figure {
   display: inline-flex;
   gap: 0.5rem;
@@ -492,20 +548,20 @@ a.stat:hover {
   list-style: none;
 }
 
+/* Три колонки: название шага, полоса с числом, доля от первого шага */
 .bars li {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr);
+  grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr) 2.75rem;
   gap: 0.75rem;
   align-items: center;
   padding: 0.45rem 0.5rem;
   margin-inline: -0.5rem;
   border-radius: var(--radius-s);
+  transition: background-color 0.15s;
 }
 
-.bars li:hover,
-.bars li:focus-visible {
-  background: var(--paper);
+.bars li:hover {
+  background: var(--paper-2);
 }
 
 .bar-name {
@@ -536,37 +592,22 @@ a.stat:hover {
   font-weight: 650;
 }
 
-.bar-tip {
-  position: absolute;
-  top: 50%;
-  right: 0.5rem;
-  padding: 0.2rem 0.6rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #fff;
-  white-space: nowrap;
-  pointer-events: none;
-  background: var(--ink);
-  border-radius: var(--radius-s);
-  opacity: 0;
-  transform: translateY(-50%);
-  transition: opacity 0.15s;
+/* Доля от первого шага: справа, приглушённо; проценты выровнены по правому краю */
+.bar-share {
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-align: right;
 }
 
-.bars li:hover .bar-tip,
-.bars li:focus-visible .bar-tip {
-  opacity: 1;
-}
-
+/* Телефон: название шага — отдельной строкой над полосой */
 @media (max-width: 30rem) {
   .bars li {
-    grid-template-columns: 1fr;
-    gap: 0.25rem;
+    grid-template-columns: minmax(0, 1fr) 2.75rem;
+    gap: 0.25rem 0.75rem;
   }
 
-  .bar-tip {
-    top: 0.3rem;
-    transform: none;
+  .bar-name {
+    grid-column: 1 / -1;
   }
 }
 
@@ -627,7 +668,7 @@ p.task-more {
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 1rem;
-  border-top: 1px solid #ecdcb6;
+  border-top: 1px solid var(--accent-line);
 }
 
 p.task-more > span {

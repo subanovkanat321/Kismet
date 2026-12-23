@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 
 // Мышь или тачпад: только там есть «наведение», и только там сцена поворачивается за указателем
 const FINE_POINTER = '(hover: hover) and (pointer: fine)'
@@ -7,6 +7,24 @@ const CALM = '(prefers-reduced-motion: reduce)'
 /** true, если человек попросил в настройках устройства «меньше движения». */
 export function prefersCalm(): boolean {
   return typeof matchMedia === 'function' && matchMedia(CALM).matches
+}
+
+/**
+ * true, пока экран подходит под условие CSS (например, '(min-width: 60rem)').
+ * Нужен там, где на узком экране блок не просто прячется, а вовсе не создаётся:
+ * так кольца на WebGL не занимают память телефона, на котором их не видно.
+ */
+export function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (notify) => {
+      if (typeof matchMedia !== 'function') return () => undefined
+      const list = matchMedia(query)
+      list.addEventListener('change', notify)
+      return () => list.removeEventListener('change', notify)
+    },
+    () => typeof matchMedia === 'function' && matchMedia(query).matches,
+    () => false,
+  )
 }
 
 const clamp = (value: number) => Math.max(-1, Math.min(1, value))

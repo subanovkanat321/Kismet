@@ -5,9 +5,10 @@ import { CircleCheck, type LucideIcon } from 'lucide-react'
 import { countText } from '../text'
 
 // Числа панели: плитка с одним числом, шкалы «сколько из скольких» и полосы по шагам.
-// Правила оформления: число — обычным шрифтом, а не заголовочным; цвет полос один
-// (#0e8f7e проверен на различимость и контраст с белой карточкой); каждое значение
-// написано текстом рядом с полосой, поэтому его читает и программа чтения с экрана.
+// Правила оформления: число — обычным шрифтом, а не заголовочным; цвет полос один и
+// задан оформлением (--chart в styles/tokens.css, проверен на контраст с белой карточкой);
+// каждое значение написано текстом рядом с полосой, поэтому его читает и программа чтения
+// с экрана, и человек с телефоном, у которого нет «наведения мышью».
 
 /** Число на выбранном языке: 1284 → «1 284», 12 900 → «12,9 тыс.». */
 export function useCount() {
@@ -80,25 +81,37 @@ export interface BarRow {
 
 /**
  * Полосы по шагам (воронка): шаги идут по порядку, длина полосы — число, само число стоит
- * у конца полосы. Подсказка при наведении или фокусе с клавиатуры добавляет долю от первого шага.
+ * у конца полосы, а справа — доля от первого шага в процентах.
+ *
+ * Доля видна всегда, а не во всплывающей подсказке: подсказка закрывала соседние числа и
+ * не работала на телефоне. Глаз видит короткое «95%»; программа чтения с экрана и подсказка
+ * браузера (title) получают полную фразу: first — для первого шага, share — для остальных.
  */
-export function StepBars({ label, rows, tip }: { label: string; rows: BarRow[]; tip: (row: BarRow, index: number) => string }) {
+export function StepBars(props: { label: string; rows: BarRow[]; first: string; share: (percent: number) => string }) {
   const count = useCount()
+  const { rows } = props
   const max = Math.max(1, ...rows.map((row) => row.value))
+  const base = rows[0]?.value ?? 0
   return (
-    <ol className="bars" aria-label={label}>
-      {rows.map((row, index) => (
-        <li key={row.name} tabIndex={0}>
-          <span className="bar-name">{row.name}</span>
-          <span className="bar-plot">
-            <span className="bar" style={{ '--share': row.value / max } as CSSProperties} />
-            <b>{count(row.value)}</b>
-          </span>
-          <span className="bar-tip" role="tooltip">
-            {tip(row, index)}
-          </span>
-        </li>
-      ))}
+    <ol className="bars" aria-label={props.label}>
+      {rows.map((row, index) => {
+        // Если на первом шаге пусто, сравнивать не с чем: у остальных шагов доли нет
+        const percent = index > 0 && base > 0 ? Math.round((row.value / base) * 100) : undefined
+        const note = index === 0 ? props.first : percent === undefined ? undefined : props.share(percent)
+        return (
+          <li key={row.name} title={note}>
+            <span className="bar-name">{row.name}</span>
+            <span className="bar-plot">
+              <span className="bar" style={{ '--share': row.value / max } as CSSProperties} />
+              <b>{count(row.value)}</b>
+            </span>
+            <span className="bar-share">
+              {percent !== undefined && <span aria-hidden="true">{percent}%</span>}
+              {note && <span className="visually-hidden">{note}</span>}
+            </span>
+          </li>
+        )
+      })}
     </ol>
   )
 }

@@ -49,10 +49,7 @@ export default function Today() {
 
   const steps = (names: string[]): BarRow[] =>
     names.map((name) => ({ name: t(`adm.today.steps.${name}`), value: metrics?.[name] ?? 0 }))
-  const tip = (rows: BarRow[]) => (row: BarRow, index: number) =>
-    index === 0 || rows[0].value === 0
-      ? t('adm.today.first')
-      : t('adm.today.share', { percent: Math.round((row.value / rows[0].value) * 100) })
+  const share = (percent: number) => t('adm.today.share', { percent })
   const profileSteps = steps(['profiles', 'submitted', 'approved'])
   const pairSteps = steps(['pairs', 'introduced', 'met', 'engaged'])
   const needed = metrics?.gateNeeded ?? 0
@@ -132,7 +129,7 @@ export default function Today() {
               {t('adm.today.profilesTitle')}
             </h2>
             <p className="note">{t('adm.today.allTime')}</p>
-            <StepBars label={t('adm.today.profilesTitle')} rows={profileSteps} tip={tip(profileSteps)} />
+            <StepBars label={t('adm.today.profilesTitle')} rows={profileSteps} first={t('adm.today.first')} share={share} />
           </section>
 
           <section className="card stack" aria-labelledby="pairs-title">
@@ -140,7 +137,7 @@ export default function Today() {
               {t('adm.today.pairsTitle')}
             </h2>
             <p className="note">{t('adm.today.allTime')}</p>
-            <StepBars label={t('adm.today.pairsTitle')} rows={pairSteps} tip={tip(pairSteps)} />
+            <StepBars label={t('adm.today.pairsTitle')} rows={pairSteps} first={t('adm.today.first')} share={share} />
           </section>
         </div>
       )}

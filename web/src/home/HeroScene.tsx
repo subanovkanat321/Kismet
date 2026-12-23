@@ -1,11 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import { Bell, Check, EyeOff, Heart, HeartHandshake, House, PhoneCall, Settings, ShieldCheck, Users, X } from 'lucide-react'
 import { AvatarMark } from '../brand'
+import { useTilt } from '../fx/motion'
+import { Rings } from '../fx/Rings'
 import { Mountains } from '../scene'
 import { useTheme } from '../theme'
 import { Ring } from '../ui'
-import { useTilt } from './motion'
-import { Rings } from './Rings'
 
 /**
  * Картина справа от заголовка. У каждого оформления своя: в зелёном — панель с горами, в розовом —

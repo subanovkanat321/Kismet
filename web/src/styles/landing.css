@@ -485,7 +485,7 @@
   background: var(--surface);
 }
 
-/* Световое пятно под указателем мыши (точку задаёт trackPointer в home/motion.ts) */
+/* Световое пятно под указателем мыши (точку задаёт trackPointer в fx/motion.ts) */
 .features > *::before {
   position: absolute;
   inset: 0;

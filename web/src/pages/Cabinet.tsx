@@ -3,13 +3,40 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Bell, Camera, ClipboardList, HeartHandshake, ListChecks, Lock, Settings, UserRoundPlus, Users } from 'lucide-react'
 import { api, ApiError, type PhotoItem, type ProfileView, type TestView } from '../api'
+import { trackPointer, useMedia } from '../fx/motion'
+import { Rings } from '../fx/Rings'
 import { nextStep, type Missing, type Progress, type Todo } from '../journey'
+import { SceneBackdrop } from '../scene'
 import { useSession } from '../session'
 import { ErrorText, Field, Loading, useDateText, useErrorText, useOnMount } from '../ui'
 
 export default function Cabinet() {
   const { me } = useSession()
   return me?.role === 'REPRESENTATIVE' ? <RelativesCabinet /> : <OwnCabinet />
+}
+
+/**
+ * Шапка кабинета: приветствие на фоне гор — та же картина, что на главной странице.
+ * У участника в ней же шаги пути и ближайшее дело (children).
+ */
+function Hello({ title, lead, children }: { title: string; lead: ReactNode; children?: ReactNode }) {
+  const { t } = useTranslation()
+  // Кольца — только на широком экране. На телефоне им нет места, поэтому там их не прячем,
+  // а вовсе не создаём: видеокарта и память телефона остаются свободными.
+  const roomy = useMedia('(min-width: 48rem)')
+  return (
+    // Без вложенных блоков шапка низкая (plain): горам оставлено место под текстом
+    <section className={children === undefined ? 'hello plain' : 'hello'}>
+      <SceneBackdrop wide />
+      <header className="hello-head">
+        <p className="eyebrow light">{t('cabinet.title')}</p>
+        <h1>{title}</h1>
+        <p>{lead}</p>
+      </header>
+      {children}
+      {roomy && <Rings />}
+    </section>
+  )
 }
 
 function OwnCabinet() {
@@ -72,21 +99,19 @@ function OwnCabinet() {
 
   return (
     <>
-      <header className="page-head">
-        <p className="eyebrow">{t('cabinet.title')}</p>
-        <h1>{name ? `${t('cab.hello')}, ${name}!` : `${t('cab.hello')}!`}</h1>
-        <p>{t('cabinet.participant')}</p>
-      </header>
+      <Hello title={name ? `${t('cab.hello')}, ${name}!` : `${t('cab.hello')}!`} lead={t('cabinet.participant')}>
+        {progress === undefined && !error && <Loading />}
+        {progress !== undefined && <Journey progress={progress} onCreate={() => void create()} />}
+      </Hello>
       <ErrorText>{error}</ErrorText>
-      {progress === undefined && !error && <Loading />}
       {progress !== undefined && (
         <div className="stack loose">
           {needConsent && <ProfileConsentPrompt onGive={() => void giveConsent()} />}
-          <Journey progress={progress} onCreate={() => void create()} />
           {progress && <ProfileCard progress={progress} />}
           <section>
             <h2 className="section-title">{t('cab.sectionsTitle')}</h2>
-            <div className="tiles">
+            {/* trackPointer сообщает плитке, где над ней указатель: по этой точке CSS рисует свет или наклон */}
+            <div className="tiles" onPointerMove={trackPointer}>
               <Tile to="/candidates" icon={<Users />} title={t('nav.candidates')} text={t('cab.tiles.candidates')} />
               <Tile to="/pairs" icon={<HeartHandshake />} title={t('nav.pairs')} text={t('cab.tiles.pairs')} />
               <Tile to="/inbox" icon={<Bell />} title={t('nav.inbox')} text={t('cab.tiles.inbox')} />
@@ -116,7 +141,7 @@ function Journey({ progress, onCreate }: { progress: Progress | null; onCreate: 
   const text = t(`cab.todo.${todo}.text`, { count: fields, answered: progress?.answered, total: progress?.total })
 
   return (
-    <section className="card journey" aria-labelledby="journey-title">
+    <div className="journey" role="group" aria-labelledby="journey-title">
       <h2 id="journey-title" className="visually-hidden">
         {t('cab.journeyTitle')}
       </h2>
@@ -152,7 +177,7 @@ function Journey({ progress, onCreate }: { progress: Progress | null; onCreate: 
           )
         )}
       </div>
-    </section>
+    </div>
   )
 }
 
@@ -207,10 +232,11 @@ function ProfileCard({ progress }: { progress: Progress }) {
 
 function Tile({ to, icon, title, text }: { to: string; icon: ReactNode; title: string; text: string }) {
   return (
-    <Link className="tile" to={to}>
+    <Link className="tile" to={to} data-glow>
       <span className="icon-badge">{icon}</span>
       <strong>{title}</strong>
       <span>{text}</span>
+      <ArrowRight className="tile-go" aria-hidden="true" />
     </Link>
   )
 }
@@ -257,13 +283,14 @@ function RelativesCabinet() {
 
   return (
     <>
-      <header className="page-head">
-        <p className="eyebrow">{t('cabinet.title')}</p>
-        <h1>{t('profile.relatives.title')}</h1>
-        <p>
-          {t('cabinet.representative')} {t('cab.relativesLead')}
-        </p>
-      </header>
+      <Hello
+        title={t('profile.relatives.title')}
+        lead={
+          <>
+            {t('cabinet.representative')} {t('cab.relativesLead')}
+          </>
+        }
+      />
       {!profiles && !error && <Loading />}
       {profiles && (
         <div className="stack loose">

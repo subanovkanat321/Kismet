@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LockKeyhole } from 'lucide-react'
+import { LockKeyhole, Palette } from 'lucide-react'
 import { api } from '../api'
-import { ErrorText, OkText, PageHead, PasswordField, useErrorText } from '../ui'
+import { ErrorText, OkText, PageHead, PasswordField, ThemeSwitch, useErrorText } from '../ui'
 
 /**
  * Менеджер меняет свой пароль. Первый пароль ему задаёт главный менеджер (а главному —
  * настройка сервера), поэтому после первого входа его нужно заменить своим.
+ * Здесь же выбирается оформление панели: на телефоне в шапке для переключателя нет места.
  */
 export default function MyPassword() {
   const { t } = useTranslation()
@@ -39,6 +40,10 @@ export default function MyPassword() {
       <PageHead title={t('adm.myPassword.title')} />
       <div className="panels">
         <form className="card stack" onSubmit={(event) => void submit(event)}>
+          <h2 className="section-title">
+            <LockKeyhole aria-hidden="true" />
+            {t('reset.submit')}
+          </h2>
           <p className="note">{t('adm.myPassword.lead')}</p>
           <PasswordField
             label={t('cabinet.currentPassword')}
@@ -66,6 +71,14 @@ export default function MyPassword() {
             {t('common.save')}
           </button>
         </form>
+        <section className="card stack">
+          <h2 className="section-title">
+            <Palette aria-hidden="true" />
+            {t('theme.title')}
+          </h2>
+          <p className="note">{t('theme.lead')}</p>
+          <ThemeSwitch />
+        </section>
       </div>
     </>
   )

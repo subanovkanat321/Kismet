@@ -1,21 +1,149 @@
 /* Кабинет участника: путь, анкета, тест, фото, кандидаты, пары, сообщения. */
 
 /* ── Кабинет ────────────────────────────────────────────── */
+/* Шапка: приветствие, шаги пути и ближайшее дело на фоне неба и гор — той же картины,
+   что на главной странице. Краски берёт из оформления (зелёное или розовое). */
+.hello {
+  position: relative;
+  display: grid;
+  gap: clamp(1.25rem, 3vw, 1.75rem);
+  padding: clamp(1.25rem, 4vw, 2.25rem);
+  margin-bottom: 1.75rem;
+  color: #fff;
+  border-radius: clamp(24px, 5vw, var(--r-panel));
+  isolation: isolate;
+}
+
+/* Обрезает картину по скруглению сам фон, а не блок: кольца могут выступать за край шапки */
+.hello .backdrop {
+  z-index: -2;
+  border-radius: inherit;
+}
+
+.hello .backdrop .mountains {
+  height: min(38%, 11rem);
+}
+
+/* Шапка без шагов пути (кабинет представителя): горы стоят под текстом, а не за ним */
+.hello.plain {
+  padding-bottom: clamp(4rem, 11vw, 5.25rem);
+}
+
+.hello.plain .backdrop .mountains {
+  height: clamp(3rem, 9vw, 4.25rem);
+}
+
+/* Затемнение сверху вниз: белые буквы читаются на любом участке неба */
+.hello::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: '';
+  background: linear-gradient(180deg, rgb(var(--deep-rgb) / 48%), rgb(var(--deep-rgb) / 18%) 62%, rgb(var(--deep-rgb) / 0%));
+  border-radius: inherit;
+}
+
+.hello-head {
+  display: grid;
+  gap: 0.45rem;
+  justify-items: start;
+}
+
+.hello-head h1 {
+  font-size: clamp(1.9rem, 1.5rem + 1.6vw, 2.5rem);
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: -0.035em;
+}
+
+.hello-head p:not(.eyebrow) {
+  max-width: 34rem;
+  color: rgb(255 255 255 / 88%);
+}
+
+.hello .loading {
+  padding: 1.5rem 1rem;
+  color: rgb(255 255 255 / 88%);
+}
+
+.hello .spinner {
+  border-color: rgb(255 255 255 / 30%);
+  border-top-color: #fff;
+}
+
+/* Кольца в правом верхнем углу шапки, чуть выступают за её край (только широкий экран) */
+.hello .rings {
+  position: absolute;
+  top: -2.4rem;
+  right: -1.6rem;
+  width: 12.5rem;
+  animation: fade-in 0.9s var(--ease-out) 0.2s backwards;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hello .rings {
+    filter: drop-shadow(0 1.1rem 1.2rem rgb(var(--deep-rgb) / 38%));
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .journey {
-  gap: 1.5rem;
-  background:
-    radial-gradient(120% 140% at 100% 0%, rgb(var(--accent-rgb) / 28%), transparent 55%),
-    var(--surface);
+  display: grid;
+  gap: clamp(1.25rem, 3vw, 1.75rem);
+  min-width: 0;
+}
+
+/* Шаги пути на тёмном фоне: пройденные — цветом украшений, текущий — белый с ореолом */
+.hello .steps > li {
+  color: rgb(255 255 255 / 86%);
+}
+
+.hello .steps > li::before {
+  color: #fff;
+  background: rgb(255 255 255 / 12%);
+  border-color: rgb(255 255 255 / 46%);
+}
+
+.hello .steps > li::after {
+  background: rgb(255 255 255 / 30%);
+}
+
+.hello .steps > li.done::before {
+  color: var(--deep-900);
+  background: var(--accent-300);
+  border-color: var(--accent-300);
+}
+
+.hello .steps > li.done::after,
+.hello .steps > li.current::after {
+  background: var(--accent-300);
+}
+
+.hello .steps > li.current {
+  color: #fff;
+}
+
+.hello .steps > li.current::before {
+  color: var(--deep-900);
+  background: #fff;
+  border-color: #fff;
+  box-shadow: 0 0 0 5px rgb(255 255 255 / 24%);
 }
 
 .todo {
   display: grid;
   gap: 1rem;
   align-items: center;
-  padding: 1.25rem;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  padding: clamp(1.1rem, 3vw, 1.5rem);
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: calc(var(--r-card) - 2px);
+  box-shadow: 0 1.5rem 2.5rem -1.25rem rgb(var(--deep-rgb) / 75%);
 }
 
 .todo > div {
@@ -93,27 +221,85 @@
 }
 
 .tile {
+  position: relative;
   display: grid;
   gap: 0.35rem;
   align-content: start;
   padding: 1.1rem;
+  overflow: hidden;
   color: var(--ink);
   text-decoration: none;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-1);
+  border-radius: var(--r-card);
+  box-shadow: var(--card-shadow);
   transition:
-    transform 0.2s,
-    box-shadow 0.2s,
-    border-color 0.2s;
+    transform 0.25s var(--ease-out),
+    box-shadow 0.25s,
+    border-color 0.25s;
+}
+
+/* Световое пятно под указателем мыши (точку задаёт trackPointer в fx/motion.ts) */
+.tile::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: radial-gradient(13rem circle at var(--px, 50%) var(--py, 50%), rgb(var(--brand-rgb) / 11%), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.35s;
+  pointer-events: none;
 }
 
 .tile:hover {
   color: var(--ink);
   border-color: var(--accent-300);
-  box-shadow: var(--shadow-2);
-  transform: translateY(-2px);
+}
+
+.tile:hover::before {
+  opacity: 1;
+}
+
+.tile > * {
+  position: relative;
+}
+
+.tile .icon-badge {
+  transition:
+    color 0.25s,
+    background-color 0.25s,
+    transform 0.4s var(--ease-spring);
+}
+
+.tile:hover .icon-badge {
+  color: #fff;
+  background: var(--brand);
+  transform: translateY(-2px) rotate(-6deg) scale(1.06);
+}
+
+/* Стрелка в углу: на плитку можно нажать. При наведении она оживает */
+.tile-go {
+  position: absolute;
+  top: 1.15rem;
+  right: 1.1rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--line-strong);
+  transition:
+    color 0.25s,
+    transform 0.35s var(--ease-spring);
+}
+
+.tile:hover .tile-go {
+  color: var(--brand);
+  transform: translateX(3px);
+}
+
+/* Розовое: под указателем плитка приподнимается и наклоняется к нему */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root[data-theme='rose'] .tile:hover {
+    box-shadow: var(--shadow-2);
+    transform: perspective(48rem) rotateX(calc(var(--rx, 0) * 8deg)) rotateY(calc(var(--ry, 0) * 10deg)) translateY(-3px);
+  }
 }
 
 .tile strong {
@@ -128,7 +314,7 @@
   }
 }
 
-.tile > span:last-child {
+.tile > span:last-of-type {
   font-size: 0.875rem;
   color: var(--muted);
 }
@@ -185,12 +371,6 @@
   font-size: 1.55rem;
   font-weight: 600;
   line-height: 1.1;
-}
-
-@media (max-width: 24rem) {
-  .journey {
-    padding-inline: 0.75rem;
-  }
 }
 
 .match {
@@ -542,10 +722,11 @@
 /* Широкий экран: оглавление — колонка слева от формы. Сам блок имеет нулевую высоту и
    «прилипает» под шапкой, а список вынесен влево за край колонки с анкетой. */
 @media (min-width: 80rem) {
+  /* Отступ сверху отделяет форму от кнопок «Тест» и «Фото» над ней */
   .section-nav {
     top: calc(var(--header-h) + 1.75rem);
     height: 0;
-    margin: 0;
+    margin: 1.25rem 0 0;
     background: none;
     border: 0;
     backdrop-filter: none;
@@ -627,7 +808,7 @@
   align-items: center;
   padding: 1rem;
   background: var(--accent-50);
-  border: 1px dashed #dcc48f;
+  border: 1px dashed var(--accent-300);
   border-radius: var(--radius);
 }
 
@@ -665,7 +846,7 @@
   background:
     radial-gradient(120% 140% at 100% 0%, rgb(var(--accent-rgb) / 26%), transparent 55%),
     var(--surface);
-  border-color: #e8d7b0;
+  border-color: var(--accent-line);
 }
 
 .missing {
@@ -730,7 +911,7 @@
 }
 
 .question.answered {
-  border-color: #bdd8d3;
+  border-color: var(--brand-100);
 }
 
 .options {
@@ -863,13 +1044,13 @@
   text-align: center;
   cursor: pointer;
   background: var(--brand-50);
-  border: 1.5px dashed #d9a9ae;
+  border: 1.5px dashed rgb(var(--brand-rgb) / 45%);
   border-radius: var(--radius);
   transition: background-color 0.15s;
 }
 
 .photo-add:hover {
-  background: #f4e2e3;
+  background: var(--brand-100);
 }
 
 .photo-add svg {

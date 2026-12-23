@@ -7,9 +7,9 @@ import {
   Flag,
   KeyRound,
   LayoutDashboard,
-  LockKeyhole,
   LogOut,
   PhoneCall,
+  Settings,
   ShieldCheck,
   Smartphone,
   Ticket,
@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { api, type AdminMe } from '../api'
 import { LogoMark } from '../brand'
-import { ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, useErrorText } from '../ui'
+import { ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, ThemeSwitch, useErrorText } from '../ui'
 import { AdminProvider, type Work } from './context'
 import Invites from './Invites'
 import Managers from './Managers'
@@ -148,9 +148,12 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => void }) {
                 </small>
               )}
             </p>
-            <LanguageSwitch />
+            <div className="admin-switches">
+              <LanguageSwitch />
+              <ThemeSwitch compact />
+            </div>
             <Link className="button glass small" to="/admin/password">
-              <LockKeyhole aria-hidden="true" />
+              <Settings aria-hidden="true" />
               <span>{t('adm.myPassword.title')}</span>
             </Link>
             <button className="button glass small" type="button" onClick={onLogout}>

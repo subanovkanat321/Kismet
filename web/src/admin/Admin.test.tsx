@@ -102,13 +102,17 @@ test('шкала открытия подбора: сколько одобрен�
   expect(women.textContent).toBe('Девушки31 из 30набрано')
   expect(screen.getByText('Подбор откроется, когда наберётся по 30 одобренных анкет парней и девушек.')).toBeTruthy()
 
-  // Полосы пути анкеты: число написано текстом, доля от первого шага — в подсказке
+  // Полосы пути анкеты: число и доля от первого шага написаны текстом и видны всегда.
+  // Глаз видит короткое «95%», программа чтения с экрана — полную фразу; она же в подсказке браузера.
   const path = screen.getByRole('list', { name: 'Путь анкеты' })
-  expect(within(path).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+  const rows = within(path).getAllByRole('listitem')
+  expect(rows.map((row) => row.textContent)).toEqual([
     'Создано40первый шаг',
-    'Отправлено на проверку3895% от первого шага',
-    'Одобрено сейчас3588% от первого шага',
+    'Отправлено на проверку3895%95% от первого шага',
+    'Одобрено сейчас3588%88% от первого шага',
   ])
+  expect(rows.map((row) => row.title)).toEqual(['первый шаг', '95% от первого шага', '88% от первого шага'])
+  expect(within(rows[1]).getByText('95%').getAttribute('aria-hidden')).toBe('true')
 })
 
 test('обычный менеджер не видит раздел «Команда», прямой адрес уводит на первую страницу', async () => {
@@ -188,8 +192,8 @@ test('менеджер меняет свой пароль: оба пароля �
   })
   open('/admin')
 
-  fireEvent.click(await screen.findByRole('link', { name: 'Мой пароль' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'Мой пароль' })).toBeTruthy()
+  fireEvent.click(await screen.findByRole('link', { name: 'Пароль и оформление' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Пароль и оформление' })).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Текущий пароль'), { target: { value: 'given-by-chief-1' } })
   fireEvent.change(screen.getByLabelText(/^Новый пароль/), { target: { value: 'my-own-password-2' } })
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))

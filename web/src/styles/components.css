@@ -425,9 +425,25 @@ legend {
   outline-offset: 2px;
 }
 
-.chip:has(input:disabled) {
+/* Вариант, который нельзя изменить: приглушён, но выбранное значение читается */
+.chip:has(input:disabled),
+.chip:has(input:disabled):hover {
+  color: var(--muted);
   cursor: default;
-  opacity: 0.55;
+  background: var(--paper-2);
+  border-color: var(--line);
+}
+
+.chip:has(input:disabled:checked),
+.chip:has(input:disabled:checked):hover {
+  font-weight: 650;
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border-color: var(--brand-100);
+}
+
+.chip:has(input:disabled) input {
+  cursor: default;
 }
 
 /* ── Сообщения ──────────────────────────────────────────── */
@@ -761,8 +777,11 @@ progress::-moz-progress-bar {
 
 /* ── Шаги пути ──────────────────────────────────────────── */
 .steps {
+  --steps-gap: 0.25rem;
+  --steps-dot: 1.9rem;
+
   display: flex;
-  gap: 0.25rem;
+  gap: var(--steps-gap);
   list-style: none;
   counter-reset: step;
 }
@@ -789,7 +808,7 @@ progress::-moz-progress-bar {
 
 @media (max-width: 22.5rem) {
   .steps {
-    gap: 0.1rem;
+    --steps-gap: 0.1rem;
   }
 
   .steps > li {
@@ -800,11 +819,10 @@ progress::-moz-progress-bar {
 }
 
 .steps > li::before {
-  z-index: 1;
   display: grid;
   place-items: center;
-  width: 1.9rem;
-  height: 1.9rem;
+  width: var(--steps-dot);
+  height: var(--steps-dot);
   font-size: 0.85rem;
   font-weight: 700;
   color: var(--muted);
@@ -814,14 +832,17 @@ progress::-moz-progress-bar {
   border-radius: 50%;
 }
 
+/* Линия к предыдущему шагу: от края его кружка до края этого (с зазором 3px), под кружки
+   не заходит — поэтому кружок может быть и полупрозрачным (шапка кабинета) */
 .steps > li::after {
   position: absolute;
-  top: 0.95rem;
-  right: 50%;
-  left: -50%;
+  top: calc(var(--steps-dot) / 2 - 1px);
+  right: calc(50% + var(--steps-dot) / 2 + 3px);
+  left: calc(-50% - var(--steps-gap) + var(--steps-dot) / 2 + 3px);
   height: 2px;
   content: '';
   background: var(--line-strong);
+  border-radius: 2px;
 }
 
 .steps > li:first-child::after {
