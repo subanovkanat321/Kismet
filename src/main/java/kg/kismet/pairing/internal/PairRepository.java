@@ -117,14 +117,22 @@ public class PairRepository {
 		jdbc.sql("update pairs set stage = :stage where id = :id").param("id", id).param("stage", stage.name()).update();
 	}
 
-	void close(long id, String reason, OffsetDateTime now) {
-		jdbc.sql("""
+	/**
+	 * Закрывает пару, если она ещё не закрыта, и говорит, закрыл ли её именно этот вызов.
+	 * <p>
+	 * Условие стоит в самом запросе, а не в проверке перед ним: закрыть пару могут двое сразу (она
+	 * нажала «остановить», а он в ту же секунду её заблокировал). База выполняет два UPDATE одной
+	 * строки по очереди, и второй уже видит стадию CLOSED — он ничего не меняет и возвращает false.
+	 */
+	boolean close(long id, String reason, OffsetDateTime now) {
+		return jdbc.sql("""
 				update pairs set stage = 'CLOSED', closed_at = :now, closed_reason = :reason,
-				    male_companion_sealed = null, female_companion_sealed = null where id = :id""")
+				    male_companion_sealed = null, female_companion_sealed = null
+				where id = :id and stage <> 'CLOSED'""")
 			.param("id", id)
 			.param("now", now)
 			.param("reason", reason)
-			.update();
+			.update() == 1;
 	}
 
 	/** Сватовство или никах: телефоны сопровождающих больше не нужны и стираются. */
@@ -138,16 +146,33 @@ public class PairRepository {
 		jdbc.sql("update pairs set stage = 'PAUSED', paused_until = :until where id = :id").param("id", id).param("until", until).update();
 	}
 
-	/** Паузы, срок которых вышел, возвращаются к звонкам: попытки считаются заново, срок звонка — новый. */
+	/**
+	 * Паузы, срок которых вышел, возвращаются к звонкам: попытки считаются заново, срок звонка — новый.
+	 * Личный срок «перезвонить через два дня» тоже стирается: он вышел, пока пара стояла на паузе,
+	 * и дело появилось бы у менеджера уже просроченным.
+	 */
 	List<Long> resumePaused(OffsetDateTime now, OffsetDateTime callDueAt) {
 		return jdbc.sql("""
 				update pairs set stage = 'CALLING', resumed_after_pause = true, paused_until = null,
-				    male_attempts = 0, female_attempts = 0, call_due_at = :due
+				    male_attempts = 0, female_attempts = 0, male_next_call_at = null, female_next_call_at = null,
+				    call_due_at = :due
 				where stage = 'PAUSED' and paused_until <= :now returning id""")
 			.param("now", now)
 			.param("due", callDueAt)
 			.query(Long.class)
 			.list();
+	}
+
+	/**
+	 * Главный менеджер вернул пару к звонкам. Отсчёт начинается заново, как после паузы: попытки
+	 * с нуля и новый срок. Со старым сроком дело вернулось бы к менеджеру сразу «просроченным»,
+	 * хотя звонить, пока пара ждала решения, он не мог.
+	 */
+	void resumeEscalated(long id, OffsetDateTime callDueAt) {
+		jdbc.sql("""
+				update pairs set stage = 'CALLING', male_attempts = 0, female_attempts = 0,
+				    male_next_call_at = null, female_next_call_at = null, call_due_at = :due
+				where id = :id""").param("id", id).param("due", callDueAt).update();
 	}
 
 	void introduce(long id, OffsetDateTime now) {

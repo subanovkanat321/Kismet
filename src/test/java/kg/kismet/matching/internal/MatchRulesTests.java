@@ -227,6 +227,45 @@ class MatchRulesTests {
 		assertThat(card.similar()).allMatch(topic -> !topic.section().equals("RELIGION") || topic.questionId() == null);
 	}
 
+	/**
+	 * В теме «религия» несколько вопросов, и оценка темы — среднее по всем. Один совпавший ответ и один
+	 * противоположный дают 50: тема попадает в «чем отличаетесь», в каком бы порядке ни шли вопросы.
+	 */
+	@Test
+	void religionTopicIsTheAverageOfItsQuestionsInAnyOrder() {
+		var same = scale(6, Section.RELIGION);
+		var opposite = scale(7, Section.RELIGION);
+		var he = Drafts.side(Drafts.person(Sex.MALE), Drafts.answers(6, 1, 7, 1));
+		var she = Drafts.side(Drafts.person(Sex.FEMALE), Drafts.answers(6, 1, 7, 5));
+		var religion = new Topic("RELIGION", null, null);
+
+		var card = MatchRules.score(he, she, List.of(same, opposite)).card();
+		var reordered = MatchRules.score(he, she, List.of(opposite, same)).card();
+
+		assertThat(card.different()).contains(religion);
+		assertThat(card.similar()).doesNotContain(religion);
+		assertThat(reordered.different()).isEqualTo(card.different());
+		assertThat(reordered.similar()).isEqualTo(card.similar());
+	}
+
+	/** Два совпавших ответа и один противоположный — среднее 67: тема ни «похожи», ни «отличаетесь». */
+	@Test
+	void religionTopicIsNotDecidedByItsLastQuestion() {
+		var questions = List.of(scale(5, Section.RELIGION), scale(6, Section.RELIGION), scale(7, Section.RELIGION));
+		var religion = new Topic("RELIGION", null, null);
+		var he = Drafts.side(Drafts.person(Sex.MALE), Drafts.answers(5, 1, 6, 1, 7, 1));
+
+		// противоположный ответ стоит последним
+		var lastDiffers = MatchRules.score(he, Drafts.side(Drafts.person(Sex.FEMALE), Drafts.answers(5, 1, 6, 1, 7, 5)), questions).card();
+		// противоположный ответ стоит первым
+		var firstDiffers = MatchRules.score(he, Drafts.side(Drafts.person(Sex.FEMALE), Drafts.answers(5, 5, 6, 1, 7, 1)), questions).card();
+
+		for (var card : List.of(lastDiffers, firstDiffers)) {
+			assertThat(card.similar()).doesNotContain(religion);
+			assertThat(card.different()).doesNotContain(religion);
+		}
+	}
+
 	@Test
 	void requirementsCompareValuesRegionAndTiming() {
 		var he = Drafts.side(with(Sex.MALE, Map.of("partnerRegions", Set.of(Region.OSH_CITY), "topValues",

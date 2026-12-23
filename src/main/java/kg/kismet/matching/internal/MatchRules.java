@@ -266,18 +266,23 @@ public final class MatchRules {
 	}
 
 	private static MatchCard card(List<Item> itemsA, List<Item> itemsB, List<Topic> flags, double forA, double forB) {
-		// Тема общая для двоих: оценка — среднее двух сторон, важность — наибольшая из двух
+		// Тема общая для двоих: оценка — среднее по всем ответам темы с обеих сторон, важность — наибольшая.
+		// Обычно в теме один вопрос. У религии тема одна на весь раздел (номер вопроса карточка не называет),
+		// и в неё попадает несколько вопросов. Поэтому сначала собираем все ответы темы, потом считаем среднее:
+		// если усреднять по одному, последний вопрос весил бы больше половины, а первый — почти ничего.
 		record Ranked(Topic topic, double score, int weight, boolean skill) {
 		}
-		var byTopic = new LinkedHashMap<Topic, Ranked>();
-		for (var item : itemsA) {
-			byTopic.put(item.topic(), new Ranked(item.topic(), item.score(), item.weight(), item.skill()));
+		var byTopic = new LinkedHashMap<Topic, List<Item>>();
+		for (var items : List.of(itemsA, itemsB)) {
+			for (var item : items) {
+				byTopic.computeIfAbsent(item.topic(), topic -> new ArrayList<>()).add(item);
+			}
 		}
-		for (var item : itemsB) {
-			byTopic.merge(item.topic(), new Ranked(item.topic(), item.score(), item.weight(), item.skill()),
-					(x, y) -> new Ranked(x.topic(), (x.score() + y.score()) / 2, Math.max(x.weight(), y.weight()), x.skill()));
-		}
-		var ranked = new ArrayList<>(byTopic.values());
+		var ranked = byTopic.entrySet().stream()
+			.map(entry -> new Ranked(entry.getKey(), entry.getValue().stream().mapToDouble(Item::score).average().orElse(0),
+					entry.getValue().stream().mapToInt(Item::weight).max().orElse(0),
+					entry.getValue().stream().anyMatch(Item::skill)))
+			.toList();
 		var similar = ranked.stream()
 			.filter(item -> !item.skill() && item.score() >= 75 && item.weight() > 0)
 			.sorted(Comparator.comparingDouble(Ranked::score).reversed().thenComparing(Comparator.comparingInt(Ranked::weight).reversed()))

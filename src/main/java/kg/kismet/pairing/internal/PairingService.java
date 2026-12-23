@@ -212,7 +212,11 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 	@Override
 	public void close(Pair pair, Long actorId, String reason) {
 		var now = OffsetDateTime.now(clock);
-		pairs.close(pair.id(), reason, now);
+		if (!pairs.close(pair.id(), reason, now)) {
+			// Пару только что закрыл кто-то другой: первая причина и первое время остаются,
+			// второй записи в истории и второго сообщения людям не будет
+			return;
+		}
 		pairs.addEvent(pair.id(), actorId, "CLOSED", reason, now);
 		audit.record(actorId, "pair.closed", "pair", pair.id());
 		events.publishEvent(new PairChanged(pair.id(), pair.maleProfileId(), pair.femaleProfileId(), "CLOSED"));

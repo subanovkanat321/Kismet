@@ -25,6 +25,9 @@ class CallTests {
 	PairingService pairing;
 
 	@Autowired
+	PairRepository pairs;
+
+	@Autowired
 	MutableClock clock;
 
 	@Autowired
@@ -119,6 +122,143 @@ class CallTests {
 			manager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", noAnswer);
 		}
 		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
+	}
+
+	/**
+	 * Пауза и «перезвонить через два дня» вместе: после паузы срок новый у обеих сторон. Личный срок
+	 * девушки вышел, пока пара стояла на паузе, и без сброса её менеджер увидел бы дело просроченным.
+	 */
+	@Test
+	void afterPauseBothSidesGetFreshDeadline() {
+		var couple = world.couple();
+		long pairId = world.pair(couple[0], couple[1]);
+		world.manager(Sex.FEMALE).browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"THINKING\"}");
+		var menManager = world.manager(Sex.MALE);
+		for (int i = 0; i < 3; i++) {
+			menManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"NO_ANSWER\"}");
+		}
+
+		clock.advance(Duration.ofDays(7).plusMinutes(1));
+		pairing.sweep();
+
+		var tasks = world.chief().browser().get("/api/admin/v1/pairs");
+		assertThat(tasks).bodyJson().extractingPath("$[?(@.pairId==" + pairId + ")].overdue").asArray().containsExactly(false, false);
+		assertThat(tasks).bodyJson().extractingPath("$[?(@.pairId==" + pairId + ")].attempts").asArray().containsExactly(0, 0);
+	}
+
+	/**
+	 * Главный менеджер вернул пару к звонкам: у менеджеров новый срок и попытки с нуля, как после паузы.
+	 * Старый срок вышел, пока дело лежало у главного, — с ним пара вернулась бы уже просроченной.
+	 */
+	@Test
+	void chiefReturnsPairToCallsWithFreshDeadline() {
+		var couple = world.couple();
+		long pairId = world.pair(couple[0], couple[1]);
+		var mine = "$[?(@.pairId==" + pairId + ")]";
+		var menManager = world.manager(Sex.MALE);
+		for (int i = 0; i < 2; i++) {
+			menManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"NO_ANSWER\"}");
+		}
+		var womenManager = world.manager(Sex.FEMALE);
+		womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"THINKING\"}");
+		womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"PRESSURE\"}");
+		// срок первого звонка (3 дня) и срок «перезвонить» (2 дня) выходят, пока дело у главного
+		clock.advance(Duration.ofDays(4));
+
+		assertThat(world.chief().browser().post("/api/admin/v1/pairs/" + pairId + "/resolve", "{\"resume\":true}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		var tasks = world.chief().browser().get("/api/admin/v1/pairs");
+		assertThat(tasks).bodyJson().extractingPath(mine + ".task").asArray().containsExactly("CALL", "CALL");
+		assertThat(tasks).bodyJson().extractingPath(mine + ".overdue").asArray().containsExactly(false, false);
+		assertThat(tasks).bodyJson().extractingPath(mine + ".attempts").asArray().containsExactly(0, 0);
+		assertThat(jdbc.sql("select count(*) from audit_log where action = 'pair.escalation_resumed' and subject_id = :pair and actor_id = :chief")
+			.param("pair", pairId)
+			.param("chief", world.chief().userId())
+			.query(Long.class)
+			.single()).isEqualTo(1);
+		// срок снова идёт: через три дня дело просрочено
+		clock.advance(Duration.ofDays(3).plusMinutes(1));
+		assertThat(menManager.browser().get("/api/admin/v1/pairs")).bodyJson().extractingPath(mine + ".overdue").asArray().containsExactly(true);
+	}
+
+	/**
+	 * «Продолжают общаться» записывается один раз и только когда звонку подошёл срок. Повторный запрос
+	 * (двойное нажатие, повтор при плохой связи) не должен отметить заодно и звонок 30-го дня.
+	 */
+	@Test
+	void followupIsRecordedOnceAndOnlyWhenDue() {
+		var couple = world.couple();
+		long pairId = world.pair(couple[0], couple[1]);
+		var womenManager = world.manager(Sex.FEMALE);
+		womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\"}");
+		world.manager(Sex.MALE).browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\"}");
+		var continuing = "{\"outcome\":\"CONTINUING\"}";
+		var url = "/api/admin/v1/pairs/" + pairId + "/followup";
+
+		// день знакомства: звонить ещё рано
+		assertThat(womenManager.browser().post(url, continuing)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("pair.nothing_to_do");
+		assertThat(followups(pairId)).isEqualTo("0/0");
+
+		clock.advance(Duration.ofDays(7).plusMinutes(1));
+		assertThat(womenManager.browser().post(url, continuing)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(womenManager.browser().post(url, continuing)).hasStatus(HttpStatus.CONFLICT);
+		assertThat(followups(pairId)).isEqualTo("1/0");
+
+		clock.advance(Duration.ofDays(23));
+		assertThat(womenManager.browser().post(url, continuing)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(womenManager.browser().post(url, continuing)).hasStatus(HttpStatus.CONFLICT);
+		assertThat(followups(pairId)).isEqualTo("1/1");
+		// в историю пары попали ровно два звонка
+		assertThat(jdbc.sql("select count(*) from pair_events where pair_id = :id and type = 'FOLLOWUP_CONTINUING'")
+			.param("id", pairId)
+			.query(Long.class)
+			.single()).isEqualTo(2);
+	}
+
+	/** Отмечены ли звонки 7-го и 30-го дня: «1/0» — первый сделан, второй нет. */
+	private String followups(long pairId) {
+		return jdbc.sql("select (followup7_at is not null)::int || '/' || (followup30_at is not null)::int from pairs where id = :id")
+			.param("id", pairId)
+			.query(String.class)
+			.single();
+	}
+
+	/**
+	 * Пару закрывают двое сразу: она нажала «остановить», а он в ту же секунду её заблокировал. Оба
+	 * успели прочитать пару открытой, но закрывает её только первый: одна причина, одна запись в
+	 * истории и по одному сообщению каждому.
+	 */
+	@Test
+	void pairClosedByTwoAtOnceIsClosedOnce() {
+		var couple = world.couple();
+		long pairId = world.pair(couple[0], couple[1]);
+		// так пару видит каждый из двоих: она ещё открыта
+		var seenOpen = pairs.find(pairId).orElseThrow();
+
+		pairing.close(seenOpen, couple[1].userId(), "STOPPED");
+		pairing.close(seenOpen, couple[0].userId(), "BLOCKED");
+
+		assertThat(jdbc.sql("select closed_reason from pairs where id = :id").param("id", pairId).query(String.class).single())
+			.isEqualTo("STOPPED");
+		assertThat(jdbc.sql("select count(*) from pair_events where pair_id = :id and type = 'CLOSED'")
+			.param("id", pairId)
+			.query(Long.class)
+			.single()).isEqualTo(1);
+		assertThat(jdbc.sql("select count(*) from audit_log where action = 'pair.closed' and subject_id = :id")
+			.param("id", pairId)
+			.query(Long.class)
+			.single()).isEqualTo(1);
+		for (var person : couple) {
+			assertThat(jdbc.sql("select count(*) from notifications where user_id = :user and code = 'pair.closed' and subject = :pair")
+				.param("user", person.userId())
+				.param("pair", pairId)
+				.query(Long.class)
+				.single()).isEqualTo(1);
+		}
 	}
 
 	/** Сватовство: у обоих закрываются остальные пары и снимаются ждущие интересы — никто не ждёт зря. */

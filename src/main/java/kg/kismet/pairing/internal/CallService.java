@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -128,18 +129,10 @@ class CallService {
 			}
 			case INTRODUCED -> {
 				// Через 7 и 30 дней пару ведёт менеджер девушки: один звонок на пару, а не два
-				if (side == Sex.FEMALE) {
-					if (pair.followup7At() == null) {
-						kind = "FOLLOWUP";
-						due = pair.introducedAt().plus(FOLLOWUP_1);
-					}
-					else if (pair.followup30At() == null) {
-						kind = "FOLLOWUP";
-						due = pair.introducedAt().plus(FOLLOWUP_2);
-					}
-					if (kind != null && now.isBefore(due)) {
-						kind = null;
-					}
+				var followup = side == Sex.FEMALE ? dueFollowup(pair, now) : Optional.<DueFollowup>empty();
+				if (followup.isPresent()) {
+					kind = "FOLLOWUP";
+					due = followup.get().dueAt();
 				}
 			}
 			default -> {
@@ -233,11 +226,31 @@ class CallService {
 		var now = OffsetDateTime.now(clock);
 		pairs.addEvent(pairId, chief.id(), resume ? "ESCALATION_RESUMED" : "ESCALATION_CLOSED", null, now);
 		if (resume) {
-			pairs.setStage(pairId, PairStage.CALLING);
+			pairs.resumeEscalated(pairId, now.plus(PairingService.CALL_PERIOD));
+			audit.record(chief.id(), "pair.escalation_resumed", "pair", pairId);
 		}
 		else {
+			// Запись в журнал («пара закрыта, кем и когда») делает само закрытие
 			pairing.close(pair, chief.id(), "PRESSURE");
 		}
+	}
+
+	/** Звонок «как дела», которому сейчас срок: первый (через 7 дней) или второй (через 30). */
+	private record DueFollowup(boolean day30, OffsetDateTime dueAt) {
+	}
+
+	/**
+	 * Какой звонок «как дела» пора сделать: сначала через 7 дней после знакомства, потом через 30.
+	 * Пусто — срок ещё не подошёл или оба звонка уже сделаны. Одно правило и для списка дел,
+	 * и для записи итога: менеджер не может записать то, чего список ему не предлагал.
+	 */
+	private static Optional<DueFollowup> dueFollowup(Pair pair, OffsetDateTime now) {
+		if (pair.followup7At() != null && pair.followup30At() != null) {
+			return Optional.empty();
+		}
+		boolean day30 = pair.followup7At() != null;
+		var dueAt = pair.introducedAt().plus(day30 ? FOLLOWUP_2 : FOLLOWUP_1);
+		return now.isBefore(dueAt) ? Optional.empty() : Optional.of(new DueFollowup(day30, dueAt));
 	}
 
 	/** Через 7 и 30 дней после знакомства менеджер узнаёт, как дела. */
@@ -248,10 +261,18 @@ class CallService {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
 		var now = OffsetDateTime.now(clock);
+		// «Продолжают общаться» закрывает один звонок — тот, которому сейчас срок. Без этой проверки
+		// повторный запрос (двойное нажатие, повтор при плохой связи) на 7-й день отметил бы сделанным
+		// и звонок 30-го дня, и он уже никогда бы не появился. Сватовство и расставание люди
+		// сообщают, когда они случились, поэтому их можно записать в любой день
+		var due = dueFollowup(pair, now);
+		if (outcome == Followup.CONTINUING && due.isEmpty()) {
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "pair.nothing_to_do");
+		}
 		pairs.addEvent(pairId, manager.id(), "FOLLOWUP_" + outcome, clean(note), now);
 		audit.record(manager.id(), "pair.followup_recorded", "pair", pairId);
 		switch (outcome) {
-			case CONTINUING -> pairs.markFollowup(pairId, pair.followup7At() != null, now);
+			case CONTINUING -> pairs.markFollowup(pairId, due.orElseThrow().day30(), now);
 			case ENGAGED -> {
 				pairs.engage(pairId);
 				// Сватовство или никах: обоих больше никому не предлагают, другие их пары и интересы снимаются
