@@ -82,6 +82,8 @@ test('киргизский словарь не скачался: выбранн�
   expect(screen.queryByRole('status')).toBeNull()
   expect(i18n.t('login.title')).toBe('Кирүү')
   expect(document.documentElement.lang).toBe('ky')
+  // Словарь запрашивался несколько раз, а файл шрифта с буквами ң, ө, ү заказан один раз
+  expect(document.head.querySelectorAll('link[rel="preload"][as="font"]')).toHaveLength(1)
 })
 
 // Записка лежит поверх страницы. Человек мог решить остаться на русском — тогда она уходит сама

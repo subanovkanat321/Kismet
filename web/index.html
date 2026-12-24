@@ -9,6 +9,24 @@
       content="Kismet знакомит людей, которые хотят создать семью. Регистрация по коду приглашения, анкету проверяет менеджер, телефон открывается только после согласия обоих."
     />
     <meta name="theme-color" content="#ffffff" />
+    <!-- Шрифт нужен первой же строке текста. Без этих двух строк браузер узнаёт о нём, только
+         когда страница уже нарисована запасным шрифтом: буквы меняются на глазах, строки
+         переразбиваются и текст ниже сдвигается. Сборка подставит сюда те же адреса файлов,
+         что и в стилях. crossorigin обязателен: без него браузер скачает шрифт второй раз. -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2"
+    />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />

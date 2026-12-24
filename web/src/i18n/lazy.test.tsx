@@ -30,6 +30,9 @@ function open(path: string) {
 test('киргизский словарь не загружен, пока сайт на русском; «Кыр» сначала скачивает его и только потом меняет язык', async () => {
   open('/login')
   expect(i18n.hasResourceBundle('ky', 'translation')).toBe(false)
+  // Файл шрифта с буквами ң, ө, ү русскому сайту не нужен
+  const letters = () => document.head.querySelectorAll('link[rel="preload"][as="font"][href*="cyrillic-ext"]')
+  expect(letters()).toHaveLength(0)
 
   fireEvent.click(screen.getByRole('button', { name: 'Кыр' }))
   // Словарь ещё в пути: страница остаётся русской — без пустых мест и имён ключей
@@ -39,6 +42,9 @@ test('киргизский словарь не загружен, пока сай
   expect(await screen.findByRole('heading', { level: 1, name: 'Кирүү' })).toBeTruthy()
   expect(i18n.hasResourceBundle('ky', 'translation')).toBe(true)
   expect(document.documentElement.lang).toBe('ky')
+  // Вместе со словарём браузер начал качать и эти буквы — один раз
+  expect(letters()).toHaveLength(1)
+  expect(letters()[0].getAttribute('crossorigin')).toBe('anonymous')
 })
 
 // В режиме «инкогнито» некоторые браузеры запрещают хранилище. Выбор языка тогда не запомнится,

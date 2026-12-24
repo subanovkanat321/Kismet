@@ -62,8 +62,14 @@ server {
     # Свой формат журнала (на уровне server — иначе каждая строка писалась бы дважды)
     access_log /var/log/nginx/access.log main_rid;
 
+    # Сжатие ответов. Уровень 6 из 9: по умолчанию у nginx стоит 1 — самый быстрый и самый слабый,
+    # с ним код сайта шёл по сети 173 КБ вместо 147. Выше 6 выигрыш — сотни байт, а процессора
+    # уходит заметно больше. Файлы сайта браузер после первого раза берёт из своего кеша.
     gzip on;
+    gzip_comp_level 6;
     gzip_min_length 1024;
+    # Подсказка кеширующим серверам по пути: сжатый и несжатый ответ — разные
+    gzip_vary on;
     gzip_types text/css application/javascript application/json image/svg+xml application/manifest+json;
 
     # Сайт: файлы, собранные из web/ (deploy/nginx/Dockerfile)

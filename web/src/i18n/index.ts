@@ -1,5 +1,6 @@
 import i18n, { type BackendModule } from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import kyrgyzLetters from '@fontsource-variable/onest/files/onest-cyrillic-ext-wght-normal.woff2?url'
 import { ru, type Messages } from './ru'
 
 export const languages = ['ru', 'ky'] as const
@@ -23,6 +24,23 @@ function savedLanguage(): Language {
 }
 
 /**
+ * Буквы ң, ө, ү лежат в отдельном файле шрифта. Основные файлы браузер начинает качать сразу
+ * (index.html), а этот — только когда понадобился киргизский: вместе со словарём, чтобы к
+ * появлению текста буквы уже были и не менялись на глазах.
+ */
+function preloadKyrgyzLetters() {
+  if (document.head.querySelector(`link[rel="preload"][href="${kyrgyzLetters}"]`)) return
+  const link = document.createElement('link')
+  link.rel = 'preload'
+  link.setAttribute('as', 'font')
+  link.type = 'font/woff2'
+  // Шрифты браузер запрашивает «анонимно»; без этой отметки он скачал бы файл второй раз
+  link.crossOrigin = 'anonymous'
+  link.href = kyrgyzLetters
+  document.head.append(link)
+}
+
+/**
  * Откуда i18next берёт словарь языка, которого у него ещё нет.
  *
  * Русский словарь лежит в основном коде сайта: он нужен всем — это и язык по умолчанию, и
@@ -38,7 +56,11 @@ const dictionaries: BackendModule = {
   // Словарь отдаём обещанием (Promise), а не через функцию обратного вызова
   callbackApi: false,
   init() {},
-  read: (language: string) => (language === 'ky' ? import('./ky').then((module) => module.ky) : {}),
+  read: (language: string) => {
+    if (language !== 'ky') return {}
+    preloadKyrgyzLetters()
+    return import('./ky').then((module) => module.ky)
+  },
 }
 
 /**
