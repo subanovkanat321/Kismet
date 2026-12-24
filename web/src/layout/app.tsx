@@ -5,7 +5,7 @@ import { Bell, HeartHandshake, House, Settings, Users } from 'lucide-react'
 import { api } from '../api'
 import { LogoMark } from '../brand'
 import { useSession } from '../session'
-import { LanguageSwitch, Loading } from '../ui'
+import { ErrorText, LanguageSwitch, Loading, useErrorText } from '../ui'
 
 interface AppContext {
   /** Пересчитать число непрочитанных сообщений (после того как их прочли). */
@@ -22,7 +22,8 @@ export function useApp() {
  */
 export default function AppLayout() {
   const { t } = useTranslation()
-  const { me } = useSession()
+  const errorText = useErrorText()
+  const { me, error, refresh } = useSession()
   const { pathname } = useLocation()
   const [unread, setUnread] = useState(0)
   const signedIn = me?.role === 'PARTICIPANT' || me?.role === 'REPRESENTATIVE'
@@ -38,9 +39,25 @@ export default function AppLayout() {
     if (signedIn) refreshUnread()
   }, [signedIn, pathname, refreshUnread])
 
-  if (!me) return <Loading />
+  if (!me) {
+    if (!error) return <Loading />
+    // Сервер не ответил, кто вошёл. Это не значит «не вошёл»: остаёмся на этом адресе и даём повторить
+    return (
+      <main id="main" className="app-main">
+        <div className="container narrow stack">
+          <ErrorText>{errorText(error)}</ErrorText>
+          <div>
+            <button className="button" type="button" onClick={() => void refresh()}>
+              {t('ui.retry')}
+            </button>
+          </div>
+        </div>
+      </main>
+    )
+  }
   if (me.role === 'MANAGER' || me.role === 'CHIEF_MANAGER') return <Navigate to="/admin" replace />
-  if (!signedIn) return <Navigate to="/login" replace />
+  // Адрес, с которого увели, запоминаем: после входа человек вернётся туда, где был
+  if (!signedIn) return <Navigate to="/login" replace state={{ from: pathname }} />
 
   const links: { to: string; label: string; icon: ReactNode; count?: number }[] = [
     { to: '/cabinet', label: t('layout.cabinet'), icon: <House /> },

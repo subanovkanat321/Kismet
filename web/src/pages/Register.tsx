@@ -1,10 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type ConsentText, type Purpose } from '../api'
 import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
-import { Check, ErrorText, Field, PasswordField, useErrorText } from '../ui'
+import { Check, ErrorText, Field, PasswordField, useErrorText, useOnMount } from '../ui'
 
 export default function Register() {
   const { t, i18n } = useTranslation()
@@ -12,7 +12,9 @@ export default function Register() {
   const navigate = useNavigate()
   const { refresh } = useSession()
 
-  const [texts, setTexts] = useState<ConsentText[]>([])
+  // Тексты согласий: undefined — ещё не загружены
+  const [texts, setTexts] = useState<ConsentText[]>()
+  const [textsError, setTextsError] = useState<string>()
   const [inviteCode, setInviteCode] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
@@ -23,13 +25,19 @@ export default function Register() {
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    api.get<ConsentText[]>('/api/v1/consents/texts').then(setTexts, () => setTexts([]))
-  }, [])
+  // Без текста согласия галочку поставить не на чем, а без неё сервер не зарегистрирует.
+  // Поэтому сбой загрузки не прячем: показываем ошибку и «Повторить» — то, что человек уже
+  // ввёл в форму, остаётся на месте.
+  function loadTexts() {
+    setTextsError(undefined)
+    api.get<ConsentText[]>('/api/v1/consents/texts').then(setTexts, (e: unknown) => setTextsError(errorText(e)))
+  }
+
+  useOnMount(loadTexts)
 
   // При регистрации спрашиваем только обязательное согласие. Остальные (религия, здоровье,
   // фото) человек даёт позже, там, где впервые вводит такие данные.
-  const profileText = texts.find((text) => text.purpose === 'PROFILE')
+  const profileText = texts?.find((text) => text.purpose === 'PROFILE')
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -118,8 +126,17 @@ export default function Register() {
             />
           </fieldset>
         )}
+        {textsError && (
+          <>
+            <ErrorText>{textsError}</ErrorText>
+            <button className="button wide" type="button" onClick={loadTexts}>
+              {t('ui.retry')}
+            </button>
+          </>
+        )}
         <ErrorText>{error}</ErrorText>
-        <button className="button primary large wide" type="submit" disabled={busy}>
+        {/* Пока текста согласия нет, отправлять форму бесполезно: сервер откажет */}
+        <button className="button primary large wide" type="submit" disabled={busy || !texts}>
           {t('register.submit')}
         </button>
       </form>

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { AuthShell } from '../layout/auth'
-import { ErrorText, Field, OkText, PasswordField, useErrorText } from '../ui'
+import { ErrorText, Field, OkText, PasswordField, useBusy, useErrorText } from '../ui'
 
 /** Забытый пароль: код человеку называет менеджер после звонка. */
 export default function Reset() {
@@ -14,16 +14,19 @@ export default function Reset() {
   const [newPassword, setNewPassword] = useState('')
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string>()
+  const [busy, run] = useBusy()
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault()
-    setError(undefined)
-    try {
-      await api.post('/api/v1/auth/reset', { phone, code, newPassword })
-      setDone(true)
-    } catch (e) {
-      setError(errorText(e))
-    }
+    void run(async () => {
+      setError(undefined)
+      try {
+        await api.post('/api/v1/auth/reset', { phone, code, newPassword })
+        setDone(true)
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (
@@ -37,7 +40,7 @@ export default function Reset() {
         </>
       ) : (
         <>
-          <form onSubmit={(event) => void submit(event)}>
+          <form onSubmit={submit}>
             <Field
               label={t('common.phone')}
               name="phone"
@@ -68,7 +71,7 @@ export default function Reset() {
               onChange={(e) => setNewPassword(e.target.value)}
             />
             <ErrorText>{error}</ErrorText>
-            <button className="button primary large wide" type="submit">
+            <button className="button primary large wide" type="submit" disabled={busy}>
               {t('reset.submit')}
             </button>
           </form>

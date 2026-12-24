@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type ConsentText } from '../api'
+import { api, ApiError, type ConsentText } from '../api'
 import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
-import { Check, ErrorText, Loading, OkText, PasswordField, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
+import { Check, ErrorText, Loading, OkText, PasswordField, useBusy, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
 
 /** Страница по ссылке от менеджера: человек принимает анкету, начатую родственником, или удаляет её. */
 export default function Claim() {
@@ -17,49 +17,64 @@ export default function Claim() {
   const { refresh } = useSession()
   const [info, setInfo] = useState<{ profileNumber: number; expiresAt: string }>()
   const [consent, setConsent] = useState<ConsentText>()
-  const [state, setState] = useState<'loading' | 'ready' | 'invalid' | 'declined'>('loading')
+  // failed — страницу не удалось загрузить (нет связи, сбой сервера): о самой ссылке мы ничего не узнали
+  const [state, setState] = useState<'loading' | 'ready' | 'invalid' | 'failed' | 'declined'>('loading')
   const [password, setPassword] = useState('')
   const [adult, setAdult] = useState(false)
   const [notMarried, setNotMarried] = useState(false)
   const [agreed, setAgreed] = useState(false)
   const [error, setError] = useState<string>()
+  const [busy, run] = useBusy()
 
-  useOnMount(() => {
-    void (async () => {
-      try {
-        const [claim, texts] = await Promise.all([
-          api.get<{ profileNumber: number; expiresAt: string }>(`/api/v1/claims/${token}`),
-          api.get<ConsentText[]>('/api/v1/consents/texts'),
-        ])
-        setInfo(claim)
-        setConsent(texts.find((text) => text.purpose === 'PROFILE'))
-        setState('ready')
-      } catch {
-        setState('invalid')
-      }
-    })()
-  })
-
-  async function accept(event: FormEvent) {
-    event.preventDefault()
+  async function load() {
     setError(undefined)
+    setState('loading')
     try {
-      await api.post(`/api/v1/claims/${token}/accept`, { password, adult, notMarried, consents: ['PROFILE'] })
-      await refresh()
-      navigate(`/profile/${info?.profileNumber}`)
+      const [claim, texts] = await Promise.all([
+        api.get<{ profileNumber: number; expiresAt: string }>(`/api/v1/claims/${token}`),
+        api.get<ConsentText[]>('/api/v1/consents/texts'),
+      ])
+      setInfo(claim)
+      setConsent(texts.find((text) => text.purpose === 'PROFILE'))
+      setState('ready')
     } catch (e) {
-      setError(errorText(e))
+      // «Ссылка не работает» говорим, только когда так ответил сервер. Ссылка одноразовая:
+      // из-за сбоя связи человек не должен решить, что она пропала
+      if (e instanceof ApiError && (e.code === 'claim.invalid' || e.status === 404)) {
+        setState('invalid')
+      } else {
+        setError(errorText(e))
+        setState('failed')
+      }
     }
+  }
+
+  useOnMount(() => void load())
+
+  function accept(event: FormEvent) {
+    event.preventDefault()
+    void run(async () => {
+      setError(undefined)
+      try {
+        await api.post(`/api/v1/claims/${token}/accept`, { password, adult, notMarried, consents: ['PROFILE'] })
+        await refresh()
+        navigate(`/profile/${info?.profileNumber}`)
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   async function decline() {
     if (!(await confirm({ title: t('profile.claim.declineConfirm'), confirmLabel: t('profile.claim.decline'), danger: true }))) return
-    try {
-      await api.post(`/api/v1/claims/${token}/decline`)
-      setState('declined')
-    } catch (e) {
-      setError(errorText(e))
-    }
+    await run(async () => {
+      try {
+        await api.post(`/api/v1/claims/${token}/decline`)
+        setState('declined')
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   if (state === 'loading') return <Loading />
@@ -76,6 +91,14 @@ export default function Claim() {
           <Link className="button wide" to="/">
             {t('ui.toHome')}
           </Link>
+        </>
+      )}
+      {state === 'failed' && (
+        <>
+          <ErrorText>{error}</ErrorText>
+          <button className="button wide" type="button" onClick={() => void load()}>
+            {t('ui.retry')}
+          </button>
         </>
       )}
       {state === 'declined' && <OkText>{t('profile.claim.declined')}</OkText>}
@@ -107,10 +130,10 @@ export default function Claim() {
               />
             </div>
             <ErrorText>{error}</ErrorText>
-            <button className="button primary large wide" type="submit">
+            <button className="button primary large wide" type="submit" disabled={busy}>
               {t('profile.claim.accept')}
             </button>
-            <button className="button quiet danger-text wide" type="button" onClick={() => void decline()}>
+            <button className="button quiet danger-text wide" type="button" disabled={busy} onClick={() => void decline()}>
               {t('profile.claim.decline')}
             </button>
           </form>

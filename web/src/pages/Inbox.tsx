@@ -5,7 +5,7 @@ import { api, type Penalty } from '../api'
 import { ky } from '../i18n/ky'
 import { ru } from '../i18n/ru'
 import { useApp } from '../layout/app'
-import { Empty, ErrorText, Loading, PageHead, useDateText, useErrorText, useOnMount } from '../ui'
+import { Empty, ErrorText, Loading, PageHead, useBusy, useDateText, useErrorText, useOnMount } from '../ui'
 
 interface Inbox {
   unread: number
@@ -37,6 +37,7 @@ export default function InboxPage() {
   const [appealing, setAppealing] = useState<number>()
   const [text, setText] = useState('')
   const [error, setError] = useState<string>()
+  const [busy, run] = useBusy()
   // Ключи с точками («pair.created») читаем прямо из словаря: t() принял бы точку за вложенность
   const codes: Record<string, string> = (i18n.language === 'ky' ? ky : ru).inbox.codes
 
@@ -61,17 +62,19 @@ export default function InboxPage() {
 
   useOnMount(() => void load())
 
-  async function appeal(event: FormEvent, id: number) {
+  function appeal(event: FormEvent, id: number) {
     event.preventDefault()
-    setError(undefined)
-    try {
-      await api.post(`/api/v1/penalties/${id}/appeal`, { text })
-      setAppealing(undefined)
-      setText('')
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
+    void run(async () => {
+      setError(undefined)
+      try {
+        await api.post(`/api/v1/penalties/${id}/appeal`, { text })
+        setAppealing(undefined)
+        setText('')
+        await load()
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (
@@ -122,13 +125,13 @@ export default function InboxPage() {
                       <span>{t(`inbox.appealStatus.${penalty.appealStatus}`)}</span>
                     </p>
                   ) : appealing === penalty.id ? (
-                    <form onSubmit={(event) => void appeal(event, penalty.id)}>
+                    <form onSubmit={(event) => appeal(event, penalty.id)}>
                       <label className="field">
                         <span>{t('inbox.appealText')}</span>
                         <textarea name="appeal" required maxLength={1000} value={text} onChange={(event) => setText(event.target.value)} />
                       </label>
                       <div className="actions">
-                        <button className="button primary" type="submit">
+                        <button className="button primary" type="submit" disabled={busy}>
                           {t('inbox.appealSend')}
                         </button>
                         <button className="button quiet" type="button" onClick={() => setAppealing(undefined)}>

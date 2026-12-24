@@ -1,15 +1,26 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
 import { ErrorText, Field, PasswordField, useErrorText } from '../ui'
 
+/**
+ * Куда вести после входа. Кабинет запоминает адрес, с которого увёл человека на вход
+ * (layout/app.tsx), — туда и возвращаем. Адрес берём только из перехода внутри сайта и только
+ * как путь по нашему сайту: в строку запроса его мог бы подставить чужой сайт.
+ */
+function returnPath(state: unknown): string {
+  const from = (state as { from?: unknown } | null)?.from
+  return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : '/cabinet'
+}
+
 export default function Login() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const navigate = useNavigate()
+  const location = useLocation()
   const { refresh } = useSession()
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
@@ -23,7 +34,7 @@ export default function Login() {
     try {
       await api.post('/api/v1/auth/login', { phone, password })
       await refresh()
-      navigate('/cabinet')
+      navigate(returnPath(location.state))
     } catch (e) {
       setError(errorText(e))
     } finally {

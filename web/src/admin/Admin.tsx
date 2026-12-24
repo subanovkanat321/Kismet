@@ -16,9 +16,10 @@ import {
   UsersRound,
   type LucideIcon,
 } from 'lucide-react'
-import { api, type AdminMe } from '../api'
+import { api, ApiError, onUnauthorized, type AdminMe } from '../api'
 import { LogoMark } from '../brand'
-import { ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, ThemeSwitch, useErrorText } from '../ui'
+import { useSession } from '../session'
+import { ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, ThemeSwitch, useBusy, useErrorText } from '../ui'
 import { AdminProvider, type Work } from './context'
 import Invites from './Invites'
 import Managers from './Managers'
@@ -34,14 +35,24 @@ import Today from './Today'
 
 // Панель менеджера. Позже переедет на отдельный адрес (admin.…); пока живёт по пути /admin.
 
+const nobody: AdminMe = { id: null, role: null, managesSex: null, totpSetupRequired: false }
+
 export default function Admin() {
+  const { t } = useTranslation()
+  const errorText = useErrorText()
+  // Вход у панели и у сайта один (одна cookie). Панель помнит менеджера сама, но о каждом
+  // входе и выходе говорит и сайту: иначе его шапка и кабинет жили бы по старым сведениям
+  const session = useSession()
   const [me, setMe] = useState<AdminMe | null>(null)
+  const [failure, setFailure] = useState<ApiError>()
 
   const refresh = useCallback(async () => {
+    setFailure(undefined)
     try {
       setMe(await api.get<AdminMe>('/api/admin/v1/auth/me'))
-    } catch {
-      setMe({ id: null, role: null, managesSex: null, totpSetupRequired: false })
+    } catch (e) {
+      // Нет ответа — не значит «не вошёл»: форму входа не показываем, даём повторить
+      setFailure(e instanceof ApiError ? e : new ApiError(0, {}))
     }
   }, [])
 
@@ -49,18 +60,79 @@ export default function Admin() {
     void refresh()
   }, [refresh])
 
-  if (!me) return <Loading />
-  if (!me.role) return <AdminLogin onDone={setMe} />
-  if (me.totpSetupRequired) return <TotpSetup me={me} onDone={() => void refresh()} />
-  return <Shell me={me} onLogout={() => void api.post('/api/v1/auth/logout').then(() => refresh())} />
+  // Сервер ответил «нужно войти» на запрос панели: вход пропал (устарел или закрыт с другого
+  // устройства) — показываем форму входа, а не ошибки в каждом разделе
+  useEffect(() => onUnauthorized(() => setMe(nobody)), [])
+
+  if (!me) {
+    if (!failure) return <Loading />
+    return (
+      <Gate>
+        <div className="card stack admin-gate-card">
+          <ErrorText>{errorText(failure)}</ErrorText>
+          <button className="button primary wide" type="button" onClick={() => void refresh()}>
+            {t('ui.retry')}
+          </button>
+        </div>
+      </Gate>
+    )
+  }
+  if (!me.role) {
+    return (
+      <AdminLogin
+        onDone={(signedIn) => {
+          setMe(signedIn)
+          void session.refresh()
+        }}
+      />
+    )
+  }
+  if (me.totpSetupRequired) {
+    // Включив второй шаг, сервер закрывает все входы этого менеджера — спрашивать «кто я» незачем
+    return (
+      <TotpSetup
+        me={me}
+        onDone={() => {
+          session.forget()
+          setMe(nobody)
+        }}
+      />
+    )
+  }
+  return (
+    <Shell
+      me={me}
+      onLogout={async () => {
+        await session.logout()
+        setMe(nobody)
+      }}
+    />
+  )
 }
 
 /** Оболочка панели: меню разделов слева (на телефоне — сверху) и сам раздел. */
-function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => void }) {
+function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> }) {
   const { t } = useTranslation()
+  const errorText = useErrorText()
   const { pathname } = useLocation()
   const chief = me.role === 'CHIEF_MANAGER'
   const [work, setWork] = useState<Work>()
+  const [busy, run] = useBusy()
+  const [logoutError, setLogoutError] = useState<string>()
+
+  async function logout() {
+    setLogoutError(undefined)
+    try {
+      await onLogout()
+    } catch (e) {
+      // Выйти не получилось — менеджер всё ещё вошёл. Молчать нельзя: он ушёл бы от чужого
+      // компьютера, думая, что вышел
+      setLogoutError(errorText(e))
+    }
+  }
+
+  // Сообщение о неудачном выходе относится к разделу, где нажали «Выйти»: в другом оно уже лишнее
+  useEffect(() => setLogoutError(undefined), [pathname])
 
   // Числа в меню — подсказка. Если они не загрузились, сам раздел покажет ошибку.
   const refreshWork = useCallback(() => {
@@ -156,13 +228,15 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => void }) {
               <Settings aria-hidden="true" />
               <span>{t('adm.myPassword.title')}</span>
             </Link>
-            <button className="button glass small" type="button" onClick={onLogout}>
+            <button className="button glass small" type="button" disabled={busy} onClick={() => void run(logout)}>
               <LogOut aria-hidden="true" />
               <span>{t('common.logout')}</span>
             </button>
           </div>
         </aside>
         <main id="main" className="admin-main">
+          {/* В шапке панели на телефоне для текста нет места, поэтому ошибка выхода — над разделом */}
+          <ErrorText>{logoutError}</ErrorText>
           <Routes>
             <Route index element={<Today />} />
             <Route path="reviews" element={<Reviews />} />

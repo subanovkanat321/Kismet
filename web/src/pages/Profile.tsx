@@ -4,14 +4,29 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Camera, Check, CircleAlert, Eye, EyeOff, ListChecks, LoaderCircle, Lock, Send, Trash2 } from 'lucide-react'
 import { api, ApiError, type ProfileFields, type ProfileView, type Purpose } from '../api'
 import type { Missing } from '../journey'
-import { EditsNote, editsLocked, ErrorText, Loading, PageHead, useConfirm, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import {
+  EditsNote,
+  editsLocked,
+  ErrorText,
+  Loading,
+  PageHead,
+  useBusy,
+  useConfirm,
+  useErrorText,
+  useOnMount,
+  useProfileTexts,
+} from '../ui'
 
 type Options = Record<string, string>
 type FieldErrors = Record<string, string>
+type SaveState = 'saved' | 'saving' | 'notSaved'
 
 // Анкета сохраняется сама через секунду после последнего изменения: человек может закрыть
 // страницу и продолжить позже, кнопки «Сохранить» нет.
 const AUTOSAVE_DELAY_MS = 800
+// Сохранить не удалось из-за связи или сбоя сервера — пробуем ещё раз сами через такие паузы.
+// Дальше ждём человека: кнопка «Повторить» или следующее изменение.
+const RETRY_DELAYS_MS = [2_000, 5_000, 15_000]
 // Короткий список вариантов показываем кнопками (всё видно сразу), длинный — выпадающим списком
 const CHIPS_UP_TO = 5
 // Пока пустых полей больше, в списке «что осталось» называем их число, а не все подряд
@@ -50,11 +65,10 @@ export default function Profile() {
   const [profile, setProfile] = useState<ProfileView>()
   const [fields, setFields] = useState<ProfileFields>()
   const [consents, setConsents] = useState<Purpose[]>([])
-  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'notSaved'>('saved')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [missing, setMissing] = useState<Missing[]>()
   const [error, setError] = useState<string>()
-  const timer = useRef<number | undefined>(undefined)
+  const [busy, run] = useBusy()
   const latest = useRef<ProfileFields | undefined>(undefined)
   // Человек уже согласился начать «день изменений»: пока сервер не ответил, второй раз не спрашиваем
   const editDayStarted = useRef(false)
@@ -85,7 +99,25 @@ export default function Profile() {
   }, [id, errorText, loadMissing])
 
   useOnMount(() => void load())
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const saver = useAutosave(`/api/v1/profiles/${id}`, {
+    onSaved(saved, upToDate) {
+      // Статус и «дни изменений» берём из ответа; поля — нет: человек мог печатать дальше
+      if (saved?.id) setProfile(saved)
+      setFieldErrors({})
+      setError(undefined)
+      // Пока шёл запрос, человек мог печатать дальше — тогда список «что осталось» обновит следующий запрос
+      const mayBeSubmitted = profile?.access === 'OWNER' && (profile.status === 'DRAFT' || profile.status === 'RETURNED')
+      if (upToDate && mayBeSubmitted) void loadMissing()
+    },
+    onFailed(e) {
+      if (e instanceof ApiError && e.fields.length > 0) {
+        setFieldErrors(Object.fromEntries(e.fields.map((item) => [item.field, item.code])))
+      } else {
+        setError(errorText(e))
+      }
+    },
+  })
 
   if (!profile || !fields) return error ? <ErrorText>{error}</ErrorText> : <Loading />
 
@@ -93,38 +125,13 @@ export default function Profile() {
   const editable = profile.access !== 'REPRESENTATIVE_VIEW' && profile.status !== 'SUBMITTED'
   const canSubmit = owner && (profile.status === 'DRAFT' || profile.status === 'RETURNED')
 
-  async function save(draft: ProfileFields) {
-    setSaveState('saving')
-    try {
-      const saved = await api.put<ProfileView>(`/api/v1/profiles/${id}`, draft)
-      // Статус и «дни изменений» берём из ответа; поля — нет: человек мог печатать дальше
-      if (saved?.id) setProfile(saved)
-      setFieldErrors({})
-      setError(undefined)
-      // Пока шёл запрос, человек мог печатать дальше — тогда «сохранено» покажет следующий запрос
-      if (latest.current === draft) {
-        setSaveState('saved')
-        if (canSubmit) void loadMissing()
-      }
-    } catch (e) {
-      setSaveState('notSaved')
-      if (e instanceof ApiError && e.fields.length > 0) {
-        setFieldErrors(Object.fromEntries(e.fields.map((item) => [item.field, item.code])))
-      } else {
-        setError(errorText(e))
-      }
-    }
-  }
-
   function apply<K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) {
     const base = latest.current ?? fields
     if (!base) return
     const draft = { ...base, [key]: value }
     setFields(draft)
     latest.current = draft
-    setSaveState('saving')
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => void save(draft), AUTOSAVE_DELAY_MS)
+    saver.change(draft)
   }
 
   function change<K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) {
@@ -157,9 +164,10 @@ export default function Profile() {
 
   async function submit() {
     setError(undefined)
-    window.clearTimeout(timer.current)
     try {
-      if (latest.current) await api.put(`/api/v1/profiles/${id}`, latest.current)
+      // На проверку должна уйти анкета с экрана: сначала дожидаемся сохранения всего, что
+      // человек изменил. Не сохранилось — flush бросает ошибку, и анкету не отправляем
+      await saver.flush()
       setProfile(await api.post<ProfileView>(`/api/v1/profiles/${id}/submit`))
       setMissing([])
       window.scrollTo(0, 0)
@@ -185,12 +193,16 @@ export default function Profile() {
       danger: true,
     })
     if (!agreed) return
-    try {
-      await api.delete(`/api/v1/profiles/${id}`)
-      navigate('/cabinet')
-    } catch (e) {
-      setError(errorText(e))
-    }
+    await run(async () => {
+      try {
+        await api.delete(`/api/v1/profiles/${id}`)
+        // Анкеты больше нет: несохранённое при уходе со страницы отправлять некуда
+        saver.discard()
+        navigate('/cabinet')
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   const common = { fields, change, editable, errors: fieldErrors }
@@ -212,10 +224,15 @@ export default function Profile() {
         <span className="actions">
           <span className={`badge ${statusTone[profile.status]}`}>{t(`profile.status.${profile.status}`)}</span>
           {editable && (
-            <span className={`save-state ${saveState}`} role="status">
-              {saveIcon[saveState]}
-              {t(`profile.${saveState}`)}
+            <span className={`save-state ${saver.state}`} role="status">
+              {saveIcon[saver.state]}
+              {t(`profile.${saver.state}`)}
             </span>
+          )}
+          {editable && saver.state === 'notSaved' && (
+            <button className="button small" type="button" onClick={saver.retry}>
+              {t('ui.retry')}
+            </button>
           )}
         </span>
       </PageHead>
@@ -358,7 +375,7 @@ export default function Profile() {
               </div>
             )}
             <div>
-              <button className="button primary large" type="button" onClick={() => void submit()}>
+              <button className="button primary large" type="button" disabled={busy} onClick={() => void run(submit)}>
                 <Send />
                 {t('profile.submit')}
               </button>
@@ -371,12 +388,12 @@ export default function Profile() {
             <h2 className="section-title">{t('app.manageTitle')}</h2>
             <div className="actions">
               {owner && profile.status === 'APPROVED' && (
-                <button className="button" type="button" onClick={() => void setHidden(!profile.hidden)}>
+                <button className="button" type="button" disabled={busy} onClick={() => void run(() => setHidden(!profile.hidden))}>
                   {profile.hidden ? <Eye /> : <EyeOff />}
                   {profile.hidden ? t('profile.show') : t('profile.hide')}
                 </button>
               )}
-              <button className="button quiet danger-text" type="button" onClick={() => void remove()}>
+              <button className="button quiet danger-text" type="button" disabled={busy} onClick={() => void remove()}>
                 <Trash2 />
                 {t('profile.delete')}
               </button>
@@ -386,6 +403,190 @@ export default function Profile() {
       </div>
     </>
   )
+}
+
+/** Запрос сохранения в пути: что он везёт, чем его отменить и чем он кончился. */
+interface Flight {
+  body: ProfileFields
+  stop: AbortController
+  done: Promise<void>
+  /** Ошибка запроса, если сохранить не удалось. */
+  failure?: unknown
+}
+
+interface SaveHandlers {
+  /** Сервер сохранил черновик. upToDate — на экране нет изменений новее сохранённых. */
+  onSaved: (saved: ProfileView | undefined, upToDate: boolean) => void
+  /** Последний черновик сохранить не удалось. */
+  onFailed: (error: unknown) => void
+}
+
+/**
+ * Сбой связи или сервера может пройти сам — такой запрос стоит повторить. Отказ сервера
+ * (ошибка в поле, анкета уже на проверке) повтором не исправить.
+ */
+function worthRetrying(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500)
+}
+
+/**
+ * Автосохранение анкеты.
+ * - Запрос уходит через AUTOSAVE_DELAY_MS после последнего изменения.
+ * - В пути всегда один запрос. Сервер заменяет анкету целиком, и два запроса, дошедшие до
+ *   него не по порядку, оставили бы в базе старый черновик — а на экране было бы «Сохранено».
+ * - Неудачный запрос повторяется сам (RETRY_DELAYS_MS) и по кнопке «Повторить».
+ * - Когда человек уходит — на другую страницу сайта, в другую вкладку или закрывает сайт, —
+ *   несохранённое отправляется сразу, не дожидаясь паузы.
+ */
+function useAutosave(url: string, handlers: SaveHandlers) {
+  const [state, setState] = useState<SaveState>('saved')
+  // Запросы и таймеры живут дольше одной отрисовки: адрес и обработчики берём из последней
+  const fresh = useRef({ url, handlers })
+  useEffect(() => {
+    fresh.current = { url, handlers }
+  })
+
+  const [saver] = useState(() => {
+    // Новейшие несохранённые поля; undefined — на сервере то же, что на экране
+    let draft: ProfileFields | undefined
+    // Куда сохранять черновик. Адрес запоминаем в момент изменения: черновик принадлежит
+    // той анкете, которую человек правил, даже если адрес страницы после этого сменился
+    let target = url
+    let flying: Flight | undefined
+    // Пауза перед сохранением или перед повтором
+    let timer: number | undefined
+    // Сколько раз подряд не удалось сохранить один и тот же черновик
+    let failures = 0
+    // Сервер отказался принять этот черновик: без нового изменения слать его снова незачем
+    let refused = false
+    // Страница анкеты на экране: есть кому показать итог и есть смысл повторять
+    let watched = false
+
+    function wait(delay: number) {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = undefined
+        if (draft && !flying) start(draft)
+      }, delay)
+    }
+
+    function start(body: ProfileFields): Flight {
+      window.clearTimeout(timer)
+      timer = undefined
+      const stop = new AbortController()
+      const flight: Flight = { body, stop, done: Promise.resolve() }
+      flying = flight
+      if (watched) setState('saving')
+      flight.done = (async () => {
+        let saved: ProfileView | undefined
+        let failed = false
+        try {
+          // keepalive: запрос дойдёт до сервера, даже если страницу закроют, пока он в пути
+          saved = await api.put<ProfileView>(target, body, { keepalive: true, signal: stop.signal })
+        } catch (e) {
+          failed = true
+          flight.failure = e
+        }
+        if (flying === flight) flying = undefined
+        // Запрос отменили мы сами (leave, discard): его ответ уже никому не нужен
+        if (stop.signal.aborted) return
+        if (!failed) {
+          const upToDate = draft === body
+          if (upToDate) draft = undefined
+          failures = 0
+          if (watched) {
+            fresh.current.handlers.onSaved(saved, upToDate)
+            if (upToDate) setState('saved')
+          }
+        } else if (draft === body) {
+          failures++
+          refused = !worthRetrying(flight.failure)
+          if (watched) {
+            setState('notSaved')
+            fresh.current.handlers.onFailed(flight.failure)
+            const delay = RETRY_DELAYS_MS[failures - 1]
+            if (!refused && delay !== undefined) wait(delay)
+          }
+          return
+        }
+        // Пока запрос был в пути, человек изменил что-то ещё. Пауза после изменения уже
+        // прошла — отправляем сразу; ещё идёт — отправит таймер
+        if (draft && timer === undefined) start(draft)
+      })()
+      return flight
+    }
+
+    /** Человек уходит со страницы: несохранённое отправляем сразу, не дожидаясь паузы. */
+    function leave() {
+      window.clearTimeout(timer)
+      timer = undefined
+      // Всё сохранено или последний черновик уже в пути — делать нечего. Поэтому повторный
+      // вызов (вкладку сначала скрыли, потом закрыли) второго запроса не шлёт
+      if (!draft || refused || flying?.body === draft) return
+      // В пути старый черновик, а ждать его ответа некогда: отменяем его и шлём последний
+      flying?.stop.abort()
+      start(draft)
+    }
+
+    return {
+      /** Человек что-то изменил: сохраним после паузы. */
+      change(next: ProfileFields) {
+        draft = next
+        target = fresh.current.url
+        failures = 0
+        refused = false
+        setState('saving')
+        wait(AUTOSAVE_DELAY_MS)
+      },
+      /** Кнопка «Повторить». */
+      retry() {
+        failures = 0
+        if (draft && !flying) start(draft)
+      },
+      /** Сохранить несохранённое сейчас и дождаться ответа. Бросает ошибку, если сохранить не удалось. */
+      async flush() {
+        while (draft) {
+          // В пути всегда один запрос: если он уже есть, ждём его, а не шлём второй
+          const flight = flying ?? start(draft)
+          await flight.done
+          if (draft === flight.body) throw flight.failure
+        }
+      },
+      /** Анкеты больше нет: несохранённое отправлять некуда. */
+      discard() {
+        window.clearTimeout(timer)
+        timer = undefined
+        draft = undefined
+        flying?.stop.abort()
+      },
+      leave,
+      attach() {
+        watched = true
+      },
+      detach() {
+        watched = false
+        leave()
+      },
+    }
+  })
+
+  useEffect(() => {
+    saver.attach()
+    // «Вкладка скрыта» — последнее событие, на которое можно положиться: телефон может
+    // закрыть сайт в фоне, уже ничего не сообщив странице
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') saver.leave()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', saver.leave)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', saver.leave)
+      saver.detach()
+    }
+  }, [saver])
+
+  return { state, change: saver.change, flush: saver.flush, retry: saver.retry, discard: saver.discard }
 }
 
 /** Недостающий шаг вне анкеты (тест, фото, селфи) — сразу ссылкой туда, где его сделать. */

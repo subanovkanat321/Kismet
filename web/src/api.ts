@@ -35,31 +35,82 @@ function csrfToken(): string | undefined {
  * открылась, а человек уже нажал кнопку), сначала получаем его лёгким запросом — иначе сервер
  * отклонил бы отправку формы.
  */
-async function ensureCsrfToken(): Promise<string | undefined> {
+async function ensureCsrfToken(signal?: AbortSignal): Promise<string | undefined> {
   if (!csrfToken()) {
-    await fetch('/api/v1/auth/me', { credentials: 'same-origin' }).catch(() => undefined)
+    await fetch('/api/v1/auth/me', { credentials: 'same-origin', signal }).catch(() => undefined)
   }
   return csrfToken()
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const token = method === 'GET' ? undefined : await ensureCsrfToken()
-  if (method !== 'GET' && token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
+// Сервер ответил «нужно войти» (401, код auth.required): входа у него больше нет — он устарел
+// или закрыт с другого устройства. Узнать об этом может любой запрос, а знать должны те, кто
+// помнит, что человек вошёл (session.tsx, панель менеджера). Они подписываются здесь.
+const unauthorizedListeners = new Set<() => void>()
+
+/** Подписаться на «сервер больше не считает человека вошедшим». Возвращает функцию отписки. */
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener)
+  return () => {
+    unauthorizedListeners.delete(listener)
+  }
+}
+
+/** Ошибка из ответа сервера. Заодно сообщает подписчикам, что вход пропал. */
+function failure(status: number, json: unknown): ApiError {
+  const error = new ApiError(status, (json ?? {}) as Record<string, unknown>)
+  // Только auth.required: 401 с другим кодом — это неверный пароль на странице входа
+  if (status === 401 && error.code === 'auth.required') {
+    for (const listener of unauthorizedListeners) listener()
+  }
+  return error
+}
+
+/**
+ * Сколько ждём ответа на обычный запрос. На плохой связи запрос может «зависнуть», и браузер
+ * сам сдаётся только через минуты — всё это время человек смотрел бы на «Загрузка…».
+ * 30 секунд хватает и медленному мобильному интернету.
+ */
+const REQUEST_TIMEOUT_MS = 30_000
+
+interface RequestOptions {
+  /** Запрос должен дойти, даже если страницу тут же закроют (автосохранение анкеты). */
+  keepalive?: boolean
+  /** Отменить запрос, ответ на который уже не нужен. Запрос тогда кончается ошибкой с кодом «aborted». */
+  signal?: AbortSignal
+}
+
+async function request<T>(method: string, url: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
+  // Свой «выключатель» запроса: его нажимает таймер, когда ответа нет слишком долго,
+  // или сама страница через options.signal
+  const abort = new AbortController()
+  const cancel = () => abort.abort()
+  const timer = window.setTimeout(cancel, REQUEST_TIMEOUT_MS)
+  if (options.signal?.aborted) cancel()
+  options.signal?.addEventListener('abort', cancel)
 
   let response: Response
+  let text: string
   try {
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const token = method === 'GET' ? undefined : await ensureCsrfToken(abort.signal)
+    if (method !== 'GET' && token) headers['X-XSRF-TOKEN'] = decodeURIComponent(token)
     response = await fetch(url, {
       method,
       headers,
       credentials: 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body),
+      keepalive: options.keepalive,
+      signal: abort.signal,
     })
+    // Ответ читаем здесь же: связь может оборваться и на середине ответа — это та же «нет связи»
+    text = await response.text()
   } catch {
-    throw new ApiError(0, { code: 'network' })
+    throw new ApiError(0, { code: options.signal?.aborted ? 'aborted' : 'network' })
+  } finally {
+    window.clearTimeout(timer)
+    options.signal?.removeEventListener('abort', cancel)
   }
-  const text = await response.text()
   let json: unknown = undefined
   if (text) {
     try {
@@ -68,9 +119,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       json = undefined
     }
   }
-  if (!response.ok) {
-    throw new ApiError(response.status, (json ?? {}) as Record<string, unknown>)
-  }
+  if (!response.ok) throw failure(response.status, json)
   return json as T
 }
 
@@ -88,6 +137,8 @@ async function upload<T>(url: string, file: File): Promise<T> {
   form.append('file', file)
   const token = await ensureCsrfToken()
   let response: Response
+  // Общего таймера здесь нет: большое фото через слабый мобильный интернет честно идёт
+  // дольше 30 секунд, и обрывать такую отправку нельзя
   try {
     response = await fetch(url, {
       method: 'POST',
@@ -99,16 +150,16 @@ async function upload<T>(url: string, file: File): Promise<T> {
     throw new ApiError(0, { code: 'network' })
   }
   const json: unknown = await response.json().catch(() => ({}))
-  if (!response.ok) throw new ApiError(response.status, (json ?? {}) as Record<string, unknown>)
+  if (!response.ok) throw failure(response.status, json)
   return json as T
 }
 
 export const api = {
   upload,
-  get: <T>(url: string) => request<T>('GET', url),
-  post: <T>(url: string, body?: unknown) => request<T>('POST', url, body),
-  put: <T>(url: string, body?: unknown) => request<T>('PUT', url, body),
-  delete: <T>(url: string) => request<T>('DELETE', url),
+  get: <T>(url: string, options?: RequestOptions) => request<T>('GET', url, undefined, options),
+  post: <T>(url: string, body?: unknown, options?: RequestOptions) => request<T>('POST', url, body, options),
+  put: <T>(url: string, body?: unknown, options?: RequestOptions) => request<T>('PUT', url, body, options),
+  delete: <T>(url: string, options?: RequestOptions) => request<T>('DELETE', url, undefined, options),
 }
 
 export type Role = 'PARTICIPANT' | 'REPRESENTATIVE' | 'MANAGER' | 'CHIEF_MANAGER'

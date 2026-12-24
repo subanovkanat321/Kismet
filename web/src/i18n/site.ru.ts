@@ -12,6 +12,7 @@ export const siteRu = {
     toHome: 'На главную',
     copy: 'Скопировать',
     copied: 'Скопировано',
+    retry: 'Повторить',
   },
   layout: {
     how: 'Как это работает',

@@ -192,6 +192,11 @@
   padding: 1.5rem var(--gutter) 4rem;
 }
 
+/* Ошибка выхода стоит над разделом: без отступа она прилипла бы к его заголовку */
+.admin-main > .error {
+  margin-bottom: 1rem;
+}
+
 .admin-main .section-title {
   margin-bottom: 0.9rem;
 }

@@ -8,7 +8,7 @@ import { Rings } from '../fx/Rings'
 import { nextStep, type Missing, type Progress, type Todo } from '../journey'
 import { SceneBackdrop } from '../scene'
 import { useSession } from '../session'
-import { ErrorText, Field, Loading, useDateText, useErrorText, useOnMount } from '../ui'
+import { ErrorText, Field, Loading, useBusy, useDateText, useErrorText, useOnMount } from '../ui'
 
 export default function Cabinet() {
   const { me } = useSession()
@@ -46,6 +46,7 @@ function OwnCabinet() {
   const [progress, setProgress] = useState<Progress | null>()
   const [needConsent, setNeedConsent] = useState(false)
   const [error, setError] = useState<string>()
+  const [busy, run] = useBusy()
 
   useOnMount(() => {
     void (async () => {
@@ -101,12 +102,12 @@ function OwnCabinet() {
     <>
       <Hello title={name ? `${t('cab.hello')}, ${name}!` : `${t('cab.hello')}!`} lead={t('cabinet.participant')}>
         {progress === undefined && !error && <Loading />}
-        {progress !== undefined && <Journey progress={progress} onCreate={() => void create()} />}
+        {progress !== undefined && <Journey progress={progress} busy={busy} onCreate={() => void run(create)} />}
       </Hello>
       <ErrorText>{error}</ErrorText>
       {progress !== undefined && (
         <div className="stack loose">
-          {needConsent && <ProfileConsentPrompt onGive={() => void giveConsent()} />}
+          {needConsent && <ProfileConsentPrompt busy={busy} onGive={() => void run(giveConsent)} />}
           {progress && <ProfileCard progress={progress} />}
           <section>
             <h2 className="section-title">{t('cab.sectionsTitle')}</h2>
@@ -124,7 +125,7 @@ function OwnCabinet() {
   )
 }
 
-function Journey({ progress, onCreate }: { progress: Progress | null; onCreate: () => void }) {
+function Journey({ progress, busy, onCreate }: { progress: Progress | null; busy: boolean; onCreate: () => void }) {
   const { t } = useTranslation()
   const { todo, step, fields } = nextStep(progress)
   const id = progress?.profile.id
@@ -164,7 +165,7 @@ function Journey({ progress, onCreate }: { progress: Progress | null; onCreate: 
           {todo === 'returned' && progress?.profile.returnReason && <p className="error">{progress.profile.returnReason}</p>}
         </div>
         {todo === 'create' ? (
-          <button className="button primary" type="button" onClick={onCreate}>
+          <button className="button primary" type="button" disabled={busy} onClick={onCreate}>
             {t('cab.todo.create.action')}
             <ArrowRight />
           </button>
@@ -182,7 +183,7 @@ function Journey({ progress, onCreate }: { progress: Progress | null; onCreate: 
 }
 
 /** Без согласия «Анкета и подбор» новую анкету не создать (человек мог его отозвать). */
-function ProfileConsentPrompt({ onGive }: { onGive: () => void }) {
+function ProfileConsentPrompt({ busy, onGive }: { busy: boolean; onGive: () => void }) {
   const { t } = useTranslation()
   return (
     <div className="consent-prompt">
@@ -193,7 +194,7 @@ function ProfileConsentPrompt({ onGive }: { onGive: () => void }) {
           {t('cab.profileConsent')} <Link to="/settings">{t('layout.settings')}</Link>
         </p>
       </div>
-      <button className="button small" type="button" onClick={onGive}>
+      <button className="button small" type="button" disabled={busy} onClick={onGive}>
         {t('profile.giveConsent')}
       </button>
     </div>
@@ -251,6 +252,9 @@ function RelativesCabinet() {
   const [phone, setPhone] = useState('')
   const [needConsent, setNeedConsent] = useState(false)
   const [error, setError] = useState<string>()
+  // Здесь защита от второго нажатия особенно важна: одинаковые анкеты родственника сервер
+  // не отсекает, и двойное нажатие создало бы две
+  const [busy, run] = useBusy()
 
   useOnMount(() => {
     api
@@ -259,8 +263,13 @@ function RelativesCabinet() {
       .catch((e: unknown) => setError(errorText(e)))
   })
 
-  async function create(event?: FormEvent) {
-    event?.preventDefault()
+  function submit(event: FormEvent) {
+    // Отменяем отправку формы самим браузером всегда — и когда запрос уже в пути
+    event.preventDefault()
+    void run(create)
+  }
+
+  async function create() {
     setError(undefined)
     try {
       const created = await api.post<ProfileView>('/api/v1/profiles', { ownerPhone: phone })
@@ -321,7 +330,7 @@ function RelativesCabinet() {
               ))}
             </ul>
           )}
-          <form className="card" onSubmit={create}>
+          <form className="card" onSubmit={submit}>
             <h2 className="section-title">
               <UserRoundPlus aria-hidden="true" />
               {t('profile.relatives.add')}
@@ -336,9 +345,9 @@ function RelativesCabinet() {
               placeholder="+996 700 123 456"
               required
             />
-            {needConsent && <ProfileConsentPrompt onGive={() => void giveConsent()} />}
+            {needConsent && <ProfileConsentPrompt busy={busy} onGive={() => void run(giveConsent)} />}
             <ErrorText>{error}</ErrorText>
-            <button className="button primary" type="submit">
+            <button className="button primary" type="submit" disabled={busy}>
               {t('profile.relatives.add')}
             </button>
           </form>

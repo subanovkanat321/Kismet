@@ -44,6 +44,32 @@ export function useOnMount(effect: () => void) {
   }, [])
 }
 
+/**
+ * «Занято»: пока действие выполняется, повторное нажатие ничего не делает.
+ * На медленной связи ответа нет несколько секунд, и человек нажимает кнопку ещё раз. Без этой
+ * защиты запрос уходил дважды: две анкеты родственника, ошибка «уже отправлено» сразу после успеха.
+ * busy — для disabled у кнопки; run(действие) запускает действие, если ничего не выполняется.
+ * Действие само ловит свои ошибки и показывает их человеку.
+ */
+export function useBusy() {
+  const [busy, setBusy] = useState(false)
+  // Отметка в ref ставится сразу. Состояние busy экран узнаёт только при следующей отрисовке,
+  // и второе нажатие могло бы её опередить
+  const running = useRef(false)
+  const run = useCallback(async (action: () => Promise<unknown>) => {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    try {
+      await action()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }, [])
+  return [busy, run] as const
+}
+
 export function Field({ label, hint, ...input }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="field">

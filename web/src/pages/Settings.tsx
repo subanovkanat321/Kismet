@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { LogOut, Trash2 } from 'lucide-react'
 import { api, type ConsentText, type Purpose } from '../api'
 import { useSession } from '../session'
-import { ErrorText, Modal, OkText, PageHead, PasswordField, ThemeSwitch, useConfirm, useErrorText, useOnMount } from '../ui'
+import { ErrorText, Modal, OkText, PageHead, PasswordField, ThemeSwitch, useBusy, useConfirm, useErrorText, useOnMount } from '../ui'
 
 /** Оформление, согласия, пароль, выход и удаление аккаунта. */
 export default function Settings() {
@@ -43,6 +43,7 @@ function ConsentList() {
   const [texts, setTexts] = useState<ConsentText[]>([])
   const [given, setGiven] = useState<Purpose[]>([])
   const [error, setError] = useState<string>()
+  const [busy, run] = useBusy()
 
   const load = useCallback(async () => {
     try {
@@ -70,14 +71,16 @@ function ConsentList() {
       })
       if (!agreed) return
     }
-    setError(undefined)
-    try {
-      if (give) await api.put(`/api/v1/consents/${purpose}`)
-      else await api.delete(`/api/v1/consents/${purpose}`)
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
+    await run(async () => {
+      setError(undefined)
+      try {
+        if (give) await api.put(`/api/v1/consents/${purpose}`)
+        else await api.delete(`/api/v1/consents/${purpose}`)
+        await load()
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (
@@ -97,6 +100,7 @@ function ConsentList() {
               <button
                 className={`button small ${has ? 'quiet danger-text' : ''}`}
                 type="button"
+                disabled={busy}
                 onClick={() => void toggle(text.purpose, !has)}
               >
                 {has ? t('cabinet.withdraw') : t('cabinet.give')}
@@ -117,19 +121,22 @@ function PasswordForm() {
   const [newPassword, setNew] = useState('')
   const [error, setError] = useState<string>()
   const [done, setDone] = useState(false)
+  const [busy, run] = useBusy()
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault()
-    setError(undefined)
-    setDone(false)
-    try {
-      await api.post('/api/v1/auth/password', { currentPassword, newPassword })
-      setCurrent('')
-      setNew('')
-      setDone(true)
-    } catch (e) {
-      setError(errorText(e))
-    }
+    void run(async () => {
+      setError(undefined)
+      setDone(false)
+      try {
+        await api.post('/api/v1/auth/password', { currentPassword, newPassword })
+        setCurrent('')
+        setNew('')
+        setDone(true)
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (
@@ -158,7 +165,7 @@ function PasswordForm() {
       <ErrorText>{error}</ErrorText>
       {done && <OkText>{t('cabinet.passwordChanged')}</OkText>}
       <div>
-        <button className="button primary" type="submit">
+        <button className="button primary" type="submit" disabled={busy}>
           {t('common.save')}
         </button>
       </div>
@@ -170,21 +177,37 @@ function Account() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const navigate = useNavigate()
-  const { logout, refresh } = useSession()
+  const { logout, forget } = useSession()
   const [deleting, setDeleting] = useState(false)
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
+  const [logoutError, setLogoutError] = useState<string>()
+  // Одно «занято» на выход и удаление: оба закрывают вход, вместе им идти незачем
+  const [busy, run] = useBusy()
 
-  async function remove(event: FormEvent) {
-    event.preventDefault()
-    setError(undefined)
+  async function signOut() {
+    setLogoutError(undefined)
     try {
-      await api.post('/api/v1/auth/account/delete', { password })
-      await refresh()
-      navigate('/', { state: { deleted: true } })
+      await logout(() => navigate('/'))
     } catch (e) {
-      setError(errorText(e))
+      // Выйти не получилось — человек всё ещё вошёл. Молчать нельзя: на чужом телефоне
+      // он ушёл бы, думая, что вышел
+      setLogoutError(errorText(e))
     }
+  }
+
+  function remove(event: FormEvent) {
+    event.preventDefault()
+    void run(async () => {
+      setError(undefined)
+      try {
+        await api.post('/api/v1/auth/account/delete', { password })
+        // Сервер уже удалил аккаунт и закрыл вход: спрашивать его «кто я» незачем
+        forget(() => navigate('/', { state: { deleted: true } }))
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (
@@ -192,11 +215,12 @@ function Account() {
       <h2 className="section-title">{t('settings.account')}</h2>
       <div className="row">
         <p className="note">{t('settings.logoutLead')}</p>
-        <button className="button" type="button" onClick={() => void logout().then(() => navigate('/'))}>
+        <button className="button" type="button" disabled={busy} onClick={() => void run(signOut)}>
           <LogOut />
           {t('common.logout')}
         </button>
       </div>
+      <ErrorText>{logoutError}</ErrorText>
       <div className="danger-zone">
         <div>
           <h3>{t('settings.deleteTitle')}</h3>
@@ -217,7 +241,7 @@ function Account() {
           }}
         >
           <p>{t('settings.deleteLead')}</p>
-          <form onSubmit={(event) => void remove(event)}>
+          <form onSubmit={remove}>
             <PasswordField
               label={t('settings.deletePassword')}
               name="deletePassword"
@@ -231,7 +255,7 @@ function Account() {
               <button className="button" type="button" onClick={() => setDeleting(false)}>
                 {t('ui.cancel')}
               </button>
-              <button className="button danger" type="submit">
+              <button className="button danger" type="submit" disabled={busy}>
                 {t('settings.deleteConfirm')}
               </button>
             </div>

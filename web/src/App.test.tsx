@@ -157,6 +157,68 @@ test('регистрация для родственника меняет воп
   expect(JSON.parse(options.body)).toMatchObject({ forRelative: true })
 })
 
+// Раньше сбой загрузки прятался: галочки согласия не было, а без неё сервер не регистрирует — тупик
+test('тексты согласий не загрузились: регистрация говорит об этом и даёт повторить, введённое остаётся', async () => {
+  let online = false
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/v1/consents/texts') return online ? respond(200, consentTexts) : Promise.reject(new TypeError('Failed to fetch'))
+    return respond(200, nobody)
+  })
+  open('/register')
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.')
+  // Без текста согласия отправлять форму бесполезно
+  const submit = screen.getByRole('button', { name: 'Создать аккаунт' }) as HTMLButtonElement
+  expect(submit.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
+
+  online = true
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+
+  expect(await screen.findByLabelText('Согласен на анкету')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull()
+  expect(submit.disabled).toBe(false)
+  expect((screen.getByLabelText('Телефон') as HTMLInputElement).value).toBe('0700123456')
+})
+
+// Ссылка одноразовая: из-за сбоя связи человек не должен решить, что она пропала
+test('ссылка на анкету: сбой связи — не «ссылка не работает», а ошибка и «Повторить»', async () => {
+  let online = false
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/v1/claims/abc') {
+      if (!online) return Promise.reject(new TypeError('Failed to fetch'))
+      return respond(200, { profileNumber: 12, expiresAt: '2099-01-01T00:00:00Z' })
+    }
+    if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
+    return respond(200, nobody)
+  })
+  open('/claim/abc')
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.')
+  expect(screen.queryByText('Ссылка не работает: она устарела или уже использована.')).toBeNull()
+
+  online = true
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+
+  expect(await screen.findByRole('button', { name: 'Согласен(на), продолжить' })).toBeTruthy()
+  expect(screen.getByText(/анкету №12/)).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('ссылка на анкету, которую сервер не знает: сказано, что она не работает, повторять нечего', async () => {
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/v1/claims/abc') return respond(404, { code: 'claim.invalid' })
+    if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
+    return respond(200, nobody)
+  })
+  open('/claim/abc')
+
+  expect(await screen.findByText('Ссылка не работает: она устарела или уже использована.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull()
+  expect(screen.getByRole('link', { name: 'На главную' }).getAttribute('href')).toBe('/')
+})
+
 test('кабинет без входа не открывается: человек попадает на страницу входа', async () => {
   open('/cabinet')
   expect(await screen.findByRole('heading', { name: 'Вход' })).toBeTruthy()

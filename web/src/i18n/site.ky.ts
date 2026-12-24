@@ -12,6 +12,7 @@ export const siteKy: SiteMessages = {
     toHome: 'Башкы бетке',
     copy: 'Көчүрүү',
     copied: 'Көчүрүлдү',
+    retry: 'Кайталоо',
   },
   layout: {
     how: 'Кантип иштейт',

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from '../App'
 import i18n from '../i18n'
@@ -208,4 +208,102 @@ test('менеджер меняет свой пароль: оба пароля �
   ])
   // После успеха поля очищены
   expect((screen.getByLabelText('Текущий пароль') as HTMLInputElement).value).toBe('')
+})
+
+const noConnection = 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.'
+const nobody = { id: null, role: null, managesSex: null, totpSetupRequired: false }
+
+/** Перейти по адресу внутри уже открытого сайта — как кнопкой «назад» или ссылкой. */
+function go(path: string) {
+  act(() => {
+    window.history.pushState({}, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+}
+
+test('сервер не ответил, кто вошёл: панель не показывает форму входа, а даёт повторить', async () => {
+  let online = false
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/admin/v1/auth/me' && !online) return Promise.reject(new TypeError('Failed to fetch'))
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin')
+
+  expect((await screen.findByRole('alert')).textContent).toBe(noConnection)
+  expect(screen.queryByLabelText('Пароль')).toBeNull()
+
+  online = true
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Сегодня' })).toBeTruthy()
+})
+
+test('вход пропал посреди работы: вместо ошибок в разделах — форма входа', async () => {
+  let expired = false
+  fetchMock.mockImplementation((url: string) => {
+    if (expired) return url.endsWith('/auth/me') ? respond(200, nobody) : respond(401, { code: 'auth.required' })
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin')
+  const menu = await screen.findByRole('navigation', { name: 'Разделы панели' })
+
+  expired = true
+  fireEvent.click(within(menu).getByRole('link', { name: /Анкеты/ }))
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Вход для менеджеров' })).toBeTruthy()
+})
+
+test('после входа менеджера о нём знает и сайт: в шапке ссылка на панель, а не «Войти»', async () => {
+  server['/api/admin/v1/auth/me'] = nobody
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/admin/v1/auth/login') {
+      server['/api/v1/auth/me'] = { id: 1, role: 'CHIEF_MANAGER', mustChangePassword: false }
+      return respond(200, chief)
+    }
+    if (options?.method === 'POST') return respond(200, {})
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin')
+
+  fireEvent.change(await screen.findByLabelText('Телефон'), { target: { value: '0700000001' } })
+  fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'manager-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Сегодня' })).toBeTruthy()
+
+  go('/')
+  await waitFor(() => {
+    const header = within(screen.getByRole('banner'))
+    expect(header.getAllByRole('link', { name: 'Панель менеджера' }).length).toBeGreaterThan(0)
+    expect(header.queryAllByRole('link', { name: 'Войти' })).toHaveLength(0)
+  })
+})
+
+test('выйти из панели не получилось — об этом сказано; получилось — сайт тоже знает, что никто не вошёл', async () => {
+  server['/api/v1/auth/me'] = { id: 1, role: 'CHIEF_MANAGER', mustChangePassword: false }
+  let online = false
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/v1/auth/logout') {
+      if (!online) return Promise.reject(new TypeError('Failed to fetch'))
+      server['/api/v1/auth/me'] = { id: null, role: null, mustChangePassword: false }
+      server['/api/admin/v1/auth/me'] = nobody
+      return respond(204)
+    }
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Выйти' }))
+  expect((await screen.findByRole('alert')).textContent).toBe(noConnection)
+  // Менеджер всё ещё в панели
+  expect(screen.getByRole('heading', { level: 1, name: 'Сегодня' })).toBeTruthy()
+
+  online = true
+  fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Вход для менеджеров' })).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('link', { name: 'На сайт' }))
+  await waitFor(() => {
+    const header = within(screen.getByRole('banner'))
+    expect(header.getAllByRole('link', { name: 'Войти' }).length).toBeGreaterThan(0)
+    expect(header.queryAllByRole('link', { name: 'Панель менеджера' })).toHaveLength(0)
+  })
 })

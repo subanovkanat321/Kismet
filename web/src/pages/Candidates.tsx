@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { Clock, EyeOff, Flag, Heart, Hourglass, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
 import { api, type CandidatesView, type ProfileView } from '../api'
 import { CandidateFacts, MatchBlock, PersonHead, ReportForm, useQuestionTexts } from '../match'
-import { Empty, ErrorText, Loading, OkText, PageHead, useDateText, useErrorText, useOnMount } from '../ui'
+import { Empty, ErrorText, Loading, OkText, PageHead, useBusy, useDateText, useErrorText, useOnMount } from '../ui'
 
 interface Pending {
   pending: { profileNumber: number; expiresAt: string }[]
@@ -76,6 +76,13 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
   const [reporting, setReporting] = useState<number>()
   const [message, setMessage] = useState<{ text: string; mutual?: boolean }>()
   const [error, setError] = useState<string>()
+  const [busy, run] = useBusy()
+  // Кому человек уже ответил в списке, который сейчас на экране. Карточку убираем сразу, не
+  // дожидаясь нового списка: если он не загрузится, карточка с кнопками осталась бы, а второе
+  // нажатие дало бы ошибку. Новый список сервер пришлёт уже без этих людей.
+  const [answered, setAnswered] = useState<{ list: CandidatesView; numbers: number[] }>()
+  const hidden = answered?.list === view ? answered.numbers : []
+  const candidates = view.candidates.filter(({ profile }) => !hidden.includes(profile.number))
 
   const loadPending = useCallback(() => {
     api
@@ -99,6 +106,7 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
       const result = await api.post<{ mutual: boolean } | undefined>(
         `/api/v1/candidates/${number}/${interested ? 'interest' : 'decline'}`,
       )
+      setAnswered({ list: view, numbers: [...hidden, number] })
       if (interested) setMessage({ text: result?.mutual ? t('match.mutual') : t('match.interestSent'), mutual: result?.mutual })
       await reload()
       loadPending()
@@ -121,8 +129,8 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
         </OkText>
       )}
       <ErrorText>{error}</ErrorText>
-      {view.candidates.length === 0 && <Empty icon={<Search />}>{t('match.empty')}</Empty>}
-      {view.candidates.map(({ profile, match }) => (
+      {candidates.length === 0 && <Empty icon={<Search />}>{t('match.empty')}</Empty>}
+      {candidates.map(({ profile, match }) => (
         <article className="card person" key={profile.number}>
           <PersonHead title={t('match.number', { id: profile.number })} profile={profile} percent={match.percent} />
           <CandidateFacts profile={profile} />
@@ -141,11 +149,21 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
           ) : (
             <div className="person-actions">
               <div className="actions">
-                <button className="button primary" type="button" onClick={() => void answer(profile.number, true)}>
+                <button
+                  className="button primary"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void run(() => answer(profile.number, true))}
+                >
                   <Heart />
                   {t('match.interest')}
                 </button>
-                <button className="button" type="button" onClick={() => void answer(profile.number, false)}>
+                <button
+                  className="button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void run(() => answer(profile.number, false))}
+                >
                   <X />
                   {t('match.decline')}
                 </button>
