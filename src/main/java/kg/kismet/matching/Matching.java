@@ -7,14 +7,18 @@ import java.time.Period;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +34,7 @@ import kg.kismet.profile.Profiles;
 import kg.kismet.questionnaire.Question;
 import kg.kismet.questionnaire.Questionnaire;
 import kg.kismet.shared.Sex;
+import kg.kismet.shared.TransactionLock;
 
 /** Подбор: кого предлагать анкете и с каким процентом. */
 @Service
@@ -37,6 +42,8 @@ public class Matching {
 
 	/** Сколько кандидатов человек видит одновременно. */
 	public static final int SHOWN = 5;
+
+	private static final Logger log = LoggerFactory.getLogger(Matching.class);
 
 	/** Новый вопрос входит в расчёт, когда на него ответили столько людей. */
 	static final int MIN_ANSWERS_FOR_NEW_QUESTION = 30;
@@ -65,9 +72,12 @@ public class Matching {
 
 	private final TransactionTemplate transactions;
 
+	private final TransactionLock locks;
+
 	Matching(Profiles profiles, Questionnaire questionnaire, ScoreStore scores, List<CandidateFilter> filters, Clock clock,
 			@Value("${kismet.matching.min-profiles-per-sex:30}") int minProfilesPerSex, MatchingEdits edits,
-			TransactionTemplate transactions) {
+			TransactionTemplate transactions, TransactionLock locks) {
+		this.locks = locks;
 		this.edits = edits;
 		this.transactions = transactions;
 		this.profiles = profiles;
@@ -194,71 +204,140 @@ public class Matching {
 	 */
 	@Transactional
 	public void recompute(long profileId) {
-		recompute(profileId, new Run());
-		scores.prune();
+		locks.acquire(RECOMPUTE);
+		scores.deleteAllOf(profileId);
+		var me = inMatching(profileId) ? side(profileId) : Optional.<Side>empty();
+		if (me.isEmpty()) {
+			return;
+		}
+		var run = new Run();
+		compare(profileId, me.get(), run);
+		// В чужие списки анкета попадает, только если проходит в лучшие (ScoreStore#merge)
+		scores.merge(run.rows(), run.startedAt);
 	}
 
 	/**
 	 * Пересчитать всех: ночью и после смены правил. После пересчёта люди, менявшие ответы или
 	 * требования, снова видят кандидатов.
 	 * <p>
-	 * Каждая девушка сравнивается с каждым парнем, поэтому её анкету и ответы читаем один раз
-	 * за ночь ({@link Run}), а не заново для каждого парня: запросов к базе становится
-	 * «парни + девушки» вместо «парни × девушки». Лишние строки тоже убираем один раз, в конце.
-	 * Цена — память под анкеты одного пола и то, что ответ, изменённый прямо во время пересчёта,
-	 * учтётся только следующей ночью (сам человек до неё кандидатов и так не видит).
+	 * Каждый парень сравнивается с каждой девушкой — пар столько, сколько парней, умноженное на девушек.
+	 * Чтобы работа с базой так не росла: анкета и ответы каждого читаются один раз ({@link Run}); лучшие
+	 * кандидаты каждой анкеты копятся в памяти ({@link Best}); в базу они пишутся один раз, пачками.
+	 * Запросов и строк получается «по числу анкет», а не «по числу пар».
+	 * <p>
+	 * Цена — память под анкеты девушек и списки лучших, и то, что ответ, изменённый прямо во время
+	 * пересчёта, учтётся только следующей ночью (сам человек до неё кандидатов и так не видит).
 	 */
 	@Transactional
 	public void recomputeAll() {
+		long startedNanos = System.nanoTime();
+		locks.acquire(RECOMPUTE);
 		var run = new Run();
-		// Пары «парень — девушка» считаются со стороны парней; девушек без пары чистим отдельно
-		profiles.approvedVisible(Sex.FEMALE).forEach(scores::deleteAllOf);
-		profiles.approvedVisible(Sex.MALE).forEach(profileId -> recompute(profileId, run));
-		scores.prune();
+		// Пары «парень — девушка» считаются со стороны парней: обе строки пары получаются за один проход
+		for (long man : run.visible(Sex.MALE)) {
+			side(man).ifPresent(me -> compare(man, me, run));
+		}
+		var rows = run.rows();
+		scores.replaceAll(rows, run.startedAt);
 		// Изменения, сделанные уже во время пересчёта, дождутся следующей ночи
 		edits.applied(run.startedAt);
+		// Только числа: по ним видно, когда пересчёт перестаёт укладываться в ночь
+		log.info("Полный пересчёт подбора: парней {}, девушек {}, строк записано {}, заняло {} мс",
+				run.visible(Sex.MALE).size(), run.visible(Sex.FEMALE).size(), rows.size(),
+				(System.nanoTime() - startedNanos) / 1_000_000);
 	}
 
-	/** То, что за один пересчёт читается один раз: вопросы, входящие в расчёт, и анкеты второй стороны. */
+	/**
+	 * Пересчёты идут по одному. Два одновременных — например, парня и девушки — пишут одни и те же две
+	 * строки («он для неё» и «она для него») в разном порядке и могли бы намертво заблокировать друг
+	 * друга; а точечный пересчёт во время ночного писал бы в таблицу, которую ночной вот-вот заменит.
+	 */
+	private static final String RECOMPUTE = "matching:recompute";
+
+	/**
+	 * Сравнить анкету со всеми анкетами другого пола. Результат каждой пары идёт в два списка: её
+	 * собственный и список того, с кем сравнили.
+	 */
+	private void compare(long profileId, Side me, Run run) {
+		// Тех, кому уже ответили, не храним: иначе они занимали бы места в списке лучших, и после
+		// полусотни ответов новых кандидатов человек бы не увидел
+		var excluded = excludedFor(profileId);
+		var hiddenFrom = new HashSet<Long>();
+		filters.forEach(filter -> hiddenFrom.addAll(filter.hiddenFrom(profileId)));
+		for (long otherId : run.visible(me.profile().sex().opposite())) {
+			var other = run.side(otherId);
+			if (other.isEmpty() || MatchRules.rejected(me, other.get()).isPresent()) {
+				continue;
+			}
+			var result = MatchRules.score(me, other.get(), run.questions);
+			int flags = result.card().redFlags().size();
+			if (!excluded.contains(otherId)) {
+				run.offer(new ScoreStore.Row(profileId, otherId, result.percent(), flags));
+			}
+			if (!hiddenFrom.contains(otherId)) {
+				run.offer(new ScoreStore.Row(otherId, profileId, result.percent(), flags));
+			}
+		}
+	}
+
+	/** Один пересчёт: то, что читается один раз, и то, что копится для записи. */
 	private final class Run {
 
 		private final OffsetDateTime startedAt = OffsetDateTime.now(clock);
 
 		private final List<Question> questions = countedQuestions();
 
-		private final Map<Long, Optional<Side>> others = new HashMap<>();
+		private final Map<Sex, List<Long>> visible = new EnumMap<>(Sex.class);
 
-		Optional<Side> other(long profileId) {
-			return others.computeIfAbsent(profileId, Matching.this::side);
+		private final Map<Long, Optional<Side>> sides = new HashMap<>();
+
+		private final Map<Long, Best> lists = new HashMap<>();
+
+		/** Одобренные и не скрытые анкеты этого пола. */
+		List<Long> visible(Sex sex) {
+			return visible.computeIfAbsent(sex, profiles::approvedVisible);
+		}
+
+		/** Анкета и ответы того, с кем сравнивают. */
+		Optional<Side> side(long profileId) {
+			return sides.computeIfAbsent(profileId, Matching.this::side);
+		}
+
+		void offer(ScoreStore.Row row) {
+			lists.computeIfAbsent(row.owner(), owner -> new Best(scores.kept())).offer(row);
+		}
+
+		List<ScoreStore.Row> rows() {
+			return lists.values().stream().flatMap(best -> best.rows.stream()).toList();
 		}
 
 	}
 
-	private void recompute(long profileId, Run run) {
-		scores.deleteAllOf(profileId);
-		var me = inMatching(profileId) ? side(profileId) : Optional.<Side>empty();
-		if (me.isEmpty()) {
-			return;
+	/**
+	 * Лучшие кандидаты одной анкеты, не больше предела. Когда места кончились, новый кандидат вытесняет
+	 * худшего — так в памяти лежат не все пары, а только то, что останется в базе.
+	 */
+	private static final class Best {
+
+		/** Худший первым: меньше процент, при равном — больше номер анкеты. Обратно порядку показа. */
+		private static final Comparator<ScoreStore.Row> WORST_FIRST = Comparator.comparingInt(ScoreStore.Row::percent)
+			.thenComparing(Comparator.comparingLong(ScoreStore.Row::candidate).reversed());
+
+		private final PriorityQueue<ScoreStore.Row> rows = new PriorityQueue<>(WORST_FIRST);
+
+		private final int limit;
+
+		Best(int limit) {
+			this.limit = limit;
 		}
-		// Хранится не всё, а лучшие (ScoreStore#kept). Тех, кому уже ответили, не храним: иначе они
-		// занимали бы места, и после полусотни ответов новых кандидатов человек бы не увидел
-		var excluded = excludedFor(profileId);
-		var hiddenFrom = new HashSet<Long>();
-		filters.forEach(filter -> hiddenFrom.addAll(filter.hiddenFrom(profileId)));
-		for (long otherId : profiles.approvedVisible(me.get().profile().sex().opposite())) {
-			var other = run.other(otherId);
-			if (other.isEmpty() || MatchRules.rejected(me.get(), other.get()).isPresent()) {
-				continue;
-			}
-			var result = MatchRules.score(me.get(), other.get(), run.questions);
-			int flags = result.card().redFlags().size();
-			if (!excluded.contains(otherId)) {
-				scores.save(profileId, otherId, result.percent(), flags, run.startedAt);
-			}
-			if (!hiddenFrom.contains(otherId)) {
-				scores.save(otherId, profileId, result.percent(), flags, run.startedAt);
+
+		void offer(ScoreStore.Row row) {
+			rows.add(row);
+			if (rows.size() > limit) {
+				rows.poll();
 			}
 		}
+
 	}
 
 	private boolean inMatching(long profileId) {

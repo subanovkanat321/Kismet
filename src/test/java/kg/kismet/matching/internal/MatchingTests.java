@@ -1,13 +1,18 @@
 package kg.kismet.matching.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import kg.kismet.IntegrationTest;
 import kg.kismet.MutableClock;
@@ -15,7 +20,9 @@ import kg.kismet.TestWorld;
 import kg.kismet.TestWorld.Person;
 import kg.kismet.matching.Matching;
 import kg.kismet.profile.MatchingEdits;
+import kg.kismet.profile.Profiles;
 import kg.kismet.shared.Sex;
+import kg.kismet.shared.TransactionLock;
 
 @IntegrationTest
 class MatchingTests {
@@ -31,6 +38,93 @@ class MatchingTests {
 
 	@Autowired
 	MutableClock clock;
+
+	@Autowired
+	ScoreStore scores;
+
+	@Autowired
+	Profiles profiles;
+
+	@Autowired
+	TransactionLock locks;
+
+	@Autowired
+	TransactionTemplate transactions;
+
+	/**
+	 * У каждой анкеты хранятся лучшие кандидаты и только они: не больше предела, и никто из оставшихся
+	 * за списком не подходит лучше худшего в списке. Сверяется с карточками, посчитанными заново, а не
+	 * с тем, как список записывали, — поэтому тест годится для любого способа записи.
+	 */
+	@Test
+	void storedCandidatesAreExactlyTheBestOnes() {
+		// Двое парней и девять девушек с разными ответами: процент у пар разный, а мест в списке шесть
+		var people = world.group(2, new int[] { 2, 3, 1, 2, 3, 4, 5, 2, 3, 4, 1 });
+
+		// Ночной пересчёт
+		matching.recomputeAll();
+		for (var person : people) {
+			assertStoredAreTheBest(world.profileOf(person));
+		}
+		// Чтобы проверка не была пустой: у парня список полон, у девушки с такими же ответами — оба парня
+		assertThat(scores.listFor(world.profileOf(people[0]))).hasSize(scores.kept());
+		assertThat(scores.listFor(world.profileOf(people[3]))).hasSize(2);
+
+		// Точечный пересчёт (как после одобрения анкеты или смены ответов): и своя анкета, и чужие списки
+		matching.recompute(world.profileOf(people[4]));
+		matching.recompute(world.profileOf(people[1]));
+		for (var person : people) {
+			assertStoredAreTheBest(world.profileOf(person));
+		}
+		assertThat(scores.listFor(world.profileOf(people[1]))).hasSize(scores.kept());
+		assertThat(scores.listFor(world.profileOf(people[4]))).hasSize(2);
+	}
+
+	/**
+	 * Пересчёты идут по одному: пока идёт один, второй ждёт. Одновременные писали бы одни и те же строки
+	 * в разном порядке и могли бы заблокировать друг друга, а точечный во время ночного — в таблицу,
+	 * которую ночной вот-вот заменит.
+	 */
+	@Test
+	void recomputesRunOneAtATime() throws Exception {
+		long manId = world.profileOf(world.couple()[0]);
+		var worker = Executors.newSingleThreadExecutor();
+		try {
+			var second = transactions.execute(tx -> {
+				// Как будто уже идёт другой пересчёт: его блокировка занята до конца этой транзакции
+				locks.acquire("matching:recompute");
+				var started = worker.submit(() -> matching.recompute(manId));
+				assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+				return started;
+			});
+			second.get(15, TimeUnit.SECONDS);
+		}
+		finally {
+			worker.shutdown();
+		}
+		assertThat(scores.listFor(manId)).isNotEmpty();
+	}
+
+	private void assertStoredAreTheBest(long owner) {
+		var stored = scores.listFor(owner);
+		assertThat(stored).hasSizeLessThanOrEqualTo(scores.kept());
+		var byId = new java.util.HashMap<Long, Integer>();
+		stored.forEach(candidate -> byId.put(candidate.profileId(), candidate.percent()));
+		int worst = stored.stream().mapToInt(Matching.Candidate::percent).min().orElse(0);
+		var sex = profiles.summary(owner).orElseThrow().sex();
+		for (long other : profiles.approvedVisible(sex.opposite())) {
+			var card = matching.card(owner, other);
+			if (byId.containsKey(other)) {
+				assertThat(card).isPresent();
+				assertThat(card.get().percent()).isEqualTo(byId.get(other));
+			}
+			else if (card.isPresent()) {
+				// Подходящий человек остался за списком — значит, список полон и он не лучше худшего в нём
+				assertThat(stored).hasSize(scores.kept());
+				assertThat(card.get().percent()).isLessThanOrEqualTo(worst);
+			}
+		}
+	}
 
 	/**
 	 * Процент считается из ответов двоих. Меняя свои ответы по одному и глядя на процент, можно было

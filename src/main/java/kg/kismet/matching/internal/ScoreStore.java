@@ -1,6 +1,7 @@
 package kg.kismet.matching.internal;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
@@ -21,12 +22,22 @@ public class ScoreStore {
 		repository.deleteAllOf(profileId);
 	}
 
-	public void save(long owner, long candidate, int percent, int redFlags, OffsetDateTime now) {
-		repository.save(owner, candidate, percent, redFlags, now);
+	/** Строка для записи: «для анкеты owner кандидат candidate подходит на percent». */
+	public record Row(long owner, long candidate, int percent, int redFlags) {
 	}
 
-	public void prune() {
-		repository.prune();
+	/**
+	 * Точечный пересчёт: строки дописываются к тому, что уже хранится. В чужой список строка попадает,
+	 * только если проходит в его лучшие; списки, куда что-то попало, обрезаются до предела.
+	 */
+	public void merge(Collection<Row> rows, OffsetDateTime now) {
+		repository.insert(rows, now, true);
+	}
+
+	/** Ночной пересчёт: прежнее стирается целиком, новое записывается. Списки приходят уже обрезанными. */
+	public void replaceAll(Collection<Row> rows, OffsetDateTime now) {
+		repository.deleteAll();
+		repository.insert(rows, now, false);
 	}
 
 	/** Сколько лучших кандидатов хранится у анкеты, не больше. */
