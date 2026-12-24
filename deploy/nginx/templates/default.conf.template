@@ -14,6 +14,16 @@ map $uri $logged_uri {
 log_format main_rid '$remote_addr [$time_local] "$request_method $logged_uri" $status $body_bytes_sent '
                     '$request_time rid=$request_id "$http_user_agent"';
 
+# Сколько браузер хранит файл сборки (location /assets/). Файл есть — год: его имя меняется вместе
+# с содержимым. Файла нет — ответ не хранится вовсе. Иначе «такого файла нет» браузер запомнил бы
+# на год: после отката и повторной выкладки той же сборки (имена файлов те же) сайт у этого
+# человека не открывался бы, пока он не очистит кэш
+map $status $assets_cache {
+    ~^2     "public, max-age=31536000, immutable";
+    304     "public, max-age=31536000, immutable";
+    default "no-store";
+}
+
 # Показывать ли сайт в поиске (snippets/security-headers.conf). Пока идёт разработка — нет
 map $host $robots_tag {
     default "${KISMET_ROBOTS_TAG}";
@@ -63,7 +73,7 @@ server {
     access_log /var/log/nginx/access.log main_rid;
 
     # Сжатие ответов. Уровень 6 из 9: по умолчанию у nginx стоит 1 — самый быстрый и самый слабый,
-    # с ним код сайта шёл по сети 173 КБ вместо 147. Выше 6 выигрыш — сотни байт, а процессора
+    # с ним код сайта шёл по сети 173 КБ вместо 145. Выше 6 выигрыш — сотни байт, а процессора
     # уходит заметно больше. Файлы сайта браузер после первого раза берёт из своего кеша.
     gzip on;
     gzip_comp_level 6;
@@ -137,7 +147,7 @@ server {
     # иначе вкладка, открытая до обновления, получила бы HTML вместо скрипта
     location /assets/ {
         include /etc/nginx/snippets/security-headers.conf;
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Cache-Control $assets_cache always;
         try_files $uri =404;
     }
 
