@@ -3,16 +3,13 @@ package kg.kismet.moderation.internal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -22,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 import kg.kismet.audit.AuditLog;
 import kg.kismet.identity.AccountDeleted;
 import kg.kismet.identity.Accounts;
-import kg.kismet.matching.CandidateFilter;
 import kg.kismet.matching.Matching;
 import kg.kismet.moderation.internal.Ladder.Kind;
 import kg.kismet.moderation.internal.Ladder.Reason;
@@ -38,8 +34,12 @@ import kg.kismet.shared.Role;
 import kg.kismet.shared.Sex;
 import kg.kismet.shared.TransactionLock;
 
+/**
+ * Жалобы, блокировки, меры и обжалование. Что из них следует для подбора (кого не предлагать) —
+ * в {@link ModerationRules}.
+ */
 @Service
-class ModerationService implements CandidateFilter {
+class ModerationService {
 
 	/** За сколько менеджер должен ответить на жалобу. */
 	static final Duration REPORT_PERIOD = Duration.ofHours(24);
@@ -66,7 +66,7 @@ class ModerationService implements CandidateFilter {
 
 	private final TransactionLock locks;
 
-	ModerationService(ModerationRepository repository, Profiles profiles, Pairs pairs, @Lazy Matching matching,
+	ModerationService(ModerationRepository repository, Profiles profiles, Pairs pairs, Matching matching,
 			Accounts accounts, Notifications notifications, AuditLog audit, Clock clock, TransactionLock locks) {
 		this.locks = locks;
 		this.repository = repository;
@@ -322,44 +322,6 @@ class ModerationService implements CandidateFilter {
 			repository.eraseAppealTextOf(penaltyId);
 		}
 		notifications.send(penalty.userId(), cancel ? "appeal.cancelled" : "appeal.upheld", penaltyId);
-	}
-
-	// ───────────── Правила для подбора ─────────────
-
-	/** Не предлагать тех, с кем есть блокировка в любую сторону. */
-	@Override
-	public Set<Long> excludedFor(long profileId) {
-		return profiles.ofOwners(blockedWith(profileId));
-	}
-
-	/** Тех, у кого действует ограничение или закрыт аккаунт, не предлагают никому. */
-	@Override
-	public Set<Long> withheldAmong(Collection<Long> profileIds) {
-		var summaries = profiles.summaries(profileIds).values();
-		var owners = summaries.stream().map(Profiles.Summary::ownerUserId).filter(Objects::nonNull).collect(Collectors.toSet());
-		var suspended = repository.suspendedAmong(owners, OffsetDateTime.now(clock));
-		return summaries.stream()
-			.filter(summary -> suspended.contains(summary.ownerUserId()))
-			.map(Profiles.Summary::id)
-			.collect(Collectors.toSet());
-	}
-
-	/** Блокировка действует в обе стороны: заблокированным эту анкету тоже не предлагают. */
-	@Override
-	public Set<Long> hiddenFrom(long profileId) {
-		return profiles.ofOwners(blockedWith(profileId));
-	}
-
-	private Set<Long> blockedWith(long profileId) {
-		var owner = profiles.summary(profileId).map(Profiles.Summary::ownerUserId).orElse(null);
-		return owner == null ? Set.of() : repository.blockedEitherWay(owner);
-	}
-
-	/** Пока действует ограничение, человеку никого не предлагают — и ответить кандидату он не может. */
-	@Override
-	public boolean suspended(long profileId) {
-		var owner = profiles.summary(profileId).map(Profiles.Summary::ownerUserId).orElse(null);
-		return owner != null && repository.suspended(owner, OffsetDateTime.now(clock));
 	}
 
 	/**

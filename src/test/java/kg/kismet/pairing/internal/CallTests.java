@@ -22,7 +22,7 @@ class CallTests {
 	TestWorld world;
 
 	@Autowired
-	PairingService pairing;
+	PairLifecycle lifecycle;
 
 	@Autowired
 	PairRepository pairs;
@@ -179,10 +179,10 @@ class CallTests {
 			.isEqualTo("pair.not_calling");
 
 		clock.advance(Duration.ofDays(6));
-		pairing.sweep();
+		lifecycle.sweep();
 		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("PAUSED");
 		clock.advance(Duration.ofDays(1).plusMinutes(1));
-		pairing.sweep();
+		lifecycle.sweep();
 		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CALLING");
 		// После паузы у менеджера новый срок на звонок, а не «срок вышел» с первой секунды
 		assertThat(manager.browser().get("/api/admin/v1/pairs")).bodyJson()
@@ -211,7 +211,7 @@ class CallTests {
 		}
 
 		clock.advance(Duration.ofDays(7).plusMinutes(1));
-		pairing.sweep();
+		lifecycle.sweep();
 
 		var tasks = world.chief().browser().get("/api/admin/v1/pairs");
 		assertThat(tasks).bodyJson().extractingPath("$[?(@.pairId==" + pairId + ")].overdue").asArray().containsExactly(false, false);
@@ -311,8 +311,8 @@ class CallTests {
 		// так пару видит каждый из двоих: она ещё открыта
 		var seenOpen = pairs.find(pairId).orElseThrow();
 
-		pairing.close(seenOpen, couple[1].userId(), "STOPPED");
-		pairing.close(seenOpen, couple[0].userId(), "BLOCKED");
+		lifecycle.close(seenOpen, couple[1].userId(), "STOPPED");
+		lifecycle.close(seenOpen, couple[0].userId(), "BLOCKED");
 
 		assertThat(jdbc.sql("select closed_reason from pairs where id = :id").param("id", pairId).query(String.class).single())
 			.isEqualTo("STOPPED");

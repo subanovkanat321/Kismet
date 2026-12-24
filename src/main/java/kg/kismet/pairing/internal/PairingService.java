@@ -4,42 +4,36 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import kg.kismet.audit.AuditLog;
-import kg.kismet.identity.AccountDeleted;
 import kg.kismet.identity.Accounts;
-import kg.kismet.matching.CandidateFilter;
 import kg.kismet.matching.MatchCard;
 import kg.kismet.matching.Matching;
-import kg.kismet.media.PhotoAccess;
 import kg.kismet.media.Photos;
 import kg.kismet.pairing.PairChanged;
 import kg.kismet.pairing.PairStage;
 import kg.kismet.pairing.internal.PairRepository.Pair;
-import kg.kismet.profile.ProfileDeleted;
 import kg.kismet.profile.ProfileStatus;
 import kg.kismet.profile.Profiles;
 import kg.kismet.profile.PublicProfile;
-import kg.kismet.profile.ReturnRule;
 import kg.kismet.shared.ApiProblem;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.DataProtection;
 import kg.kismet.shared.Sex;
 import kg.kismet.shared.TransactionLock;
 
-/** Что делает сам участник: отвечает кандидату, видит свои пары, останавливает пару. */
+/**
+ * Что делает сам участник: отвечает кандидату, видит свои пары, останавливает пару.
+ * Правила для других модулей — в {@link PairRules}, закрытие пар и сроки — в {@link PairLifecycle}.
+ */
 @Service
-class PairingService implements CandidateFilter, PhotoAccess, PairCloser, ReturnRule {
+class PairingService {
 
 	/** Сколько интересов одновременно ждут ответа. */
 	static final int MAX_PENDING = 3;
@@ -74,11 +68,13 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 
 	private final TransactionLock locks;
 
-	PairingService(InterestRepository interests, PairRepository pairs, Profiles profiles,
-			@org.springframework.context.annotation.Lazy Matching matching, Photos photos, Accounts accounts,
-			DataProtection protection, AuditLog audit, ApplicationEventPublisher events, Clock clock,
-			TransactionLock locks) {
+	private final PairCloser closer;
+
+	PairingService(InterestRepository interests, PairRepository pairs, Profiles profiles, Matching matching,
+			Photos photos, Accounts accounts, DataProtection protection, AuditLog audit,
+			ApplicationEventPublisher events, Clock clock, TransactionLock locks, PairCloser closer) {
 		this.locks = locks;
+		this.closer = closer;
 		this.interests = interests;
 		this.pairs = pairs;
 		this.profiles = profiles;
@@ -200,13 +196,7 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 		if (!pair.stage().open() && pair.stage() != PairStage.ENGAGED) {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "pair.closed");
 		}
-		close(pair, user.id(), pair.stage() == PairStage.ENGAGED ? "ENGAGEMENT_ENDED" : "STOPPED");
-	}
-
-	/** Пока пара в стадии «сватовство или никах», вернуть анкету в подбор нельзя. */
-	@Override
-	public boolean keepsHidden(long profileId) {
-		return pairs.findOf(profileId).stream().anyMatch(pair -> pair.stage() == PairStage.ENGAGED);
+		closer.close(pair, user.id(), pair.stage() == PairStage.ENGAGED ? "ENGAGEMENT_ENDED" : "STOPPED");
 	}
 
 	/** Ответ на «Вы встретились?». Второй стороне он не показывается. */
@@ -221,122 +211,8 @@ class PairingService implements CandidateFilter, PhotoAccess, PairCloser, Return
 		pairs.addEvent(pairId, user.id(), "MET_" + answer, null, OffsetDateTime.now(clock));
 	}
 
-	@Override
-	public void close(Pair pair, Long actorId, String reason) {
-		var now = OffsetDateTime.now(clock);
-		if (!pairs.close(pair.id(), reason, now)) {
-			// Пару только что закрыл кто-то другой: первая причина и первое время остаются,
-			// второй записи в истории и второго сообщения людям не будет
-			return;
-		}
-		pairs.addEvent(pair.id(), actorId, "CLOSED", reason, now);
-		audit.record(actorId, "pair.closed", "pair", pair.id());
-		events.publishEvent(new PairChanged(pair.id(), pair.maleProfileId(), pair.femaleProfileId(), "CLOSED"));
-	}
-
-	@Override
-	public void withdraw(long profileId, Long actorId, String reason) {
-		pairs.findOf(profileId).stream().filter(pair -> pair.stage().open()).forEach(pair -> close(pair, actorId, reason));
-		interests.expirePendingOf(profileId);
-	}
-
 	static String companionContext(long pairId, Sex side) {
 		return "pairs.companion:" + pairId + ":" + side;
-	}
-
-	// ───────────── Правила для других модулей ─────────────
-
-	/** Не предлагать тех, кому человек уже ответил, кто ответил ему «не подходит» и с кем была пара. */
-	@Override
-	public Set<Long> excludedFor(long profileId) {
-		var excluded = new HashSet<>(interests.decidedAbout(profileId));
-		pairs.findOf(profileId).forEach(pair -> excluded.add(pair.other(profileId)));
-		excluded.addAll(avoided(profileId));
-		return excluded;
-	}
-
-	/** Кому эту анкету больше не предлагать: кто ей уже ответил, кому она отказала, с кем была пара. */
-	@Override
-	public Set<Long> hiddenFrom(long profileId) {
-		var hidden = new HashSet<>(interests.decidedBy(profileId));
-		pairs.findOf(profileId).forEach(pair -> hidden.add(pair.other(profileId)));
-		hidden.addAll(avoided(profileId));
-		return hidden;
-	}
-
-	/** Нынешние анкеты людей, с которыми владельца этой анкеты нельзя сводить снова (по прошлым анкетам). */
-	private Set<Long> avoided(long profileId) {
-		var owner = profiles.summary(profileId).map(Profiles.Summary::ownerUserId).orElse(null);
-		if (owner == null) {
-			return Set.of();
-		}
-		// Нынешние анкеты этих людей — одним запросом, а не по запросу на человека
-		return profiles.ofOwners(interests.avoidedBy(owner));
-	}
-
-	@Override
-	public Set<Long> prioritizedFor(long profileId) {
-		return interests.interestedIn(profileId);
-	}
-
-	/** Чужие фото видны, только пока между двумя анкетами есть живая пара. */
-	@Override
-	public boolean maySeePhotos(CurrentUser viewer, long profileId) {
-		return profiles.ofOwner(viewer.id())
-			.flatMap(mine -> pairs.findBetween(mine.id(), profileId))
-			.filter(pair -> pair.stage().open())
-			.isPresent();
-	}
-
-	// ───────────── Сроки и стирание ─────────────
-
-	/** Раз в минуту: закрыть интересы без ответа за 14 дней и вернуть из паузы пары, чей срок вышел. */
-	@Scheduled(fixedDelay = 60_000, initialDelay = 45_000)
-	@Transactional
-	void sweep() {
-		var now = OffsetDateTime.now(clock);
-		interests.expire(now);
-		for (long pairId : pairs.resumePaused(now, now.plus(CALL_PERIOD))) {
-			pairs.addEvent(pairId, null, "RESUMED", null, now);
-		}
-	}
-
-	/**
-	 * Анкета удалена: её пары закрываются, ответы кандидатам стираются. Остаётся только запись
-	 * «этих двоих не сводить снова» — по аккаунтам, без единого слова из анкеты: иначе человек,
-	 * которому отказали, заводил бы новую анкету и снова попадал к тем же людям.
-	 */
-	@EventListener
-	void on(ProfileDeleted event) {
-		long profileId = event.profileId();
-		var known = pairs.findOf(profileId);
-		if (event.ownerUserId() != null) {
-			var others = interests.declinedEitherWay(profileId);
-			known.forEach(pair -> others.add(pair.other(profileId)));
-			var now = OffsetDateTime.now(clock);
-			for (long other : others) {
-				profiles.summary(other)
-					.map(Profiles.Summary::ownerUserId)
-					.ifPresent(otherOwner -> interests.avoid(event.ownerUserId(), otherOwner, now));
-			}
-		}
-		for (var pair : known) {
-			// И пару, дошедшую до сватовства: иначе второй человек не смог бы вернуть свою анкету в подбор
-			if (pair.stage() != PairStage.CLOSED) {
-				close(pair, null, "PROFILE_DELETED");
-			}
-		}
-		interests.deleteAllOf(profileId);
-		// Заметки менеджера о звонках — свободный текст о человеке; вместе с анкетой стираются и они,
-		// и телефоны сопровождающих во всех её парах
-		pairs.eraseNotesOf(profileId);
-		pairs.eraseCompanionsOf(profileId);
-	}
-
-	/** Аккаунт удалён: войти в него больше нельзя, запись «не сводить снова» не нужна. */
-	@EventListener
-	void on(AccountDeleted event) {
-		interests.forgetAvoidancesOf(event.userId());
 	}
 
 	private long myProfile(CurrentUser user) {

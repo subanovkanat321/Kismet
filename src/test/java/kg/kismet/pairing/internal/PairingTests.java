@@ -34,6 +34,9 @@ class PairingTests {
 	PairingService pairing;
 
 	@Autowired
+	PairLifecycle lifecycle;
+
+	@Autowired
 	MutableClock clock;
 
 	@Autowired
@@ -202,7 +205,7 @@ class PairingTests {
 		assertThat(man.browser().post("/api/v1/candidates/" + firstCandidate(man) + "/decline", null)).hasStatus(HttpStatus.NO_CONTENT);
 
 		clock.advance(Duration.ofDays(14).plusMinutes(1));
-		pairing.sweep();
+		lifecycle.sweep();
 
 		assertThat(man.browser().get("/api/v1/interests")).bodyJson().extractingPath("$.pending.length()").isEqualTo(0);
 		assertThat(man.browser().post("/api/v1/candidates/" + firstCandidate(man) + "/interest", null)).hasStatusOk();
@@ -247,7 +250,7 @@ class PairingTests {
 		assertThat(man.browser().post("/api/v1/candidates/" + womanId + "/interest", null)).hasStatusOk();
 
 		clock.advance(Duration.ofDays(14).plusMinutes(1));
-		pairing.sweep();
+		lifecycle.sweep();
 
 		// Он снова видит её; её ответ теперь ждёт его, потому что его интерес сгорел
 		assertThat(TestWorld.body(man.browser().get("/api/v1/candidates"))).contains("\"number\":" + womanId + ",");

@@ -182,9 +182,9 @@ public final class MatchRules {
 		var wants = me.profile();
 		var is = other.profile();
 		items.add(requirement("READY", 100 - 25.0 * Math.abs(wants.readyToMarry().ordinal() - is.readyToMarry().ordinal())));
+		// Пустой список — «любой регион»
 		items.add(requirement("REGION",
-				wants.partnerRegions() == null || wants.partnerRegions().isEmpty() || wants.partnerRegions().contains(is.region())
-						? 100 : 0));
+				wants.partnerRegions().isEmpty() || wants.partnerRegions().contains(is.region()) ? 100 : 0));
 		items.add(requirement("LIVING", living(wants.futureLiving(), is.futureLiving())));
 		long common = wants.topValues().stream().filter(is.topValues()::contains).count();
 		items.add(requirement("VALUES", Math.round(common * 100.0 / 3)));

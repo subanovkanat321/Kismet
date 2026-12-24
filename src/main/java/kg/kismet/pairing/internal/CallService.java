@@ -68,7 +68,7 @@ class CallService {
 
 	private final PairRepository pairs;
 
-	private final PairingService pairing;
+	private final PairCloser closer;
 
 	private final Profiles profiles;
 
@@ -84,10 +84,10 @@ class CallService {
 
 	private final Clock clock;
 
-	CallService(PairRepository pairs, PairingService pairing, Profiles profiles, Accounts accounts, Matching matching,
+	CallService(PairRepository pairs, PairCloser closer, Profiles profiles, Accounts accounts, Matching matching,
 			DataProtection protection, AuditLog audit, ApplicationEventPublisher events, Clock clock) {
 		this.pairs = pairs;
-		this.pairing = pairing;
+		this.closer = closer;
 		this.profiles = profiles;
 		this.accounts = accounts;
 		this.matching = matching;
@@ -196,11 +196,11 @@ class CallService {
 				}
 			}
 			case THINKING -> pairs.setConsent(pairId, side, "THINKING", now.plus(CALL_BACK_AFTER_THINKING), null);
-			case NO -> pairing.close(pair, manager.id(), "DECLINED");
+			case NO -> closer.close(pair, manager.id(), "DECLINED");
 			case NO_ANSWER -> {
 				if (pairs.addAttempt(pairId, side) >= MAX_ATTEMPTS) {
 					if (pair.resumedAfterPause()) {
-						pairing.close(pair, manager.id(), "NO_ANSWER");
+						closer.close(pair, manager.id(), "NO_ANSWER");
 					}
 					else {
 						pairs.pause(pairId, now.plus(PAUSE));
@@ -232,7 +232,7 @@ class CallService {
 		}
 		else {
 			// Запись в журнал («пара закрыта, кем и когда») делает само закрытие
-			pairing.close(pair, chief.id(), "PRESSURE");
+			closer.close(pair, chief.id(), "PRESSURE");
 		}
 	}
 
@@ -280,10 +280,10 @@ class CallService {
 				// Сватовство или никах: обоих больше никому не предлагают, другие их пары и интересы снимаются
 				for (long profileId : List.of(pair.maleProfileId(), pair.femaleProfileId())) {
 					profiles.setHidden(profileId, true);
-					pairing.withdraw(profileId, manager.id(), "ENGAGED_ELSEWHERE");
+					closer.withdraw(profileId, manager.id(), "ENGAGED_ELSEWHERE");
 				}
 			}
-			case ENDED -> pairing.close(pair, manager.id(), "ENDED");
+			case ENDED -> closer.close(pair, manager.id(), "ENDED");
 		}
 	}
 
