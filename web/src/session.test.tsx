@@ -140,7 +140,7 @@ test('вход пропал посреди работы: человек попа
   expect(await screen.findByRole('heading', { name: 'Вход' })).toBeTruthy()
   expect(window.location.pathname).toBe('/login')
   // Человек нажал «Сохранить», а оказался на странице входа — она говорит почему
-  expect(screen.getByRole('status').textContent).toBe(signInExpired)
+  expect(screen.getByRole('alert').textContent).toBe(signInExpired)
 
   signIn()
   expect(await screen.findByRole('heading', { level: 1, name: 'Настройки' })).toBeTruthy()

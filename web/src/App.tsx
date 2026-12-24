@@ -1,6 +1,7 @@
-import { lazy, Suspense, type ComponentType } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { Suspense, type ComponentType } from 'react'
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import AppLayout from './layout/app'
+import { lazyPage } from './lazyPage'
 import PublicLayout, { ScrollManager } from './layout/site'
 import Claim from './pages/Claim'
 import Home from './pages/Home'
@@ -14,9 +15,10 @@ import { ById, ConfirmProvider, Loading, PageBoundary } from './ui'
 
 // Главная и вход грузятся сразу. Кабинет и панель менеджера — отдельными кусками кода,
 // только когда человек туда попал: на телефоне с медленной связью главная открывается быстрее.
+// Не скачался кусок — следующее открытие раздела запрашивает его заново (lazyPage)
 type AppPages = typeof import('./pages/app')
 function appPage(name: keyof AppPages) {
-  return lazy(() => import('./pages/app').then((pages) => ({ default: pages[name] as ComponentType })))
+  return lazyPage(() => import('./pages/app').then((pages) => ({ default: pages[name] as ComponentType })))
 }
 const Cabinet = appPage('Cabinet')
 const Candidates = appPage('Candidates')
@@ -26,7 +28,7 @@ const Photos = appPage('Photos')
 const Profile = appPage('Profile')
 const Quiz = appPage('Quiz')
 const Settings = appPage('Settings')
-const Admin = lazy(() => import('./admin/Admin'))
+const Admin = lazyPage(() => import('./admin/Admin'))
 
 export default function App() {
   return (
@@ -34,43 +36,53 @@ export default function App() {
       <SessionProvider>
         <ConfirmProvider>
           <ScrollManager />
-          {/* Ошибка на любой странице оставляет на экране сообщение, а не белый лист */}
-          <PageBoundary page>
-            <Routes>
-              {/* Открытые страницы: общая шапка и подвал */}
-              <Route element={<PublicLayout />}>
-                <Route path="/" element={<Home />} />
-                <Route path="/rules" element={<Rules />} />
-                <Route path="/login" element={<Login />} />
-                <Route path="/register" element={<Register />} />
-                <Route path="/reset" element={<Reset />} />
-                <Route path="/claim/:token" element={<Claim />} />
-                <Route path="*" element={<NotFound />} />
-              </Route>
-              {/* Кабинет: только для вошедших, с разделами */}
-              <Route element={<AppLayout />}>
-                <Route path="/cabinet" element={<Cabinet />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="/profile/:id" element={<ById page={Profile} />} />
-                <Route path="/profile/:id/test" element={<ById page={Quiz} />} />
-                <Route path="/profile/:id/photos" element={<ById page={Photos} />} />
-                <Route path="/candidates" element={<Candidates />} />
-                <Route path="/pairs" element={<Pairs />} />
-                <Route path="/inbox" element={<Inbox />} />
-              </Route>
-              {/* Панель менеджера. Позже переедет на отдельный адрес (admin.…) */}
-              <Route
-                path="/admin/*"
-                element={
-                  <Suspense fallback={<Loading />}>
-                    <Admin />
-                  </Suspense>
-                }
-              />
-            </Routes>
-          </PageBoundary>
+          <Pages />
         </ConfirmProvider>
       </SessionProvider>
     </BrowserRouter>
+  )
+}
+
+/** Все страницы сайта. Ошибка на любой из них оставляет на экране сообщение, а не белый лист. */
+function Pages() {
+  const { pathname } = useLocation()
+  return (
+    // resetKey — адрес. Человек ушёл с неоткрывшейся страницы (в том числе кнопкой «Назад») —
+    // сообщение убирается, и сайт рисуется снова. Именно так, а не ключом (key): ключ пересоздавал
+    // бы при каждом переходе весь сайт вместе с шапкой
+    <PageBoundary page resetKey={pathname}>
+      <Routes>
+        {/* Открытые страницы: общая шапка и подвал */}
+        <Route element={<PublicLayout />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/rules" element={<Rules />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/reset" element={<Reset />} />
+          <Route path="/claim/:token" element={<Claim />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+        {/* Кабинет: только для вошедших, с разделами */}
+        <Route element={<AppLayout />}>
+          <Route path="/cabinet" element={<Cabinet />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/profile/:id" element={<ById page={Profile} />} />
+          <Route path="/profile/:id/test" element={<ById page={Quiz} />} />
+          <Route path="/profile/:id/photos" element={<ById page={Photos} />} />
+          <Route path="/candidates" element={<Candidates />} />
+          <Route path="/pairs" element={<Pairs />} />
+          <Route path="/inbox" element={<Inbox />} />
+        </Route>
+        {/* Панель менеджера. Позже переедет на отдельный адрес (admin.…) */}
+        <Route
+          path="/admin/*"
+          element={
+            <Suspense fallback={<Loading />}>
+              <Admin />
+            </Suspense>
+          }
+        />
+      </Routes>
+    </PageBoundary>
   )
 }

@@ -59,8 +59,36 @@ const dictionaries: BackendModule = {
   read: (language: string) => {
     if (language !== 'ky') return {}
     preloadKyrgyzLetters()
-    return import('./ky').then((module) => module.ky)
+    return withDeadline(
+      import('./ky').then((module) => module.ky),
+      DICTIONARY_WAIT_MS,
+    )
   },
+}
+
+/**
+ * Сколько ждём файл словаря. Сайт, открытый на киргизском, до словаря ничего не рисует; на
+ * зависшей связи человек смотрел бы на белый лист, пока браузер сам не сдастся, — это минуты.
+ * Дольше не ждём: считаем, что словарь не скачался. Сайт открывается по-русски, а «Кыр»
+ * пробует снова (файл к тому времени мог уже дойти).
+ */
+const DICTIONARY_WAIT_MS = 10_000
+
+/** То же обещание, но не дольше ms: потом — отказ. */
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('словарь не пришёл вовремя')), ms)
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      },
+    )
+  })
 }
 
 /**
@@ -83,6 +111,9 @@ export const ready: Promise<unknown> = i18n
     interpolation: { escapeValue: false },
   })
 
+/** Номер последнего нажатия на кнопку языка (см. switchLanguage). */
+let presses = 0
+
 /**
  * Сменить язык по нажатию кнопки.
  *
@@ -91,15 +122,30 @@ export const ready: Promise<unknown> = i18n
  * бы перезагружать сайт. Поэтому словарь сначала запрашиваем сами (reloadResources пробует
  * заново при каждом вызове) и язык меняем, только когда он на месте.
  *
+ * Словарь может идти долго. Если за это время человек нажал другую кнопку, действует последнее
+ * нажатие: ответ на более раннее языка уже не меняет и о неудаче не сообщает.
+ *
  * @returns false — словарь не скачался, язык остался прежним
  */
 export async function switchLanguage(language: Language): Promise<boolean> {
+  const press = ++presses
   if (!i18n.hasResourceBundle(language, 'translation')) {
     await i18n.reloadResources([language])
+    if (press !== presses) return true
     if (!i18n.hasResourceBundle(language, 'translation')) return false
   }
   await i18n.changeLanguage(language)
   return true
+}
+
+/**
+ * Язык текста на экране. От выбранного (i18n.language) он отличается в одном случае: словарь
+ * выбранного языка не скачался, и тексты русские. Всё, что страница подбирает под язык сама, —
+ * тексты вопросов и согласий с сервера, даты, числа, — идёт за этим языком: иначе на русской
+ * странице стояли бы киргизские вопросы.
+ */
+export function shownLanguage(): Language {
+  return (i18n.resolvedLanguage ?? i18n.language) === 'ky' ? 'ky' : 'ru'
 }
 
 /**

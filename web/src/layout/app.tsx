@@ -49,7 +49,10 @@ export default function AppLayout() {
       .then((answer) => {
         if (turn === unreadTurn.current) setUnread(answer?.unread ?? 0)
       })
-      .catch(() => undefined)
+      .catch(() => {
+        // Неудачный запрос «свежим» не считаем: следующая проверка спросит снова
+        if (turn === unreadTurn.current) unreadAskedAt.current = 0
+      })
   }, [])
 
   const clearUnread = useCallback(() => {
@@ -148,8 +151,8 @@ export default function AppLayout() {
       <main id="main" className="app-main">
         <div className="container narrow">
           {/* Код страницы подгружается отдельно; шапка и меню при этом остаются на месте.
-              Не скачался — на месте страницы сообщение об этом. Ключ — адрес: переход
-              в другой раздел пробует заново */}
+              Не скачался — на месте страницы сообщение об этом. Ключ — адрес: переход в другой
+              раздел убирает сообщение, а раздел, чей код не скачался, запросит его заново (lazyPage) */}
           <PageBoundary key={pathname}>
             <Suspense fallback={<Loading />}>
               <Outlet context={context} />

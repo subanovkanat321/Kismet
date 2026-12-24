@@ -159,6 +159,42 @@ test('сервер не принял фото без согласия: посл�
   expect(screen.queryByText(consentNeeded)).toBeNull()
 })
 
+test('список согласий ответил с опозданием: согласие, данное за это время, он не отменяет', async () => {
+  // Список согласий завис: о согласии страница узнаёт от сервера, когда тот не принял файл
+  const consentsList = deferred()
+  let consented = false
+  let photos: unknown[] = []
+  server((url, options) => {
+    if (url === '/api/v1/consents') return consentsList.promise
+    if (url === '/api/v1/consents/PHOTO' && options?.method === 'PUT') {
+      consented = true
+      return respond(204)
+    }
+    if (url === UPLOAD && options?.method === 'POST') {
+      if (!consented) return respond(409, { code: 'consent.photo_required' })
+      photos = [{ id: 1, selfie: false, present: true }]
+      return respond(201, photos[0])
+    }
+    if (url === '/api/v1/profiles/5/photos') return respond(200, photos)
+    return undefined
+  })
+  open('/profile/5/photos')
+
+  choose(await screen.findByLabelText('Добавить фото'), photo())
+  expect(await screen.findByText(consentNeeded)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Согласиться' }))
+  expect(await screen.findByRole('img', { name: 'Ваше фото 1' })).toBeTruthy()
+
+  // Теперь приходит старый ответ: в нём согласия «Фото» ещё нет
+  await act(async () => {
+    consentsList.answer(200, [{ purpose: 'PROFILE' }])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+
+  expect(screen.queryByText(consentNeeded)).toBeNull()
+  expect((screen.getByLabelText('Добавить фото') as HTMLInputElement).disabled).toBe(false)
+})
+
 test('фото, список просмотров, анкета и согласия запрашиваются одновременно, а заголовок виден сразу', async () => {
   const photos = deferred()
   server((url) => (url === '/api/v1/profiles/5/photos' ? photos.promise : undefined))

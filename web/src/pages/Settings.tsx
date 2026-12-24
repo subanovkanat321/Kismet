@@ -4,7 +4,19 @@ import { useNavigate } from 'react-router-dom'
 import { LogOut, Trash2 } from 'lucide-react'
 import { api, type ConsentText, type Purpose } from '../api'
 import { useSession } from '../session'
-import { ErrorText, Modal, OkText, PageHead, PasswordField, ThemeSwitch, useBusy, useConfirm, useErrorText, useOnMount } from '../ui'
+import {
+  ErrorText,
+  Modal,
+  OkText,
+  PageHead,
+  PasswordField,
+  ThemeSwitch,
+  useBusy,
+  useConfirm,
+  useErrorText,
+  useLanguage,
+  useOnMount,
+} from '../ui'
 
 /** Оформление, согласия, пароль, выход и удаление аккаунта. */
 export default function Settings() {
@@ -37,7 +49,8 @@ function Appearance() {
 const order: Purpose[] = ['PROFILE', 'PHOTO', 'RELIGION', 'HEALTH']
 
 function ConsentList() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const language = useLanguage()
   const errorText = useErrorText()
   const confirm = useConfirm()
   const [texts, setTexts] = useState<ConsentText[]>([])
@@ -96,7 +109,7 @@ function ConsentList() {
                 <strong>{t(`purpose.${text.purpose}`)}</strong>
                 <span className={`badge ${has ? 'ok' : ''}`}>{has ? t('cabinet.consentGiven') : t('cabinet.consentNotGiven')}</span>
               </div>
-              <small>{i18n.language === 'ky' ? text.textKy : text.textRu}</small>
+              <small>{language === 'ky' ? text.textKy : text.textRu}</small>
               <button
                 className={`button small ${has ? 'quiet danger-text' : ''}`}
                 type="button"

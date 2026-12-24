@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { api, ApiError, onUnauthorized, type AdminMe } from '../api'
 import { LogoMark } from '../brand'
+import { screenChanged } from '../layout/site'
 import { useSession } from '../session'
 import { ById, ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, ThemeSwitch, useBusy, useErrorText } from '../ui'
 import { AdminProvider, type Work } from './context'
@@ -80,6 +81,17 @@ export default function Admin() {
   // был в панели, форма скажет, почему она появилась (lostSignIn). Того, кто и не входил или
   // только что вышел сам, оставляем как есть: ему объяснять нечего
   useEffect(() => onUnauthorized(() => setMe((before) => (before?.role ? lostSignIn : (before ?? nobody)))), [])
+
+  // Какой экран панели показан. Экраны сменяют друг друга на одном адресе, поэтому о смене
+  // говорим сами (screenChanged): фокус переходит на заголовок нового экрана. Иначе он остался
+  // бы на исчезнувшей кнопке «Войти» или «Повторить», то есть нигде
+  const screen = !me ? 'wait' : !me.role ? 'login' : me.totpSetupRequired ? 'totp' : 'panel'
+  const shown = useRef(screen)
+  useEffect(() => {
+    if (shown.current === screen) return
+    shown.current = screen
+    screenChanged()
+  }, [screen])
 
   if (!me) {
     if (!failure) return <Loading />
@@ -151,12 +163,16 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
   // Сообщение о неудачном выходе относится к разделу, где нажали «Выйти»: в другом оно уже лишнее
   useEffect(() => setLogoutError(undefined), [pathname])
 
-  // Когда числа в меню запрашивали в последний раз
+  // Когда числа в меню запрашивали в последний раз и номер этого запроса: ответ на более ранний
+  // запрос (он мог зависнуть) не должен заменить числа, которые уже принёс более поздний
   const workAskedAt = useRef(0)
+  const workTurn = useRef(0)
 
-  // Числа в меню — подсказка. Если они не загрузились, сам раздел покажет ошибку.
+  // Числа в меню — подсказка. Не загрузились — на экране остаются прежние (если были), а сам
+  // раздел покажет свою ошибку
   const refreshWork = useCallback(() => {
     workAskedAt.current = Date.now()
+    const turn = ++workTurn.current
     void (async () => {
       try {
         const [reviews, claims, calls, reports, appeals] = await Promise.all([
@@ -166,6 +182,7 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
           api.get<{ overdue: boolean }[]>('/api/admin/v1/reports'),
           chief ? api.get<unknown[]>('/api/admin/v1/appeals') : Promise.resolve([]),
         ])
+        if (turn !== workTurn.current) return
         const overdue = (items: { overdue: boolean }[]) => items.filter((item) => item.overdue).length
         setWork({
           reviews: reviews.length,
@@ -178,7 +195,8 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
           appeals: appeals.length,
         })
       } catch {
-        setWork(undefined)
+        // Неудачный запрос «свежим» не считаем: ближайшая проверка (раз в полминуты) спросит снова
+        if (turn === workTurn.current) workAskedAt.current = 0
       }
     })()
   }, [chief])
@@ -340,7 +358,9 @@ function AdminLogin({ expired, onDone }: { expired: boolean; onDone: (me: AdminM
         <h1>{t('admin.loginTitle')}</h1>
         <p className="note">{t('adm.loginLead')}</p>
         {expired && (
-          <p className="callout" role="status">
+          // alert, а не status: форма появилась сама посреди работы, и эта записка — единственное
+          // объяснение. Вставленную уже с текстом, её надёжно произносят только в этой роли
+          <p className="callout" role="alert">
             {t('login.expired')}
           </p>
         )}

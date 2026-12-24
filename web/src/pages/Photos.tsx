@@ -62,7 +62,9 @@ export default function Photos() {
     // интернет уходили зря, а фото потом приходилось выбирать и отправлять заново
     api
       .get<{ purpose: Purpose }[]>('/api/v1/consents')
-      .then((mine) => setConsent(mine.some((item) => item.purpose === 'PHOTO')))
+      // Ответ мог задержаться, а человек за это время уже дал согласие (или сервер уже сказал,
+      // что его нет). То, что страница узнала позже, этот ответ не заменяет
+      .then((mine) => setConsent((known) => known ?? mine.some((item) => item.purpose === 'PHOTO')))
       .catch(() => undefined)
   })
 

@@ -46,7 +46,9 @@ export default function Login() {
     <AuthShell title={t('login.title')} lead={t('auth.loginLead')} quote={t('auth.artLogin')}>
       {/* Человека привёл сюда сам сайт посреди работы — говорим почему (см. expired в session.tsx) */}
       {expired && (
-        <p className="callout" role="status">
+        // alert, а не status: записку, вставленную уже с текстом, программы чтения с экрана
+        // надёжно произносят только в этой роли
+        <p className="callout" role="alert">
           {t('login.expired')}
         </p>
       )}

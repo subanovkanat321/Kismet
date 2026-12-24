@@ -96,9 +96,13 @@ test('вход менеджера: телефон, пароль и код ухо
   fireEvent.change(screen.getByLabelText(/^Код из приложения/), { target: { value: '123456' } })
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Сегодня' })).toBeTruthy()
+  const today = await screen.findByRole('heading', { level: 1, name: 'Сегодня' })
   expect(posts('/api/admin/v1/auth/login')).toEqual([{ phone: '0700000001', password: 'manager-password', code: '123456' }])
   expect(screen.getByRole('link', { name: 'Команда' })).toBeTruthy()
+  // Адрес тот же, а экран другой: вкладка названа по новому экрану, фокус — на его заголовке,
+  // а не на исчезнувшей кнопке «Войти»
+  await waitFor(() => expect(document.title).toBe('Сегодня — Kismet'))
+  expect(document.activeElement).toBe(today)
 })
 
 test('в меню и на первой странице видно, сколько дел и сколько из них просрочено', async () => {
@@ -257,7 +261,9 @@ test('сервер не ответил, кто вошёл: панель не п�
 
   online = true
   fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'Сегодня' })).toBeTruthy()
+  const today = await screen.findByRole('heading', { level: 1, name: 'Сегодня' })
+  // Кнопки «Повторить» больше нет: фокус не пропал, он на заголовке панели
+  await waitFor(() => expect(document.activeElement).toBe(today))
 })
 
 test('вход пропал посреди работы: вместо ошибок в разделах — форма входа', async () => {
@@ -272,9 +278,12 @@ test('вход пропал посреди работы: вместо ошибо
   expired = true
   fireEvent.click(within(menu).getByRole('link', { name: /Анкеты/ }))
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Вход для менеджеров' })).toBeTruthy()
+  const signIn = await screen.findByRole('heading', { level: 1, name: 'Вход для менеджеров' })
   // Форма появилась сама, посреди работы — она говорит почему
-  expect(screen.getByRole('status').textContent).toBe('Вход устарел. Войдите снова.')
+  expect(screen.getByRole('alert').textContent).toBe('Вход устарел. Войдите снова.')
+  // Вкладка больше не называется разделом, которого на экране нет, а фокус — на заголовке формы
+  await waitFor(() => expect(document.title).toBe('Вход для менеджеров — Kismet'))
+  expect(document.activeElement).toBe(signIn)
 })
 
 test('после входа менеджера о нём знает и сайт: в шапке ссылка на панель, а не «Войти»', async () => {
@@ -422,6 +431,84 @@ test('числа обновляются сами, когда им больше �
   } finally {
     vi.useRealTimers()
     Reflect.deleteProperty(document, 'visibilityState')
+  }
+})
+
+/** Дождаться проверки без waitFor: он ждёт по часам, а часы в этих тестах подменены. */
+async function untilTrue(check: () => void) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return check()
+    } catch (error) {
+      if (attempt >= 200) throw error
+    }
+    await act(() => new Promise<void>((resolve) => realSetTimeout(resolve, 5)))
+  }
+}
+
+test('числа не загрузились: прежние остаются на экране, а панель спрашивает снова через полминуты, не через две', async () => {
+  server['/api/admin/v1/reviews'] = [{ id: 5, sex: 'MALE', dueAt: '2026-12-30T10:00:00Z', overdue: false }]
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+  try {
+    open('/admin')
+    await untilTrue(() => expect(screen.getByRole('navigation', { name: 'Разделы панели' })).toBeTruthy())
+    const menu = screen.getByRole('navigation', { name: 'Разделы панели' })
+    await untilTrue(() => expect(within(menu).getByLabelText('дел: 1')).toBeTruthy())
+
+    // Связь пропала: следующий запрос чисел срывается
+    const working = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation((url: string, options?: RequestInit) =>
+      url === '/api/admin/v1/pairs' ? respond(503) : (working?.(url, options) as Promise<Response>),
+    )
+    await pass(130_000)
+    await untilTrue(() => expect(gets('/api/admin/v1/pairs')).toHaveLength(2))
+    // Ответы (и отказ) дошли до страницы
+    await act(() => new Promise<void>((resolve) => realSetTimeout(resolve, 30)))
+    // Число, которое было на экране, не исчезло
+    expect(within(menu).getByLabelText('дел: 1')).toBeTruthy()
+
+    // Связь вернулась. Ждать ещё две минуты не нужно: неудачный запрос «свежим» не считается
+    if (working) fetchMock.mockImplementation(working)
+    server['/api/admin/v1/reviews'] = []
+    await pass(30_000)
+    await untilTrue(() => expect(gets('/api/admin/v1/pairs')).toHaveLength(3))
+    await untilTrue(() => expect(within(menu).queryByLabelText('дел: 1')).toBeNull())
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('старый запрос чисел ответил позже нового: на экране остаются числа нового', async () => {
+  const one = [{ id: 5, sex: 'MALE', dueAt: '2026-12-30T10:00:00Z', overdue: false }]
+  const two = [...one, { id: 6, sex: 'FEMALE', dueAt: '2026-12-30T10:00:00Z', overdue: false }]
+  // Первый запрос очереди анкет завис; все следующие отвечают сразу
+  const hung = deferred()
+  const working = fetchMock.getMockImplementation()
+  let asked = 0
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/admin/v1/reviews' && options?.method === 'GET') return ++asked === 1 ? hung.promise : respond(200, one)
+    return working?.(url, options) as Promise<Response>
+  })
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+  try {
+    open('/admin')
+    await untilTrue(() => expect(screen.getByRole('navigation', { name: 'Разделы панели' })).toBeTruthy())
+    const menu = screen.getByRole('navigation', { name: 'Разделы панели' })
+    await untilTrue(() => expect(gets('/api/admin/v1/reviews').length).toBeGreaterThanOrEqual(1))
+
+    // Через две минуты числа запрошены снова, и этот запрос ответил: в очереди одна анкета
+    await pass(130_000)
+    await untilTrue(() => expect(within(menu).getByLabelText('дел: 1')).toBeTruthy())
+
+    // Теперь отвечает первый, зависший: в нём очередь ещё из двух анкет
+    hung.answer(200, two)
+    await act(() => new Promise<void>((resolve) => realSetTimeout(resolve, 30)))
+    expect(within(menu).getByLabelText('дел: 1')).toBeTruthy()
+    expect(within(menu).queryByLabelText('дел: 2')).toBeNull()
+  } finally {
+    vi.useRealTimers()
   }
 })
 

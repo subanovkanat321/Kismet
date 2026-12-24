@@ -106,6 +106,22 @@ test('ссылка на блок страницы («/#how») фокус на з
   expect(document.activeElement).toBe(how)
 })
 
+// Экран может смениться и без смены адреса (панель менеджера: форма входа и разделы — на одном
+// адресе). Раньше вкладка называлась один раз, по первому заголовку, и дальше не менялась
+test('заголовок сменился, а адрес остался прежним: вкладка названа по новому заголовку', async () => {
+  server(nobody)
+  open('/login')
+  const heading = await screen.findByRole('heading', { level: 1, name: 'Вход' })
+  await waitFor(() => expect(document.title).toBe('Вход — Kismet'))
+
+  // Как если бы страница показала на том же адресе другой экран
+  act(() => {
+    heading.textContent = 'Код из приложения'
+  })
+
+  await waitFor(() => expect(document.title).toBe('Код из приложения — Kismet'))
+})
+
 test('сайт сам увёл на страницу входа: вкладка названа, фокус остался на месте; язык меняет название', async () => {
   server(nobody)
   open('/cabinet')

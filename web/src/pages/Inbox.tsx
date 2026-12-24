@@ -4,7 +4,7 @@ import { Bell, ClipboardCheck, Flag, HeartHandshake, KeyRound, Scale, ShieldAler
 import { api, type Penalty } from '../api'
 import { messages } from '../i18n'
 import { useApp } from '../layout/app'
-import { Empty, ErrorText, Loading, PageHead, useBusy, useDateText, useErrorText, useOnMount } from '../ui'
+import { Empty, ErrorText, Loading, PageHead, useBusy, useDateText, useErrorText, useLanguage, useOnMount } from '../ui'
 
 interface Inbox {
   unread: number
@@ -24,7 +24,8 @@ const penaltyTone = { WARNING: 'warn', RESTRICTION: 'warn', BAN: 'danger' } as c
 
 /** Сообщения сервиса и меры. В сообщении с сервера только код — текст берём из словаря. */
 export default function InboxPage() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const language = useLanguage()
   const errorText = useErrorText()
   const dateText = useDateText()
   const app = useApp()
@@ -38,7 +39,7 @@ export default function InboxPage() {
   const [error, setError] = useState<string>()
   const [busy, run] = useBusy()
   // Ключи с точками («pair.created») читаем прямо из словаря: t() принял бы точку за вложенность
-  const codes: Record<string, string> = messages(i18n.language).inbox.codes
+  const codes: Record<string, string> = messages(language).inbox.codes
 
   const load = useCallback(async () => {
     try {
@@ -49,11 +50,11 @@ export default function InboxPage() {
       setInbox(messages)
       setFresh((seen) => new Set([...seen, ...messages.items.filter((item) => !item.read).map((item) => item.id)]))
       setPenalties(measures ?? [])
-      if (messages.unread > 0) {
-        await api.post('/api/v1/notifications/read')
-        // Число у слова «Сообщения» в меню больше не нужно: убираем его сами, сервер не спрашиваем
-        app?.clearUnread()
-      }
+      if (messages.unread > 0) await api.post('/api/v1/notifications/read')
+      // Список на экране, непрочитанного больше нет: число у слова «Сообщения» в меню убираем
+      // сами, сервер не спрашиваем. И тогда, когда новых в списке не было: сообщения могли
+      // прочитать с другого устройства, а меню ещё показывало бы прежнее число
+      app?.clearUnread()
     } catch (e) {
       setError(errorText(e))
     }

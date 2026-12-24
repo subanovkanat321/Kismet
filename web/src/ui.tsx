@@ -16,7 +16,8 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Eye, EyeOff, Info, Lock, RefreshCw } from 'lucide-react'
 import { ApiError, type EditsState } from './api'
-import { languageNames, languages, messages, switchLanguage, type Language } from './i18n'
+import { languageNames, languages, messages, shownLanguage, switchLanguage, type Language } from './i18n'
+import { renewFailedPages } from './lazyPage'
 import { ageKey, dateText, waitText } from './text'
 import { setTheme, themes, useTheme } from './theme'
 
@@ -29,8 +30,7 @@ import { setTheme, themes, useTheme } from './theme'
  * отрисовке делала новой и загрузку — эффект, который от неё зависит, запускался бы снова и снова.
  */
 export function useErrorText() {
-  const { i18n } = useTranslation()
-  const language: Language = i18n.language === 'ky' ? 'ky' : 'ru'
+  const language = useLanguage()
   return useCallback(
     (error: unknown): string => {
       const texts: Record<string, string> = messages(language).errors
@@ -204,12 +204,32 @@ export function Loading() {
  *
  * Это класс: ловить ошибку отрисовки в React умеют только компоненты-классы.
  * page — место без рамки сайта (панель менеджера до входа): сообщение само встаёт по центру.
+ * resetKey — когда он меняется, сообщение убирается и страница рисуется заново.
  */
-export class PageBoundary extends Component<{ page?: boolean; children: ReactNode }, { failed: boolean }> {
+interface PageBoundaryProps {
+  page?: boolean
+  resetKey?: string
+  children: ReactNode
+}
+
+export class PageBoundary extends Component<PageBoundaryProps, { failed: boolean }> {
   state = { failed: false }
 
   static getDerivedStateFromError() {
     return { failed: true }
+  }
+
+  componentDidCatch() {
+    // Отказ на экране. Страницы, чей код не скачался, при следующем открытии запросят его заново
+    renewFailedPages()
+  }
+
+  componentDidUpdate(before: Readonly<PageBoundaryProps>, beforeState: Readonly<{ failed: boolean }>) {
+    // Сообщение уже было на экране, и человек ушёл на другой адрес — убираем его и рисуем заново.
+    // beforeState.failed: если не открылась как раз та страница, на которую только что перешли,
+    // сообщение остаётся — тот же переход его не сбрасывает, и повторов не будет
+    // oxlint-disable-next-line react/no-did-update-set-state -- одно обновление: после него failed уже false
+    if (beforeState.failed && before.resetKey !== this.props.resetKey) this.setState({ failed: false })
   }
 
   render() {
@@ -246,7 +266,7 @@ const shortNames: Record<Language, string> = { ru: 'Рус', ky: 'Кыр' }
 const LANGUAGE_NOTE_MS = 10_000
 
 export function LanguageSwitch() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   // Словарь выбранного языка не скачался (нет связи): говорим об этом, пока человек не нажмёт
   // снова или пока записка не уйдёт сама
   const [failed, setFailed] = useState(false)
@@ -257,7 +277,7 @@ export function LanguageSwitch() {
   }, [failed])
   // Выбранным показываем язык текста на странице. От запомненного выбора он отличается, только
   // когда словарь не скачался: текст тогда русский, и кнопка «Кыр» не должна выглядеть нажатой
-  const shown = i18n.resolvedLanguage ?? i18n.language
+  const shown = useLanguage()
   return (
     <div role="group" aria-label={t('language')} className="languages">
       {languages.map((language) => (
@@ -270,15 +290,21 @@ export function LanguageSwitch() {
           title={languageNames[language]}
           aria-pressed={shown === language}
           onClick={() => {
+            // Прежняя записка к новому нажатию не относится. Ставит её только неудача: ответ на
+            // более раннее нажатие (он приходит как «удачный») не должен стереть записку позднего
             setFailed(false)
-            void switchLanguage(language).then((switched) => setFailed(!switched))
+            void switchLanguage(language).then((switched) => {
+              if (!switched) setFailed(true)
+            })
           }}
         >
           {shortNames[language]}
         </button>
       ))}
       {failed && (
-        <p className="languages-note" role="status">
+        // alert, а не status: записку, которая появилась уже с текстом, программы чтения с экрана
+        // надёжно произносят только в этой роли. И это отказ в ответ на нажатие — прервать уместно
+        <p className="languages-note" role="alert">
           {t('languageFailed')}
         </p>
       )}
@@ -312,16 +338,25 @@ export function ThemeSwitch({ compact = false }: { compact?: boolean }) {
   )
 }
 
-/** Словарь анкеты на выбранном языке — для ключей с точками и для списков вариантов. */
-export function useProfileTexts() {
-  const { i18n } = useTranslation()
-  return messages(i18n.language).profile
+/**
+ * Язык текста на экране (см. shownLanguage в i18n). По нему страница выбирает всё, что подбирает
+ * под язык сама: тексты с сервера, даты, числа. Компонент перерисуется, когда язык сменится.
+ */
+export function useLanguage(): Language {
+  // useTranslation подписывает компонент на смену языка
+  useTranslation()
+  return shownLanguage()
 }
 
-/** Дата так, как её пишут на выбранном языке. */
+/** Словарь анкеты на языке страницы — для ключей с точками и для списков вариантов. */
+export function useProfileTexts() {
+  return messages(useLanguage()).profile
+}
+
+/** Дата так, как её пишут на языке страницы. */
 export function useDateText() {
-  const { i18n } = useTranslation()
-  return (iso: string, withTime = false) => dateText(new Date(iso), i18n.language === 'ky' ? 'ky' : 'ru', withTime)
+  const language = useLanguage()
+  return (iso: string, withTime = false) => dateText(new Date(iso), language, withTime)
 }
 
 /** Возраст словами на выбранном языке: «21 год», «22 года», «25 лет». */

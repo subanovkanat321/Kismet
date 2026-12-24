@@ -4,12 +4,25 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, type ConsentText } from '../api'
 import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
-import { Check, ErrorText, Loading, OkText, PasswordField, useBusy, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
+import {
+  Check,
+  ErrorText,
+  Loading,
+  OkText,
+  PasswordField,
+  useBusy,
+  useConfirm,
+  useDateText,
+  useErrorText,
+  useLanguage,
+  useOnMount,
+} from '../ui'
 
 /** Страница по ссылке от менеджера: человек принимает анкету, начатую родственником, или удаляет её. */
 export default function Claim() {
   const { token } = useParams()
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const language = useLanguage()
   const errorText = useErrorText()
   const dateText = useDateText()
   const navigate = useNavigate()
@@ -123,7 +136,7 @@ export default function Claim() {
             </div>
             <div className="callout accent consent-box">
               <Check
-                label={consent ? (i18n.language === 'ky' ? consent.textKy : consent.textRu) : t('purpose.PROFILE')}
+                label={consent ? (language === 'ky' ? consent.textKy : consent.textRu) : t('purpose.PROFILE')}
                 checked={agreed}
                 onChange={(e) => setAgreed(e.target.checked)}
                 required

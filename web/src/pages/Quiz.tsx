@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
-import { CircleCheck, Lock } from 'lucide-react'
+import { CircleCheck, Lock, RefreshCw } from 'lucide-react'
 import { api, type AnswerSaved, type Question, type TestView } from '../api'
 import {
   EditsNote,
@@ -12,6 +12,7 @@ import {
   useBusy,
   useConfirm,
   useErrorText,
+  useLanguage,
   useOnMount,
   useProfileTexts,
 } from '../ui'
@@ -24,7 +25,8 @@ interface Pending {
 /** Тест ценностей. Каждый ответ сохраняется сразу; тест можно закрыть и продолжить позже. */
 export default function Quiz() {
   const { id } = useParams()
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const language = useLanguage()
   const texts = useProfileTexts()
   const errorText = useErrorText()
   const confirm = useConfirm()
@@ -37,6 +39,14 @@ export default function Quiz() {
   // Человек уже согласился начать «день изменений»: пока сервер не ответил, второй раз не спрашиваем
   const editDayStarted = useRef(false)
   const [consenting, whileConsenting] = useBusy()
+  // Список вопросов на экране устарел: сервер сказал, что он изменился, а скачать его заново не
+  // вышло. Счётчик уже новый, вопросы прежние. Пока список не загрузится, говорим об этом у
+  // счётчика (он всегда на виду) и пробуем снова при каждом следующем ответе
+  const [stale, setStale] = useState(false)
+  const staleNow = useRef(false)
+  const [reloading, whileReloading] = useBusy()
+  // Тест уже на экране: сбой загрузки тогда не заменяет страницу ошибкой, а помечает список устаревшим
+  const shown = useRef(false)
   // Ответы уходят на сервер по одному и в том порядке, в каком человек их дал. Отправленные
   // разом, они могли бы дойти не по порядку: два быстрых нажатия на один вопрос сохранили бы
   // первый выбор вместо второго, а счётчик «отвечено» показал бы число из более раннего ответа.
@@ -51,10 +61,18 @@ export default function Quiz() {
       setTest(loaded)
       // Вопроса в списке больше нет — начатый по нему выбор забываем. Иначе, когда вопрос вернётся,
       // прежний вариант стоял бы отмеченным, хотя ответ на сервере уже стёрт
-      const shown = new Set(loaded.items.map((item) => item.question.id))
-      setPending((all) => Object.fromEntries(Object.entries(all).filter(([key]) => shown.has(Number(key)))))
+      const listed = new Set(loaded.items.map((item) => item.question.id))
+      setPending((all) => Object.fromEntries(Object.entries(all).filter(([key]) => listed.has(Number(key)))))
+      shown.current = true
+      staleNow.current = false
+      setStale(false)
     } catch (e) {
-      setError(errorText(e))
+      if (shown.current) {
+        staleNow.current = true
+        setStale(true)
+      } else {
+        setError(errorText(e))
+      }
     }
   }, [id, errorText])
 
@@ -93,6 +111,8 @@ export default function Quiz() {
   }
 
   async function save(question: Question, next: Pending) {
+    // Список уже устарел — берём его заново при любом исходе, даже если этот ответ не сохранится
+    let reload = staleNow.current
     try {
       const saved = await api.put<AnswerSaved | undefined>(`/api/v1/profiles/${id}/answers/${question.id}`, {
         value: next.value,
@@ -111,14 +131,20 @@ export default function Quiz() {
       )
       // Ответ открыл или скрыл другие вопросы — список берём заново. Так же поступаем, если
       // сервер счётчиков не прислал: лишний запрос лучше неверного числа на экране
-      if (!saved || saved.listChanged) await load()
+      if (!saved || saved.listChanged) reload = true
       // Прежний отказ по этому вопросу больше не к месту
       setFailed((before) => (before?.id === question.id ? undefined : before))
     } catch (e) {
       setFailed({ id: question.id, text: errorText(e) })
     }
+    if (reload) await load()
     // И после отказа тоже: выбор на экране возвращается к сохранённому, иначе казалось бы, что ответ принят
     settle(question.id, next)
+  }
+
+  function reloadList() {
+    // В той же очереди, что и ответы: список вопросов меняется строго по порядку
+    void whileReloading(() => inTurn(load))
   }
 
   function giveReligionConsent() {
@@ -138,7 +164,8 @@ export default function Quiz() {
 
   const sections = [...new Set(test.items.map((item) => item.question.section))]
   const scale = Object.entries(texts.quiz.scale).map(([value, text]) => ({ value: Number(value), text }))
-  const done = test.answered === test.total && !test.religionConsentNeeded
+  // Пока список устарел, «тест пройден» не говорим: на экране могут быть не все вопросы
+  const done = !stale && test.answered === test.total && !test.religionConsentNeeded
   const locked = editsLocked(test.edits)
 
   return (
@@ -148,6 +175,15 @@ export default function Quiz() {
       <div className="quiz-progress">
         <span aria-live="polite">{t('profile.quiz.progress', { answered: test.answered, total: test.total })}</span>
         <progress max={test.total || 1} value={test.answered} aria-hidden="true" />
+        {stale && (
+          <div className="quiz-stale" role="alert">
+            <span>{t('profile.quiz.stale')}</span>
+            <button className="button small" type="button" disabled={reloading} onClick={reloadList}>
+              <RefreshCw aria-hidden="true" />
+              {t('ui.retry')}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="stack">
@@ -170,6 +206,8 @@ export default function Quiz() {
             </button>
           </div>
         )}
+        {/* Согласие не записалось: ошибка здесь же, у кнопки, а не внизу длинной страницы */}
+        <ErrorText>{error}</ErrorText>
       </div>
 
       {sections.map((section) => {
@@ -190,13 +228,13 @@ export default function Quiz() {
                   ? scale
                   : question.options.map((option) => ({
                       value: option.value,
-                      text: i18n.language === 'ky' ? option.textKy : option.textRu,
+                      text: language === 'ky' ? option.textKy : option.textRu,
                     }))
               const textId = `q${question.id}-text`
               return (
                 <article key={question.id} className={`card question ${answer ? 'answered' : ''}`}>
                   <h3 id={textId}>
-                    {i18n.language === 'ky' ? question.textKy : question.textRu}
+                    {language === 'ky' ? question.textKy : question.textRu}
                     {answer && <CircleCheck aria-hidden="true" />}
                   </h3>
                   <div className={`options ${question.kind === 'SCALE5' ? 'scale' : ''}`} role="radiogroup" aria-labelledby={textId}>
@@ -243,7 +281,6 @@ export default function Quiz() {
       })}
 
       <div className="stack after-form">
-        <ErrorText>{error}</ErrorText>
         {done && (
           <p className="ok" role="status">
             {t('profile.quiz.done')}

@@ -4,10 +4,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, type ConsentText, type Me, type Purpose } from '../api'
 import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
-import { Check, ErrorText, Field, PasswordField, useErrorText, useOnMount } from '../ui'
+import { Check, ErrorText, Field, PasswordField, useErrorText, useLanguage, useOnMount } from '../ui'
 
 export default function Register() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const language = useLanguage()
   const errorText = useErrorText()
   const navigate = useNavigate()
   const { enter } = useSession()
@@ -120,7 +121,7 @@ export default function Register() {
           <fieldset className="callout accent consent-box">
             <legend className="visually-hidden">{t('register.consent')}</legend>
             <Check
-              label={i18n.language === 'ky' ? profileText.textKy : profileText.textRu}
+              label={language === 'ky' ? profileText.textKy : profileText.textRu}
               checked={consents.includes('PROFILE')}
               onChange={(e) => setConsents(e.target.checked ? ['PROFILE'] : [])}
               required

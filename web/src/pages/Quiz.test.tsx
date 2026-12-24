@@ -198,6 +198,89 @@ test('первый из двух ответов не сохранился: ош�
   expect((await optionsOf('Я легко прощаю обиды'))[4].checked).toBe(true)
 })
 
+const staleNote = 'Список вопросов изменился, но загрузить его не удалось. Проверьте связь и повторите.'
+
+// Раньше список скачивался после каждого ответа, и один сбой исправлялся следующим ответом.
+// Теперь он скачивается, только когда сервер говорит «список изменился»: сбой нужно запомнить
+test('ответ изменил список, а скачать его не вышло: сказано у счётчика, следующий ответ берёт список заново', async () => {
+  let asked = 0
+  server((url, options) => {
+    if (url === '/api/v1/profiles/5/answers/1' && options?.method === 'PUT') {
+      return respond(200, { total: 3, answered: 1, listChanged: true, edits: null })
+    }
+    if (url === '/api/v1/profiles/5/answers/22' && options?.method === 'PUT') {
+      return respond(200, { total: 3, answered: 2, listChanged: false, edits: null })
+    }
+    if (url === '/api/v1/profiles/5/questions') {
+      asked++
+      if (asked === 1) return respond(200, view([{ question: children, answer: null }, { question: forgive, answer: null }]))
+      // Связь пропала ровно на этот запрос
+      if (asked === 2) return respond(503)
+      return respond(
+        200,
+        view([
+          { question: children, answer: { value: 1, importance: null } },
+          { question: soon, answer: null },
+          { question: forgive, answer: { value: 4, importance: null } },
+        ]),
+      )
+    }
+    return undefined
+  })
+  open('/profile/5/test')
+  expect(await screen.findByText('Отвечено 0 из 2')).toBeTruthy()
+
+  fireEvent.click((await optionsOf('Я хочу детей'))[0])
+
+  // Счётчик уже новый, вопросы прежние — и об этом сказано там же, где счётчик
+  const note = await screen.findByText(staleNote)
+  expect(note.closest('[role="alert"]')?.closest('.quiz-progress')).toBeTruthy()
+  expect(screen.getByText('Отвечено 1 из 3')).toBeTruthy()
+  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2)
+
+  // Следующий ответ сам по себе списка не меняет, но список устарел — он скачивается заново
+  fireEvent.click((await optionsOf('Я легко прощаю обиды'))[3])
+
+  expect(await screen.findByRole('heading', { level: 3, name: 'Детей хочу в первые годы брака' })).toBeTruthy()
+  expect(screen.getByText('Отвечено 2 из 3')).toBeTruthy()
+  expect(screen.queryByText(staleNote)).toBeNull()
+  expect(requestsTo('/api/v1/profiles/5/questions', 'GET')).toHaveLength(3)
+})
+
+test('список устарел: «тест пройден» не показан; «Повторить» скачивает список, второе нажатие ничего не шлёт', async () => {
+  let asked = 0
+  const retried = later()
+  server((url, options) => {
+    if (url === '/api/v1/profiles/5/answers/22' && options?.method === 'PUT') {
+      return respond(200, { total: 1, answered: 1, listChanged: true, edits: null })
+    }
+    if (url === '/api/v1/profiles/5/questions') {
+      asked++
+      if (asked === 1) return respond(200, view([{ question: forgive, answer: null }]))
+      if (asked === 2) return respond(503)
+      return retried.response
+    }
+    return undefined
+  })
+  open('/profile/5/test')
+  fireEvent.click((await optionsOf('Я легко прощаю обиды'))[3])
+
+  expect(await screen.findByText(staleNote)).toBeTruthy()
+  // Отвечено 1 из 1, но список мог измениться: пока он не скачан, «тест пройден» не говорим
+  expect(screen.getByText('Отвечено 1 из 1')).toBeTruthy()
+  expect(screen.queryByText(/Тест пройден/)).toBeNull()
+
+  const retry = screen.getByRole('button', { name: 'Повторить' })
+  fireEvent.click(retry)
+  fireEvent.click(retry)
+  await waitFor(() => expect(requestsTo('/api/v1/profiles/5/questions', 'GET')).toHaveLength(3))
+  retried.send(200, view([{ question: forgive, answer: { value: 4, importance: null } }]))
+
+  expect(await screen.findByText(/Тест пройден/)).toBeTruthy()
+  expect(screen.queryByText(staleNote)).toBeNull()
+  expect(requestsTo('/api/v1/profiles/5/questions', 'GET')).toHaveLength(3)
+})
+
 test('вопрос скрылся и вернулся: начатый по нему выбор не стоит отмеченным', async () => {
   let wantsChildren = true
   server((url, options) => {

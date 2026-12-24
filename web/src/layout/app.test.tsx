@@ -107,6 +107,50 @@ test('числу больше минуты: при переходе оно сп�
   expect(asked('/api/v1/notifications/unread')).toBe(3)
 })
 
+test('вопрос о числе не дошёл до сервера: при следующем переходе он задаётся снова, а не через минуту', async () => {
+  let online = false
+  server((url) => {
+    if (url !== '/api/v1/notifications/unread') return undefined
+    return online ? respond(200, { unread: 2 }) : Promise.reject(new TypeError('Failed to fetch'))
+  })
+  open('/settings')
+  expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
+  await waitFor(() => expect(asked('/api/v1/notifications/unread')).toBe(1))
+  // Отказ дошёл до страницы
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(badges()).toEqual([null, null])
+
+  // Связь вернулась через несколько секунд — минуты ждать не нужно
+  online = true
+  now += 5_000
+  fireEvent.click(screen.getAllByRole('link', { name: 'Мои пары' })[0])
+
+  await waitFor(() => expect(badges()).toEqual(['2', '2']))
+  expect(asked('/api/v1/notifications/unread')).toBe(2)
+})
+
+test('сообщения прочитаны на другом устройстве: открытый список убирает число в меню, сервер ни о чём не спрашивая', async () => {
+  server((url) => {
+    // Меню успело узнать о двух новых сообщениях…
+    if (url === '/api/v1/notifications/unread') return respond(200, { unread: 2 })
+    // …а к открытию списка их уже прочитали в другом месте
+    if (url === '/api/v1/notifications') {
+      const item = { id: 1, code: 'profile.approved', subject: 5, createdAt: '2027-01-10T08:00:00Z', read: true }
+      return respond(200, { unread: 0, items: [item] })
+    }
+    return undefined
+  })
+  open('/settings')
+  await waitFor(() => expect(badges()).toEqual(['2', '2']))
+
+  fireEvent.click(screen.getAllByRole('link', { name: /Сообщения/ })[0])
+  expect(await screen.findByText('Ваша анкета одобрена.')).toBeTruthy()
+
+  await waitFor(() => expect(badges()).toEqual([null, null]))
+  expect(asked('/api/v1/notifications/unread')).toBe(1)
+  expect(asked('/api/v1/notifications/read')).toBe(0)
+})
+
 test('страница «Сообщения» убирает число сама, и опоздавший ответ о числе его не возвращает', async () => {
   let late: (response: Response) => void = () => undefined
   let read = false

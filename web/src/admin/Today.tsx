@@ -3,13 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { CircleCheck, ClipboardCheck, Flag, Hourglass, PhoneCall, Scale, TriangleAlert, UserRoundCheck } from 'lucide-react'
 import { api } from '../api'
 import { weekdayText } from '../text'
-import { PageHead, useOnMount } from '../ui'
+import { PageHead, useLanguage, useOnMount } from '../ui'
 import { MeterList, StatTile, StepBars, useCount, type BarRow } from './charts'
 import { useAdmin } from './context'
 
 /** Первая страница панели: что нужно сделать сейчас и как идут дела (только числа, без анкет). */
 export default function Today() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const language = useLanguage()
   const { chief, work } = useAdmin()
   const count = useCount()
   const [metrics, setMetrics] = useState<Record<string, number>>()
@@ -23,7 +24,7 @@ export default function Today() {
 
   // Дату берём один раз при открытии страницы: отрисовка не должна зависеть от часов
   const [now] = useState(() => new Date())
-  const today = weekdayText(now, i18n.language === 'ky' ? 'ky' : 'ru')
+  const today = weekdayText(now, language)
 
   // Пометка под числом. overdue задан только там, где у дела есть срок: просроченные — красная
   // пометка со значком, все в срок — зелёная. Где срока нет, под числом пусто.

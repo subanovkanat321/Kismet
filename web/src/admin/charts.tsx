@@ -1,8 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { CircleCheck, type LucideIcon } from 'lucide-react'
 import { countText } from '../text'
+import { useLanguage } from '../ui'
 
 // Числа панели: плитка с одним числом, шкалы «сколько из скольких» и полосы по шагам.
 // Правила оформления: число — обычным шрифтом, а не заголовочным; цвет полос один и
@@ -10,10 +10,10 @@ import { countText } from '../text'
 // каждое значение написано текстом рядом с полосой, поэтому его читает и программа чтения
 // с экрана, и человек с телефоном, у которого нет «наведения мышью».
 
-/** Число на выбранном языке: 1284 → «1 284», 12 900 → «12,9 тыс.». */
+/** Число на языке страницы: 1284 → «1 284», 12 900 → «12,9 тыс.». */
 export function useCount() {
-  const { i18n } = useTranslation()
-  return (value: number) => countText(value, i18n.language === 'ky' ? 'ky' : 'ru')
+  const language = useLanguage()
+  return (value: number) => countText(value, language)
 }
 
 /** Плитка: подпись, число и пометка о состоянии. С адресом (to) плитка — ссылка на раздел. */

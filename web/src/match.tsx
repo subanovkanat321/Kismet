@@ -4,7 +4,7 @@ import { Flag } from 'lucide-react'
 import { api, type CandidateProfile, type MatchCard, type PairedProfile, type TestView, type Topic } from './api'
 import { AvatarMark } from './brand'
 import { fieldText } from './profileText'
-import { ErrorText, Ring, useAgeText, useErrorText, useProfileTexts } from './ui'
+import { ErrorText, Ring, useAgeText, useErrorText, useLanguage, useProfileTexts } from './ui'
 
 // Общие части экранов «Кандидаты» и «Мои пары»: сведения о человеке, карточка совпадения, жалоба.
 
@@ -17,7 +17,7 @@ import { ErrorText, Ring, useAgeText, useErrorText, useProfileTexts } from './ui
  * Номер своей анкеты страница узнаёт не сразу, поэтому запрос уходит, когда номер появился.
  */
 export function useQuestionTexts(profileId: number | undefined) {
-  const { i18n } = useTranslation()
+  const language = useLanguage()
   const [texts, setTexts] = useState<Record<number, { ru: string; ky: string }>>({})
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export function useQuestionTexts(profileId: number | undefined) {
     }
   }, [profileId])
 
-  return (id: number) => texts[id]?.[i18n.language === 'ky' ? 'ky' : 'ru']
+  return (id: number) => texts[id]?.[language]
 }
 
 function useTopicText(questionText: (id: number) => string | undefined) {

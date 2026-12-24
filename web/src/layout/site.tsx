@@ -21,6 +21,18 @@ function useScrolled(threshold = 8) {
   return scrolled
 }
 
+const SCREEN_CHANGED = 'kismet:screen'
+
+/**
+ * Экран сменился, а адрес остался прежним — об этом говорит сама страница (панель менеджера:
+ * форма входа ↔ разделы). ScrollManager поступает как при переходе: ставит фокус на заголовок
+ * нового экрана. Иначе фокус остался бы на исчезнувшей кнопке, то есть нигде, и человек с
+ * клавиатурой или программой чтения с экрана оказался бы в начале страницы, не зная, что изменилось.
+ */
+export function screenChanged() {
+  window.dispatchEvent(new Event(SCREEN_CHANGED))
+}
+
 /**
  * То, что при переходе на другую страницу делает браузер, а в одностраничном сайте не происходит
  * само, потому что страница на самом деле не загружается заново:
@@ -36,6 +48,10 @@ function useScrolled(threshold = 8) {
  * Фокус не двигаем в трёх случаях: сайт только что открыли (браузер сам начинает с начала
  * страницы); ссылка ведёт к блоку («/#faq»); человек ещё ничего не нажимал — значит, перешёл
  * не он, а сайт сам увёл его, например на страницу входа.
+ *
+ * Экран может смениться и без смены адреса: в панели менеджера форма входа и разделы живут на
+ * одном адресе. Название вкладки идёт за заголовком само; о фокусе панель просит через
+ * screenChanged().
  */
 export function ScrollManager() {
   const { pathname, hash } = useLocation()
@@ -70,15 +86,20 @@ export function ScrollManager() {
       awaiting.current = acted.current && !hash ? { pathname, from: document.activeElement } : null
     }
 
-    /** Называет вкладку и ставит фокус. true — заголовок на странице уже есть, ждать больше нечего. */
-    const show = () => {
+    /**
+     * Называет вкладку по заголовку страницы и, если после перехода это ещё не сделано, ставит на
+     * него фокус. opening — страница только открывается: пока заголовка нет, во вкладке имя сайта.
+     * Позже заголовок может на время пропасть (страница перечитывает данные) — название не трогаем.
+     */
+    const show = (opening: boolean) => {
       const heading = document.querySelector<HTMLElement>('main h1')
+      if (!heading && !opening) return
       // data-title — название для вкладки там, где заголовок на экране для этого не годится
       // (приветствие с именем в кабинете). У главной названия нет: во вкладке имя сайта и девиз
       const name = pathname === '/' ? '' : (heading?.dataset.title ?? heading?.textContent ?? '').replace(/\s+/g, ' ').trim()
       const title = tabTitle(name)
       if (document.title !== title) document.title = title
-      if (!heading) return false
+      if (!heading) return
 
       const wanted = awaiting.current
       if (wanted?.pathname === pathname) {
@@ -94,16 +115,24 @@ export function ScrollManager() {
           heading.focus({ preventScroll: true })
         }
       }
-      return true
     }
 
-    if (show()) return
-    // Заголовка ещё нет: страница ждёт данные или свой код. Следим за страницей, пока он не появится
-    const observer = new MutationObserver(() => {
-      if (show()) observer.disconnect()
-    })
-    observer.observe(document.body, { childList: true, subtree: true })
-    return () => observer.disconnect()
+    show(true)
+    // За страницей следим, пока она открыта, а не только до первого заголовка: заголовка может
+    // ещё не быть (страница ждёт данные или свой код), он может измениться, когда данные пришли,
+    // а экран — смениться без смены адреса
+    const observer = new MutationObserver(() => show(false))
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    // Экран сменился на том же адресе: как и при переходе, фокус ждёт заголовок нового экрана
+    const swapped = () => {
+      if (acted.current) awaiting.current = { pathname, from: document.activeElement }
+      show(false)
+    }
+    window.addEventListener(SCREEN_CHANGED, swapped)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener(SCREEN_CHANGED, swapped)
+    }
   }, [pathname, hash, t])
 
   return null
