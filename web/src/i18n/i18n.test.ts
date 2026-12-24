@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest'
+import { BRAND } from '../brandName'
+import i18n from './index'
 import { ky } from './ky'
 import { ru } from './ru'
 
@@ -48,4 +50,18 @@ test('у каждого русского текста есть непустой 
     expect(text.trim(), key).not.toBe('')
     expect(text.match(/{{\w+}}/g)?.sort(), key).toEqual(russian[key].match(/{{\w+}}/g)?.sort())
   }
+})
+
+// Название сервиса задаётся в одном месте (src/main/resources/brand.yaml). В текстах оно стоит
+// подстановкой {{brand}}: вписанное буквами не сменилось бы вместе с остальными
+test('название сервиса в текстах — подстановкой, и i18n её заполняет', async () => {
+  for (const [key, text] of Object.entries({ ...flatten(ru, 'ru'), ...flatten(ky, 'ky') })) {
+    expect(/kismet/i.test(text), key).toBe(false)
+  }
+  expect(i18n.t('appName')).toBe(BRAND)
+  expect(i18n.t('register.inviteHint')).toBe(`Код дают менеджеры ${BRAND}.`)
+  // В киргизском словаре — та же подстановка
+  await i18n.loadLanguages('ky')
+  expect(i18n.t('appName', { lng: 'ky' })).toBe(BRAND)
+  expect(i18n.t('rules.title', { lng: 'ky' })).toContain(BRAND)
 })

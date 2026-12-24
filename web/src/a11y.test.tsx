@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import i18n from './i18n'
 import { Modal } from './ui'
+import { BRAND } from './brandName'
 
 // Клавиатура и программы чтения с экрана: куда встаёт фокус после перехода и после закрытия
 // окна и как называется вкладка браузера.
@@ -74,14 +75,14 @@ test('переход по ссылке: вкладка называет нову
   server(nobody)
   open('/')
   // Сайт только что открыли: во вкладке имя сайта и девиз, фокус никто не трогал
-  expect(document.title).toBe('Kismet — Знакомства для брака')
+  expect(document.title).toBe(`${BRAND} — Знакомства для брака`)
   expect(document.activeElement).toBe(document.body)
 
   press(screen.getAllByRole('link', { name: 'Правила' })[0])
 
-  const heading = await screen.findByRole('heading', { level: 1, name: 'Правила Kismet' })
+  const heading = await screen.findByRole('heading', { level: 1, name: `Правила ${BRAND}` })
   await waitFor(() => expect(document.activeElement).toBe(heading))
-  expect(document.title).toBe('Правила — Kismet')
+  expect(document.title).toBe(`Правила — ${BRAND}`)
   // Клавишей Tab на заголовок не попасть: фокус на него ставит только сам сайт
   expect(heading.getAttribute('tabindex')).toBe('-1')
 })
@@ -101,7 +102,7 @@ test('ссылка на блок страницы («/#how») фокус на з
 
   // Блок другой страницы: человек просил этот блок, а не начало главной
   press(how)
-  await waitFor(() => expect(document.title).toBe('Kismet — Знакомства для брака'))
+  await waitFor(() => expect(document.title).toBe(`${BRAND} — Знакомства для брака`))
   expect(window.location.pathname + window.location.hash).toBe('/#how')
   expect(document.activeElement).toBe(how)
 })
@@ -112,14 +113,14 @@ test('заголовок сменился, а адрес остался преж
   server(nobody)
   open('/login')
   const heading = await screen.findByRole('heading', { level: 1, name: 'Вход' })
-  await waitFor(() => expect(document.title).toBe('Вход — Kismet'))
+  await waitFor(() => expect(document.title).toBe(`Вход — ${BRAND}`))
 
   // Как если бы страница показала на том же адресе другой экран
   act(() => {
     heading.textContent = 'Код из приложения'
   })
 
-  await waitFor(() => expect(document.title).toBe('Код из приложения — Kismet'))
+  await waitFor(() => expect(document.title).toBe(`Код из приложения — ${BRAND}`))
 })
 
 test('сайт сам увёл на страницу входа: вкладка названа, фокус остался на месте; язык меняет название', async () => {
@@ -128,13 +129,13 @@ test('сайт сам увёл на страницу входа: вкладка 
 
   const heading = await screen.findByRole('heading', { level: 1, name: 'Вход' })
   expect(window.location.pathname).toBe('/login')
-  await waitFor(() => expect(document.title).toBe('Вход — Kismet'))
+  await waitFor(() => expect(document.title).toBe(`Вход — ${BRAND}`))
   // Человек ещё ничего не нажимал — перешёл не он
   expect(document.activeElement).toBe(document.body)
 
   const kyrgyz = screen.getByRole('button', { name: 'Кыр' })
   press(kyrgyz)
-  await waitFor(() => expect(document.title).toBe('Кирүү — Kismet'))
+  await waitFor(() => expect(document.title).toBe(`Кирүү — ${BRAND}`))
   // Смена языка — не переход: фокус остаётся на кнопке языка
   expect(document.activeElement).toBe(kyrgyz)
   expect(heading.textContent).toBe('Кирүү')
@@ -153,7 +154,7 @@ test('страница ждёт данные: фокус встаёт на за�
 
   press((await screen.findAllByRole('link', { name: 'Анкета' }))[0])
   // Анкета ещё загружается: заголовка нет, во вкладке имя сайта
-  await waitFor(() => expect(document.title).toBe('Kismet — Знакомства для брака'))
+  await waitFor(() => expect(document.title).toBe(`${BRAND} — Знакомства для брака`))
   expect(window.location.pathname).toBe('/profile/5')
   expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
 
@@ -161,7 +162,7 @@ test('страница ждёт данные: фокус встаёт на за�
 
   const heading = await screen.findByRole('heading', { level: 1, name: 'Анкета №5' })
   await waitFor(() => expect(document.activeElement).toBe(heading))
-  expect(document.title).toBe('Анкета №5 — Kismet')
+  expect(document.title).toBe(`Анкета №5 — ${BRAND}`)
 })
 
 // Вкладку и историю браузера видно и чужим глазам: имени человека там быть не должно
@@ -170,7 +171,7 @@ test('кабинет во вкладке назван «Кабинет», а н�
   open('/cabinet')
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Здравствуйте, Айбек!' })).toBeTruthy()
-  await waitFor(() => expect(document.title).toBe('Кабинет — Kismet'))
+  await waitFor(() => expect(document.title).toBe(`Кабинет — ${BRAND}`))
 })
 
 test('окно с вопросом закрыли — фокус возвращается на кнопку, которая его открыла', async () => {

@@ -27,4 +27,4 @@ kismet:
     email: ${KISMET_CHIEF_EMAIL:chief@kismet.local}
     password: ${KISMET_CHIEF_PASSWORD:local-password}
   mail:
-    from: ${KISMET_MAIL_FROM:Kismet <no-reply@kismet.local>}
+    from: ${KISMET_MAIL_FROM:${kismet.brand} <no-reply@kismet.local>}

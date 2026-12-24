@@ -13,6 +13,8 @@ COPY web/package.json web/package-lock.json ./
 # npm ci ставит ровно те версии, что записаны в package-lock.json
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
+# Название сервиса сайт берёт из того же файла, что и сервер
+COPY src/main/resources/brand.yaml /src/main/resources/brand.yaml
 # Проверка типов и сборка. Тесты сайта гоняются до сборки образа: npm test
 RUN npm run build
 

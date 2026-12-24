@@ -1,6 +1,7 @@
 import i18n, { type BackendModule } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import kyrgyzLetters from '@fontsource-variable/onest/files/onest-cyrillic-ext-wght-normal.woff2?url'
+import { BRAND } from '../brandName'
 import { ru, type Messages } from './ru'
 
 export const languages = ['ru', 'ky'] as const
@@ -107,8 +108,8 @@ export const ready: Promise<unknown> = i18n
     lng: savedLanguage(),
     // Нет перевода на киргизский — показываем русский текст, а не имя ключа
     fallbackLng: 'ru',
-    // React сам экранирует текст
-    interpolation: { escapeValue: false },
+    // React сам экранирует текст. {{brand}} в любом тексте словаря — название сервиса
+    interpolation: { escapeValue: false, defaultVariables: { brand: BRAND } },
   })
 
 /** Номер последнего нажатия на кнопку языка (см. switchLanguage). */

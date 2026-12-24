@@ -7,7 +7,7 @@ import { profileRu } from './profile.ru'
 import { siteRu } from './site.ru'
 
 export const ru = {
-  appName: 'Kismet',
+  appName: '{{brand}}',
   tagline: 'Знакомства для брака',
   language: 'Язык',
   // На двух языках сразу: эту строку видит тот, у кого киргизский словарь как раз не скачался
@@ -31,7 +31,7 @@ export const ru = {
   register: {
     title: 'Регистрация',
     inviteCode: 'Код приглашения',
-    inviteHint: 'Код дают менеджеры Kismet.',
+    inviteHint: 'Код дают менеджеры {{brand}}.',
     emailHint: 'Она станет вашим логином. На неё придёт письмо с кодом.',
     phoneHint: 'По этому номеру вам позвонит менеджер. Другим участникам он не виден, пока вы сами не согласитесь.',
     passwordHint: 'Не короче 8 знаков.',

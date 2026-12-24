@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from '../api'
 import App from '../App'
 import i18n from '../i18n'
+import { BRAND } from '../brandName'
 
 // Панель менеджера без сервера: fetch подменён. Таблица ниже — что «отвечает сервер» на чтение.
 const fetchMock = vi.fn()
@@ -99,7 +100,7 @@ test('вход менеджера: только почта и пароль, бе
   expect(screen.queryByRole('link', { name: /Сброс пароля/ })).toBeNull()
   // Адрес тот же, а экран другой: вкладка названа по новому экрану, фокус — на его заголовке,
   // а не на исчезнувшей кнопке «Войти»
-  await waitFor(() => expect(document.title).toBe('Сегодня — Kismet'))
+  await waitFor(() => expect(document.title).toBe(`Сегодня — ${BRAND}`))
   expect(document.activeElement).toBe(today)
 })
 
@@ -287,7 +288,7 @@ test('вход пропал посреди работы: вместо ошибо
   // Форма появилась сама, посреди работы — она говорит почему
   expect(screen.getByRole('alert').textContent).toBe('Вход устарел. Войдите снова.')
   // Вкладка больше не называется разделом, которого на экране нет, а фокус — на заголовке формы
-  await waitFor(() => expect(document.title).toBe('Вход для менеджеров — Kismet'))
+  await waitFor(() => expect(document.title).toBe(`Вход для менеджеров — ${BRAND}`))
   expect(document.activeElement).toBe(signIn)
 })
 

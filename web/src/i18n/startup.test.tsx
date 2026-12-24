@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { BRAND } from '../brandName'
 
 // Сайт открывают с уже выбранным киргизским языком. Словарь киргизского — отдельный файл, поэтому
 // каждому тесту нужен «свежий» сайт: модули загружаются заново (vi.resetModules), как при открытии вкладки.
@@ -237,5 +238,5 @@ test('сайт открыт на киргизском: первая же отр�
   watcher.disconnect()
   expect([...headings]).toEqual(['Кирүү'])
   expect(document.documentElement.lang).toBe('ky')
-  await waitFor(() => expect(document.title).toBe('Кирүү — Kismet'))
+  await waitFor(() => expect(document.title).toBe(`Кирүү — ${BRAND}`))
 })

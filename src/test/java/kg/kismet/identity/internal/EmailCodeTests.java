@@ -8,6 +8,7 @@ import java.util.HexFormat;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -24,6 +25,10 @@ import kg.kismet.TestWorld;
  */
 @IntegrationTest
 class EmailCodeTests {
+
+	/** Название сервиса, как его видит приложение (brand.yaml). */
+	@Value("${kismet.brand}")
+	String brand;
 
 	private static final String PASSWORD = TestWorld.PASSWORD;
 
@@ -238,7 +243,7 @@ class EmailCodeTests {
 		var russian = applicant();
 		assertThat(russian.askCode()).hasStatus(HttpStatus.NO_CONTENT);
 		var letter = mailbox.next(russian.email());
-		assertThat(letter.subject()).isEqualTo("Kismet: код подтверждения");
+		assertThat(letter.subject()).isEqualTo(brand + ": код подтверждения");
 		assertThat(letter.text()).contains("Код действует 15 минут").containsPattern("подтверждения: \\d{6}\\n");
 
 		var kyrgyz = applicant();
@@ -246,7 +251,7 @@ class EmailCodeTests {
 		assertThat(kyrgyz.browser().post("/api/v1/auth/register/code", form.replace("}", ",\"language\":\"ky\"}")))
 			.hasStatus(HttpStatus.NO_CONTENT);
 		letter = mailbox.next(kyrgyz.email());
-		assertThat(letter.subject()).isEqualTo("Kismet: ырастоо коду");
+		assertThat(letter.subject()).isEqualTo(brand + ": ырастоо коду");
 		assertThat(letter.text()).contains("Код 15 мүнөт жарактуу").containsPattern("кодуңуз: \\d{6}\\n");
 	}
 

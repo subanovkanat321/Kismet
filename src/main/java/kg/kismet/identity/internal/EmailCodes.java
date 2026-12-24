@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.concurrent.Executor;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -76,11 +77,16 @@ public class EmailCodes {
 
 	private final Executor background;
 
+	/** Название сервиса — для темы и текста письма. */
+	private final String brand;
+
 	/** Отдельная транзакция: потраченная попытка сохраняется, даже когда действие вокруг откатилось. */
 	private final TransactionTemplate ownTransaction;
 
 	EmailCodes(JdbcClient jdbc, DataProtection protection, Mailer mailer, Clock clock,
-			@Qualifier("applicationTaskExecutor") Executor background, PlatformTransactionManager transactions) {
+			@Qualifier("applicationTaskExecutor") Executor background, PlatformTransactionManager transactions,
+			@Value("${kismet.brand}") String brand) {
+		this.brand = brand;
 		this.jdbc = jdbc;
 		this.protection = protection;
 		this.mailer = mailer;
@@ -186,7 +192,7 @@ public class EmailCodes {
 	}
 
 	private void deliver(Kind kind, EmailAddress email, String language, Issued issued) {
-		var letter = CodeLetters.of(kind, language, issued.code());
+		var letter = CodeLetters.of(brand, kind, language, issued.code());
 		try {
 			mailer.send(email, letter.subject(), letter.text());
 		}

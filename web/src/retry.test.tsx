@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
+import { BRAND } from './brandName'
 
 // Связь пропала и вернулась. Код страниц кабинета и панели менеджера — отдельные файлы;
 // net.online решает, «скачиваются» ли они. Обычный React.lazy запомнил бы неудачу навсегда:
@@ -69,14 +70,14 @@ test('код раздела не скачался, а потом связь ве
 test('панель менеджера не открылась: «Назад» возвращает прежнюю страницу; связь вернулась — панель открывается', async () => {
   window.history.pushState({}, '', '/rules')
   render(<App />)
-  expect(await screen.findByRole('heading', { level: 1, name: 'Правила Kismet' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: `Правила ${BRAND}` })).toBeTruthy()
 
   go('/admin')
   expect((await screen.findByRole('alert')).textContent).toBe(pageFailed)
 
   // «Назад»: сообщение не остаётся на месте всего сайта
   go('/rules')
-  expect(await screen.findByRole('heading', { level: 1, name: 'Правила Kismet' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: `Правила ${BRAND}` })).toBeTruthy()
   expect(screen.queryByRole('alert')).toBeNull()
 
   net.online = true

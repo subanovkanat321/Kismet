@@ -15,45 +15,48 @@ final class CodeLetters {
 	private CodeLetters() {
 	}
 
-	/** @param language {@code ky} — письмо на кыргызском, всё остальное — на русском */
-	static Letter of(EmailCodes.Kind kind, String language, String code) {
+	/**
+	 * @param brand название сервиса (настройка {@code kismet.brand}, файл brand.yaml)
+	 * @param language {@code ky} — письмо на кыргызском, всё остальное — на русском
+	 */
+	static Letter of(String brand, EmailCodes.Kind kind, String language, String code) {
 		long minutes = EmailCodes.VALID_FOR.toMinutes();
 		boolean kyrgyz = "ky".equals(language);
 		return switch (kind) {
-			case REGISTRATION -> kyrgyz ? new Letter("Kismet: ырастоо коду", """
+			case REGISTRATION -> kyrgyz ? new Letter(brand + ": ырастоо коду", """
 					Саламатсызбы!
 
-					Ырастоо кодуңуз: %s
+					Ырастоо кодуңуз: %2$s
 
-					Каттоону аяктоо үчүн аны Kismet сайтына киргизиңиз. Код %d мүнөт жарактуу.
+					Каттоону аяктоо үчүн аны %1$s сайтына киргизиңиз. Код %3$d мүнөт жарактуу.
 
-					Эгер Kismet сайтына катталбаган болсоңуз, эч нерсе кылуунун кереги жок: бул кодсуз аккаунт түзүлбөйт.
-					""".formatted(code, minutes)) : new Letter("Kismet: код подтверждения", """
+					Эгер %1$s сайтына катталбаган болсоңуз, эч нерсе кылуунун кереги жок: бул кодсуз аккаунт түзүлбөйт.
+					""".formatted(brand, code, minutes)) : new Letter(brand + ": код подтверждения", """
 					Здравствуйте!
 
-					Ваш код подтверждения: %s
+					Ваш код подтверждения: %2$s
 
-					Введите его на сайте Kismet, чтобы закончить регистрацию. Код действует %d минут.
+					Введите его на сайте %1$s, чтобы закончить регистрацию. Код действует %3$d минут.
 
-					Если вы не регистрировались на Kismet, ничего делать не нужно: без этого кода аккаунт не создаётся.
-					""".formatted(code, minutes));
-			case PASSWORD_RESET -> kyrgyz ? new Letter("Kismet: сырсөздү алмаштыруу коду", """
+					Если вы не регистрировались на %1$s, ничего делать не нужно: без этого кода аккаунт не создаётся.
+					""".formatted(brand, code, minutes));
+			case PASSWORD_RESET -> kyrgyz ? new Letter(brand + ": сырсөздү алмаштыруу коду", """
 					Саламатсызбы!
 
-					Сырсөздү алмаштыруу коду: %s
+					Сырсөздү алмаштыруу коду: %2$s
 
-					Аны Kismet сайтына жаңы сырсөз менен кошо киргизиңиз. Код %d мүнөт жарактуу.
+					Аны %1$s сайтына жаңы сырсөз менен кошо киргизиңиз. Код %3$d мүнөт жарактуу.
 
 					Эгер сырсөздү алмаштырууну сурабаган болсоңуз, эч нерсе кылуунун кереги жок: сырсөз мурункудай калат.
-					""".formatted(code, minutes)) : new Letter("Kismet: код для смены пароля", """
+					""".formatted(brand, code, minutes)) : new Letter(brand + ": код для смены пароля", """
 					Здравствуйте!
 
-					Код для смены пароля: %s
+					Код для смены пароля: %2$s
 
-					Введите его на сайте Kismet вместе с новым паролем. Код действует %d минут.
+					Введите его на сайте %1$s вместе с новым паролем. Код действует %3$d минут.
 
 					Если вы не просили сменить пароль, ничего делать не нужно: пароль останется прежним.
-					""".formatted(code, minutes));
+					""".formatted(brand, code, minutes));
 		};
 	}
 

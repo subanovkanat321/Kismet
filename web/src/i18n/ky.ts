@@ -6,7 +6,7 @@ import type { Messages } from './ru'
 import { siteKy } from './site.ky'
 
 export const ky: Messages = {
-  appName: 'Kismet',
+  appName: '{{brand}}',
   tagline: 'Нике үчүн таанышуу',
   language: 'Тил',
   // Повторное нажатие помогает, когда пропала связь. Если же сайт за это время обновился,
@@ -29,7 +29,7 @@ export const ky: Messages = {
   register: {
     title: 'Катталуу',
     inviteCode: 'Чакыруу коду',
-    inviteHint: 'Кодду Kismet менеджерлери берет.',
+    inviteHint: 'Кодду {{brand}} менеджерлери берет.',
     emailHint: 'Ал сиздин логиниңиз болот. Ага код жазылган кат келет.',
     phoneHint: 'Бул номерге сизге менеджер чалат. Өзүңүз макул болмоюнча аны башка катышуучулар көрбөйт.',
     passwordHint: '8 белгиден кем эмес.',

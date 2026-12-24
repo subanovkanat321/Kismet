@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import i18n from './i18n'
+import { BRAND } from './brandName'
 
 // Сервера в тестах нет: fetch подменён. Каждый тест говорит, что «ответил сервер».
 const fetchMock = vi.fn()
@@ -59,7 +60,7 @@ test('по умолчанию русский, кнопка переключае�
   expect(kyrgyz.getAttribute('aria-pressed')).toBe('true')
   expect(kyrgyz.title).toBe('Кыргызча')
   expect(document.documentElement.lang).toBe('ky')
-  expect(document.title).toBe('Kismet — Нике үчүн таанышуу')
+  expect(document.title).toBe(`${BRAND} — Нике үчүн таанышуу`)
   expect(localStorage.getItem('kismet.language')).toBe('ky')
 })
 

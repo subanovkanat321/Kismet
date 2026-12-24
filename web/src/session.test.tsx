@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from './api'
 import App from './App'
 import i18n from './i18n'
+import { BRAND } from './brandName'
 
 // Вход и выход, когда что-то идёт не так: сервер не ответил, вход пропал, выйти не получилось.
 // Сервера нет: fetch подменён, каждый тест сам говорит, что «ответил сервер».
@@ -192,7 +193,7 @@ test('сервер не ответил, кто вошёл: у страницы �
   expect((await screen.findByRole('alert')).textContent).toBe(noConnection)
 
   const header = within(screen.getByRole('banner'))
-  expect(header.getByRole('link', { name: 'Kismet' }).getAttribute('href')).toBe('/')
+  expect(header.getByRole('link', { name: BRAND }).getAttribute('href')).toBe('/')
   // Разделов кабинета в шапке нет: мы не знаем, кто вошёл и что ему можно
   expect(header.queryByRole('navigation')).toBeNull()
 

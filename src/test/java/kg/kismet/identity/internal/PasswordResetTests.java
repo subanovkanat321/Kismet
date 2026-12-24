@@ -10,6 +10,7 @@ import java.util.concurrent.Executors;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -25,6 +26,10 @@ import kg.kismet.shared.Sex;
 /** Забытый пароль: код приходит на почту, с ним человек сам задаёт новый пароль. */
 @IntegrationTest
 class PasswordResetTests {
+
+	/** Название сервиса, как его видит приложение (brand.yaml). */
+	@Value("${kismet.brand}")
+	String brand;
 
 	private static final String NEW_PASSWORD = "brand-new-password";
 
@@ -49,7 +54,7 @@ class PasswordResetTests {
 
 		assertThat(askCode(person.email())).hasStatus(HttpStatus.NO_CONTENT);
 		var letter = mailbox.next(person.email());
-		assertThat(letter.subject()).isEqualTo("Kismet: код для смены пароля");
+		assertThat(letter.subject()).isEqualTo(brand + ": код для смены пароля");
 		var code = letter.text().replaceAll("(?s).*пароля: (\\d{6})\\n.*", "$1");
 
 		refused(reset(person.email(), other(code), NEW_PASSWORD), "reset.invalid");
