@@ -4,9 +4,12 @@ import AppLayout from './layout/app'
 import { lazyPage } from './lazyPage'
 import PublicLayout, { ScrollManager } from './layout/site'
 import Claim from './pages/Claim'
+import Help from './pages/Help'
 import Home from './pages/Home'
+import Invite from './pages/Invite'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
+import Privacy from './pages/Privacy'
 import Register from './pages/Register'
 import Reset from './pages/Reset'
 import Rules from './pages/Rules'
@@ -56,8 +59,11 @@ function Pages() {
         <Route element={<PublicLayout />}>
           <Route path="/" element={<Home />} />
           <Route path="/rules" element={<Rules />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/help" element={<Help />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/invite" element={<Invite />} />
           <Route path="/reset" element={<Reset />} />
           <Route path="/claim/:token" element={<Claim />} />
           <Route path="*" element={<NotFound />} />

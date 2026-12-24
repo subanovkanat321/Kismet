@@ -1174,3 +1174,37 @@ dialog.modal[open] {
     transform: none;
   }
 }
+
+/* Поле-ловушка для программ, рассылающих мусор: человеку оно не нужно, поэтому убрано с экрана.
+   Не display: none — такие поля программы научились пропускать */
+.trap {
+  position: absolute;
+  left: -200vw;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+/* Простой список без маркеров: «что будет дальше» */
+.plain-list {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.plain-list > li {
+  position: relative;
+  padding-left: 1.25rem;
+}
+
+.plain-list > li::before {
+  position: absolute;
+  top: 0.62em;
+  left: 0.2rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  background: var(--accent);
+  border-radius: 50%;
+  content: '';
+}

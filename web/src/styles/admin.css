@@ -932,3 +932,50 @@ p.task-more > span {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ── Заявки на приглашение ──────────────────────────────── */
+/* Две кнопки дела рядом: «Выдать код» и «Отклонить» */
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+/* Телефон в заявке: по нажатию на телефоне сразу набирается номер */
+.phone-link {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.phone-link > svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.task-marks code {
+  padding: 0.05rem 0.45rem;
+  font-weight: 650;
+  background: var(--brand-50);
+  border-radius: 0.4rem;
+}
+
+/* Подзаголовок внутри раздела: мельче заголовка раздела */
+.section-title.minor {
+  margin-top: 0.75rem;
+  font-size: 1rem;
+}
+
+@media (max-width: 30rem) {
+  .tasks > li > .task-actions {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+
+  .tasks > li > .task-actions > .button {
+    flex: 1 1 8rem;
+  }
+}

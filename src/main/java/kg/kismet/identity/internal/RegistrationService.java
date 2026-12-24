@@ -40,6 +40,8 @@ public class RegistrationService {
 
 	private final InviteRepository invites;
 
+	private final InviteRequestRepository inviteRequests;
+
 	private final EmailCodes codes;
 
 	private final PasswordEncoder encoder;
@@ -81,9 +83,10 @@ public class RegistrationService {
 			Collection<Purpose> purposes) {
 	}
 
-	RegistrationService(UserRepository users, InviteRepository invites, EmailCodes codes, PasswordEncoder encoder,
-			DataProtection protection, Consents consents, AuditLog audit, ApplicationEventPublisher events, Clock clock,
-			TransactionTemplate transactions) {
+	RegistrationService(UserRepository users, InviteRepository invites, InviteRequestRepository inviteRequests,
+			EmailCodes codes, PasswordEncoder encoder, DataProtection protection, Consents consents, AuditLog audit,
+			ApplicationEventPublisher events, Clock clock, TransactionTemplate transactions) {
+		this.inviteRequests = inviteRequests;
 		this.transactions = transactions;
 		this.users = users;
 		this.invites = invites;
@@ -190,6 +193,8 @@ public class RegistrationService {
 		}
 		long id = insert(form.role(), form.email(), form.phone(), passwordHash, null, now);
 		invites.claim(form.inviteCode(), id, now);
+		// Код выдавали по заявке на приглашение — она своё дело сделала, имя и телефон в ней больше не нужны
+		inviteRequests.deleteByInvite(form.inviteCode());
 		consents.give(id, form.purposes());
 		audit.record(id, "user.registered", "user", id);
 		events.publishEvent(new UserRegistered(id, form.role()));

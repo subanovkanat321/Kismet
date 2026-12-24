@@ -148,12 +148,13 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
     const turn = ++workTurn.current
     void (async () => {
       try {
-        const [reviews, claims, calls, reports, appeals] = await Promise.all([
+        const [reviews, claims, calls, reports, appeals, requests] = await Promise.all([
           api.get<{ overdue: boolean }[]>('/api/admin/v1/reviews'),
           api.get<unknown[]>('/api/admin/v1/claims'),
           api.get<{ overdue: boolean }[]>('/api/admin/v1/pairs'),
           api.get<{ overdue: boolean }[]>('/api/admin/v1/reports'),
           chief ? api.get<unknown[]>('/api/admin/v1/appeals') : Promise.resolve([]),
+          api.get<{ invited: boolean }[]>('/api/admin/v1/invite-requests'),
         ])
         if (turn !== workTurn.current) return
         const overdue = (items: { overdue: boolean }[]) => items.filter((item) => item.overdue).length
@@ -166,6 +167,7 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
           reports: reports.length,
           reportsOverdue: overdue(reports),
           appeals: appeals.length,
+          requests: requests.filter((request) => !request.invited).length,
         })
       } catch {
         // Неудачный запрос «свежим» не считаем: ближайшая проверка (раз в полминуты) спросит снова
@@ -213,7 +215,7 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
     { to: '/admin/reviews', label: t('adm.nav.reviews'), icon: ClipboardCheck, count: work?.reviews },
     { to: '/admin/pairs', label: t('adm.nav.pairs'), icon: PhoneCall, count: work?.calls },
     { to: '/admin/reports', label: t('adm.nav.reports'), icon: Flag, count: work ? work.reports + work.appeals : undefined },
-    { to: '/admin/invites', label: t('adm.nav.invites'), icon: Ticket },
+    { to: '/admin/invites', label: t('adm.nav.invites'), icon: Ticket, count: work?.requests },
     ...(chief ? [{ to: '/admin/team', label: t('adm.nav.team'), icon: UsersRound }] : []),
   ]
 

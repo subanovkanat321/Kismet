@@ -82,6 +82,14 @@ public class UserRepository {
 			.optional();
 	}
 
+	/** Какие из этих отпечатков телефона принадлежат аккаунтам. */
+	List<byte[]> phoneIndexesAmong(Collection<byte[]> phoneIndexes) {
+		return jdbc.sql("select phone_index from users where phone_index in (:indexes)")
+			.param("indexes", phoneIndexes)
+			.query((rs, row) -> rs.getBytes(1))
+			.list();
+	}
+
 	/** Зашифрованное значение и его отпечаток — как они лежат в базе. */
 	record Stored(String sealed, byte[] index) {
 	}

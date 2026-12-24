@@ -156,7 +156,7 @@ export default function PublicLayout() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const home = pathname === '/'
-  const auth = ['/login', '/register', '/reset'].includes(pathname) || pathname.startsWith('/claim/')
+  const auth = ['/login', '/register', '/reset', '/invite'].includes(pathname) || pathname.startsWith('/claim/')
 
   return (
     <>
@@ -293,10 +293,13 @@ function SiteFooter() {
               <Link to="/#principles">{t('layout.principles')}</Link>
             </li>
             <li>
-              <Link to="/#safety">{t('layout.safety')}</Link>
+              <Link to="/rules">{t('layout.rules')}</Link>
             </li>
             <li>
-              <Link to="/rules">{t('layout.rules')}</Link>
+              <Link to="/privacy">{t('layout.privacy')}</Link>
+            </li>
+            <li>
+              <Link to="/help">{t('layout.help')}</Link>
             </li>
           </ul>
         </nav>

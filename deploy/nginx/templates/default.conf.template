@@ -120,6 +120,12 @@ server {
         limit_req zone=api burst=100 nodelay;
         proxy_pass $app;
     }
+    # Заявка на приглашение: форма открыта всем, поэтому под тем же строгим ограничением
+    location = /api/v1/invite-requests {
+        limit_req zone=auth burst=20 nodelay;
+        limit_req zone=api burst=100 nodelay;
+        proxy_pass $app;
+    }
     location ~ ^/api/v1/claims/[^/]+/(accept|code)$ {
         limit_req zone=auth burst=20 nodelay;
         limit_req zone=api burst=100 nodelay;

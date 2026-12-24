@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, type ConsentText, type Me, type Purpose } from '../api'
 import { CodeField, ResendButton, useLetter } from '../emailCode'
 import { AuthShell } from '../layout/auth'
@@ -25,7 +25,11 @@ export default function Register() {
   // Тексты согласий: undefined — ещё не загружены
   const [texts, setTexts] = useState<ConsentText[]>()
   const [textsError, setTextsError] = useState<string>()
-  const [inviteCode, setInviteCode] = useState('')
+  // Менеджер присылает ссылку вида /register#invite=КОД: код уже вписан, набирать его не нужно.
+  // Код стоит после «#» — эту часть адреса браузер серверу не отправляет, в журналы она не попадает
+  const { hash } = useLocation()
+  const [fromLink] = useState(() => (new URLSearchParams(hash.slice(1)).get('invite') ?? '').trim().slice(0, 40))
+  const [inviteCode, setInviteCode] = useState(fromLink)
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
@@ -130,7 +134,7 @@ export default function Register() {
       <form onSubmit={requestCode}>
         <Field
           label={t('register.inviteCode')}
-          hint={t('register.inviteHint')}
+          hint={fromLink && inviteCode === fromLink ? t('register.inviteFilled') : t('register.inviteHint')}
           name="inviteCode"
           value={inviteCode}
           onChange={(e) => setInviteCode(e.target.value)}
@@ -227,6 +231,9 @@ export default function Register() {
           {t('emailCode.get')}
         </button>
       </form>
+      <p className="note">
+        {t('register.noCode')} <Link to="/invite">{t('register.askCode')}</Link>
+      </p>
       <p className="note">
         {t('register.haveAccount')} <Link to="/login">{t('home.login')}</Link>
       </p>

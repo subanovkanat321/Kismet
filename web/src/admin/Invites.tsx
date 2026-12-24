@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Plus, Ticket } from 'lucide-react'
 import { api } from '../api'
 import { ErrorText, Loading, PageHead, useDateText, useErrorText, useOnMount } from '../ui'
+import InviteRequests, { type InviteRequest } from './InviteRequests'
 import { CopyButton } from './parts'
 
 interface Invite {
@@ -11,19 +12,26 @@ interface Invite {
   used: boolean
 }
 
-/** Коды приглашения: без кода на сайте не зарегистрироваться. */
+/** Заявки на приглашение и коды приглашения: без кода на сайте не зарегистрироваться. */
 export default function Invites() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const dateText = useDateText()
   const [invites, setInvites] = useState<Invite[]>()
+  const [requests, setRequests] = useState<InviteRequest[]>()
   // Время загрузки списка: по нему видно, у каких кодов срок уже вышел
   const [loadedAt, setLoadedAt] = useState(0)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
-    setInvites(await api.get<Invite[]>('/api/admin/v1/invites'))
+    // Заявки и коды друг от друга не зависят: запрашиваем одновременно
+    const [codes, asked] = await Promise.all([
+      api.get<Invite[]>('/api/admin/v1/invites'),
+      api.get<InviteRequest[]>('/api/admin/v1/invite-requests'),
+    ])
+    setInvites(codes)
+    setRequests(asked)
     setLoadedAt(Date.now())
   }, [])
 
@@ -44,7 +52,10 @@ export default function Invites() {
 
   // Свободный код с вышедшим сроком уже не сработает — показываем его среди использованных
   const expired = (invite: Invite) => new Date(invite.expiresAt).getTime() < loadedAt
-  const free = invites?.filter((invite) => !invite.used && !expired(invite)) ?? []
+  // Код, выданный по заявке, стоит у своей заявки вместе с сообщением для человека — среди
+  // свободных его не повторяем, чтобы тот же код не отдали кому-то ещё
+  const promised = new Set(requests?.map((request) => request.code))
+  const free = invites?.filter((invite) => !invite.used && !expired(invite) && !promised.has(invite.code)) ?? []
   const spent = invites?.filter((invite) => invite.used || expired(invite)) ?? []
 
   return (
@@ -58,6 +69,7 @@ export default function Invites() {
       <div className="stack loose">
         <ErrorText>{error}</ErrorText>
         {!invites && !error && <Loading />}
+        {requests && <InviteRequests requests={requests} onChange={load} />}
         {invites && (
           <section className="card stack" aria-labelledby="free-title">
             <h2 className="section-title" id="free-title">

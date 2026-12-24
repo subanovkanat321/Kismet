@@ -34,10 +34,10 @@ class SecurityConfiguration {
 				// /error: без него вместо 404 получился бы 401
 				.requestMatchers("/error", "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness")
 				.permitAll()
-				// Без входа: регистрация, вход, «кто я», тексты согласий
+				// Без входа: регистрация, вход, «кто я», тексты согласий, заявка на приглашение
 				.requestMatchers(HttpMethod.POST, "/api/v1/auth/register/code", "/api/v1/auth/register",
 						"/api/v1/auth/login", "/api/v1/auth/reset/code", "/api/v1/auth/reset",
-						"/api/admin/v1/auth/login")
+						"/api/admin/v1/auth/login", "/api/v1/invite-requests")
 				.permitAll()
 				.requestMatchers(HttpMethod.GET, "/api/v1/auth/me", "/api/admin/v1/auth/me", "/api/v1/consents/texts")
 				.permitAll()

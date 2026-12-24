@@ -62,6 +62,7 @@ beforeEach(() => {
     '/api/admin/v1/pairs': [],
     '/api/admin/v1/reports': [],
     '/api/admin/v1/appeals': [],
+    '/api/admin/v1/invite-requests': [],
     '/api/admin/v1/metrics': { approvedMen: 4, approvedWomen: 31, gateNeeded: 30, profiles: 40, submitted: 38, approved: 35 },
   }
   fetchMock.mockImplementation((url: string, options?: RequestInit) => {
@@ -639,6 +640,117 @@ test('срок кода приглашения: по-русски «до дат�
   expect(await screen.findByText('до 05.01.2099')).toBeTruthy()
   await act(() => i18n.changeLanguage('ky'))
   expect(await screen.findByText('05.01.2099 чейин')).toBeTruthy()
+})
+
+// ── Заявки на приглашение ────────────────────────────────────────────────────
+
+const request = (id: number, more: Record<string, unknown> = {}) => ({
+  id,
+  sex: 'FEMALE',
+  name: 'Айгуль',
+  phone: '+996700123456',
+  invited: false,
+  createdAt: '2026-12-20T10:00:00Z',
+  handledAt: null,
+  code: null,
+  codeExpiresAt: null,
+  registered: false,
+  ...more,
+})
+
+test('заявки на приглашение: новые сосчитаны в меню и на первой странице, заявка с выданным кодом — не в счёт', async () => {
+  server['/api/admin/v1/invite-requests'] = [
+    request(1),
+    request(2, { name: 'Бегимай' }),
+    request(3, { invited: true, code: 'ABCD-2345', codeExpiresAt: '2099-01-05T10:00:00Z' }),
+  ]
+  open('/admin')
+
+  const menu = await screen.findByRole('navigation', { name: 'Разделы панели' })
+  const badge = await within(menu).findByLabelText('дел: 2')
+  expect(badge.closest('a')?.getAttribute('href')).toBe('/admin/invites')
+
+  const tile = within(screen.getByRole('region', { name: 'Дела' })).getByRole('link', { name: /Заявки на приглашение/ })
+  expect(tile.getAttribute('href')).toBe('/admin/invites')
+  expect(tile.textContent).toContain('2')
+})
+
+test('заявка: менеджер видит имя и телефон, выдаёт код — и получает готовое сообщение со ссылкой', async () => {
+  server['/api/admin/v1/auth/me'] = manager
+  server['/api/admin/v1/invites'] = []
+  server['/api/admin/v1/invite-requests'] = [request(1, { registered: true })]
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/admin/v1/invite-requests/1/invite' && options?.method === 'POST') {
+      // Сервер создал код и привязал его к заявке: теперь он есть в обоих списках
+      server['/api/admin/v1/invite-requests'] = [request(1, { invited: true, code: 'ABCD-2345', codeExpiresAt: '2099-01-05T10:00:00Z' })]
+      server['/api/admin/v1/invites'] = [{ code: 'ABCD-2345', expiresAt: '2099-01-05T10:00:00Z', used: false }]
+      return respond(201, { code: 'ABCD-2345', createdAt: '2026-12-24T10:00:00Z', expiresAt: '2099-01-05T10:00:00Z', used: false })
+    }
+    if (options?.method === 'POST') return respond(200, {})
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/invites')
+
+  const row = (await screen.findByText('Айгуль')).closest('li') as HTMLElement
+  // Телефон — ссылкой: на телефоне менеджера нажатие сразу набирает номер
+  expect(within(row).getByRole('link', { name: '+996 700 123 456' }).getAttribute('href')).toBe('tel:+996700123456')
+  expect(within(row).getByText('оставлена 20.12.2026')).toBeTruthy()
+  expect(within(row).getByText('у этого номера уже есть аккаунт')).toBeTruthy()
+  // Обычному менеджеру пол не подписываем: все его заявки — одного пола
+  expect(within(row).queryByText(/Женщина/)).toBeNull()
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Выдать код' }))
+
+  expect(await screen.findByText('Код выдан — ждём регистрации')).toBeTruthy()
+  expect(posts('/api/admin/v1/invite-requests/1/invite')).toHaveLength(1)
+  const text = `Здравствуйте, Айгуль! Ваш код приглашения ${BRAND}: ABCD-2345. Он действует до 05.01.2099. Зарегистрироваться: ${window.location.origin}/register#invite=ABCD-2345`
+  expect(screen.getByText(text)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Скопировать сообщение для Айгуль' })).toBeTruthy()
+  // Новых заявок не осталось, и из меню число ушло
+  expect(screen.getByText('Новых заявок нет.')).toBeTruthy()
+  await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Разделы панели' })).queryByLabelText(/^дел:/)).toBeNull())
+  // Этот код обещан человеку: среди свободных его нет, иначе его отдали бы кому-то ещё
+  expect(screen.getByText('Свободных кодов нет. Создайте новый.')).toBeTruthy()
+})
+
+test('заявка: отклонение — только после подтверждения; главный менеджер видит, чья заявка', async () => {
+  server['/api/admin/v1/invites'] = []
+  server['/api/admin/v1/invite-requests'] = [request(4, { sex: 'MALE', name: 'Азамат' })]
+  open('/admin/invites')
+
+  const row = (await screen.findByText('Азамат')).closest('li') as HTMLElement
+  expect(within(row).getByText(/Мужчина/)).toBeTruthy()
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Отклонить' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Отклонить заявку?' })
+  expect(within(dialog).getByText('Имя и телефон из заявки сотрутся сразу. Вернуть их будет нельзя.')).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(posts('/api/admin/v1/invite-requests/4/decline')).toHaveLength(0)
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Отклонить' }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Отклонить' }))
+  await waitFor(() => expect(posts('/api/admin/v1/invite-requests/4/decline')).toHaveLength(1))
+})
+
+test('заявку уже обработал другой менеджер: об этом сказано, а список перечитан', async () => {
+  server['/api/admin/v1/invites'] = []
+  server['/api/admin/v1/invite-requests'] = [request(1)]
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/admin/v1/invite-requests/1/invite' && options?.method === 'POST') {
+      server['/api/admin/v1/invite-requests'] = []
+      return respond(409, { code: 'invite_request.gone' })
+    }
+    if (options?.method === 'POST') return respond(200, {})
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/invites')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Выдать код' }))
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Эту заявку уже обработали. Обновите список.')
+  await waitFor(() => expect(screen.queryByText('Айгуль')).toBeNull())
+  expect(screen.getByText('Новых заявок нет.')).toBeTruthy()
 })
 
 // ── Команда ─────────────────────────────────────────────────────────────────

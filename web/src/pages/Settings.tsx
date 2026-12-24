@@ -1,8 +1,8 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { LogOut, Trash2 } from 'lucide-react'
-import { api, type ConsentText, type Purpose } from '../api'
+import { Eye, EyeOff, LogOut, Trash2 } from 'lucide-react'
+import { api, type ConsentText, type ProfileView, type Purpose } from '../api'
 import { useSession } from '../session'
 import {
   ErrorText,
@@ -18,7 +18,7 @@ import {
   useOnMount,
 } from '../ui'
 
-/** Оформление, согласия, пароль, выход и удаление аккаунта. */
+/** Оформление, пауза, согласия, пароль, выход и удаление аккаунта. */
 export default function Settings() {
   const { t } = useTranslation()
   return (
@@ -26,6 +26,7 @@ export default function Settings() {
       <PageHead title={t('settings.title')} lead={t('settings.lead')} />
       <div className="stack loose">
         <Appearance />
+        <Pause />
         <ConsentList />
         <PasswordForm />
         <Account />
@@ -42,6 +43,60 @@ function Appearance() {
       <h2 className="section-title">{t('theme.title')}</h2>
       <p className="note">{t('theme.lead')}</p>
       <ThemeSwitch />
+    </section>
+  )
+}
+
+/**
+ * Пауза: скрыть одобренную анкету, не удаляя её. Та же кнопка стоит в самом низу анкеты, но там
+ * о ней мало кто узнаёт, а человеку, который с кем-то уже знакомится, она нужна в первую очередь.
+ * Раздел видит только хозяин анкеты: родственник за человека паузу не ставит.
+ */
+function Pause() {
+  const { t } = useTranslation()
+  const errorText = useErrorText()
+  const [profile, setProfile] = useState<ProfileView>()
+  const [error, setError] = useState<string>()
+  const [busy, run] = useBusy()
+
+  useOnMount(() => {
+    api.get<ProfileView[]>('/api/v1/profiles').then(
+      (profiles) => setProfile(profiles.find((item) => item.access === 'OWNER')),
+      // Не загрузилось — раздела просто нет: та же кнопка остаётся в анкете
+      () => undefined,
+    )
+  })
+
+  if (!profile) return null
+  const { id, hidden } = profile
+  const approved = profile.status === 'APPROVED'
+
+  function toggle() {
+    void run(async () => {
+      setError(undefined)
+      try {
+        setProfile(await api.put<ProfileView>(`/api/v1/profiles/${id}/hidden`, { hidden: !hidden }))
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
+  }
+
+  return (
+    <section className="card" aria-labelledby="pause-title">
+      <h2 className="section-title" id="pause-title">
+        {t('settings.pauseTitle')}
+      </h2>
+      <p className="note">{!approved ? t('settings.pauseLater') : hidden ? t('profile.hiddenNote') : t('settings.pauseLead')}</p>
+      <ErrorText>{error}</ErrorText>
+      {approved && (
+        <div>
+          <button className="button" type="button" disabled={busy} onClick={toggle}>
+            {hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+            {hidden ? t('profile.show') : t('profile.hide')}
+          </button>
+        </div>
+      )}
     </section>
   )
 }

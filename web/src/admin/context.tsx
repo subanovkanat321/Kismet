@@ -11,6 +11,8 @@ export interface Work {
   reports: number
   reportsOverdue: number
   appeals: number
+  /** Новые заявки на приглашение (код ещё не выдан). */
+  requests: number
 }
 
 interface AdminContext {

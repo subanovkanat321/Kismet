@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import i18n from './i18n'
@@ -292,6 +292,88 @@ test('согласие отзывается только после подтве
   fireEvent.click(within(dialog).getByRole('button', { name: 'Отозвать' }))
   await waitFor(() => expect(requestsTo('/api/v1/consents/RELIGION', 'DELETE')).toHaveLength(1))
   expect(await within(religion).findByText('Не дано')).toBeTruthy()
+})
+
+// ── Пауза ────────────────────────────────────────────────────────────────────
+
+const myProfile = (more: Record<string, unknown> = {}) => ({
+  id: 5,
+  status: 'APPROVED',
+  returnReason: null,
+  hidden: false,
+  access: 'OWNER',
+  claimed: true,
+  claimExpiresAt: null,
+  edits: null,
+  fields: {},
+  ...more,
+})
+
+function settingsWith(profiles: unknown[], onPause?: (hidden: boolean) => Promise<Response>) {
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/v1/auth/me') return respond(200, participant)
+    if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
+    if (url === '/api/v1/consents') return respond(200, [{ purpose: 'PROFILE' }])
+    if (url === '/api/v1/notifications/unread') return respond(200, { unread: 0 })
+    if (url === '/api/v1/profiles') return respond(200, profiles)
+    if (url === '/api/v1/profiles/5/hidden' && options?.method === 'PUT' && onPause) {
+      return onPause((JSON.parse(options.body as string) as { hidden: boolean }).hidden)
+    }
+    return respond(200, [])
+  })
+  open('/settings')
+}
+
+test('пауза в настройках: одобренную анкету можно скрыть и вернуть, человеку сказано, что это значит', async () => {
+  settingsWith([myProfile()], (hidden) => respond(200, myProfile({ hidden })))
+
+  const pause = within(await screen.findByRole('region', { name: 'Пауза' }))
+  // До нажатия сказано, что будет: не предлагают ни вас, ни вам — и ничего не стирается
+  expect(pause.getByText(/вас перестанут предлагать другим, и вам тоже никого не предложат/)).toBeTruthy()
+  fireEvent.click(pause.getByRole('button', { name: 'Временно скрыть анкету' }))
+
+  expect(await pause.findByRole('button', { name: 'Снова показывать анкету' })).toBeTruthy()
+  expect(pause.getByText('Анкета скрыта: вас никому не предлагают.')).toBeTruthy()
+  expect(requestsTo('/api/v1/profiles/5/hidden', 'PUT').map(([, options]) => JSON.parse(options.body))).toEqual([{ hidden: true }])
+
+  fireEvent.click(pause.getByRole('button', { name: 'Снова показывать анкету' }))
+  expect(await pause.findByRole('button', { name: 'Временно скрыть анкету' })).toBeTruthy()
+  expect(requestsTo('/api/v1/profiles/5/hidden', 'PUT').map(([, options]) => JSON.parse(options.body))).toEqual([{ hidden: true }, { hidden: false }])
+})
+
+test('пауза: анкету на проверке скрыть нельзя — кнопки нет, причина названа; отказ сервера показан', async () => {
+  settingsWith([myProfile({ status: 'SUBMITTED' })])
+  const pause = within(await screen.findByRole('region', { name: 'Пауза' }))
+  expect(pause.getByText('Скрыть можно анкету, которую одобрил менеджер.')).toBeTruthy()
+  expect(pause.queryByRole('button')).toBeNull()
+  cleanup()
+
+  settingsWith([myProfile()], () => respond(409, { code: 'profile.not_active' }))
+  const again = within(await screen.findByRole('region', { name: 'Пауза' }))
+  fireEvent.click(again.getByRole('button', { name: 'Временно скрыть анкету' }))
+  expect((await again.findByRole('alert')).textContent).toBe('Ваша анкета ещё не одобрена или скрыта.')
+  // Анкета не скрылась — кнопка прежняя
+  expect(again.getByRole('button', { name: 'Временно скрыть анкету' })).toBeTruthy()
+})
+
+/** Список анкет запрошен, и ответ успел дойти до экрана: только после этого «раздела нет» что-то значит. */
+async function profilesShown() {
+  await waitFor(() => expect(requestsTo('/api/v1/profiles', 'GET').length).toBeGreaterThan(0))
+  await act(() => new Promise<void>((done) => setTimeout(done, 20)))
+}
+
+test('пауза — только для хозяина анкеты: у родственника и у человека без анкеты раздела нет', async () => {
+  settingsWith([myProfile({ access: 'REPRESENTATIVE_EDIT' })])
+  await screen.findByRole('heading', { level: 2, name: 'Мои согласия' })
+  await profilesShown()
+  expect(screen.queryByRole('region', { name: 'Пауза' })).toBeNull()
+  cleanup()
+  fetchMock.mockClear()
+
+  settingsWith([])
+  await screen.findByRole('heading', { level: 2, name: 'Мои согласия' })
+  await profilesShown()
+  expect(screen.queryByRole('region', { name: 'Пауза' })).toBeNull()
 })
 
 test('число непрочитанных сообщений видно в меню', async () => {
