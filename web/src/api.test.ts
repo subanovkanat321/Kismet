@@ -38,7 +38,7 @@ test('если токена CSRF ещё нет, перед отправкой ф
     return Promise.resolve(new Response(null, { status: 204 }))
   })
 
-  await api.post('/api/v1/auth/reset', { phone: '0700123456' })
+  await api.post('/api/v1/auth/reset', { email: 'anna@example.kg' })
 
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/me', '/api/v1/auth/reset'])
   expect(fetchMock.mock.calls[1][1].headers['X-XSRF-TOKEN']).toBe('fresh/token')

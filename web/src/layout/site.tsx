@@ -34,6 +34,19 @@ export function screenChanged() {
 }
 
 /**
+ * То же для страницы из нескольких экранов на одном адресе (форма → код из письма): говорит
+ * о смене экрана каждый раз, когда меняется его имя. При первом показе страницы молчит.
+ */
+export function useScreen(screen: string) {
+  const shown = useRef(screen)
+  useEffect(() => {
+    if (shown.current === screen) return
+    shown.current = screen
+    screenChanged()
+  }, [screen])
+}
+
+/**
  * То, что при переходе на другую страницу делает браузер, а в одностраничном сайте не происходит
  * само, потому что страница на самом деле не загружается заново:
  *

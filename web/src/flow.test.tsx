@@ -278,7 +278,7 @@ test('долгое ожидание после ошибок входа назв�
   )
   open('/login')
 
-  fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
+  fireEvent.change(screen.getByLabelText('Почта'), { target: { value: 'anna@example.kg' } })
   fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'wrong-password' } })
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
 

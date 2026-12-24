@@ -85,13 +85,15 @@ test('ошибка входа показывается текстом на вы�
     url === '/api/v1/auth/login' ? respond(429, { code: 'auth.too_many_attempts', retryAfterSeconds: 31 }) : respond(200, nobody),
   )
 
-  fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
+  // Логин — почта: телефон на странице входа не спрашивают
+  expect(screen.queryByLabelText(/Телефон/)).toBeNull()
+  fireEvent.change(screen.getByLabelText('Почта'), { target: { value: 'anna@example.kg' } })
   fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'wrong-password' } })
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
 
   expect((await screen.findByRole('alert')).textContent).toBe('Слишком много попыток. Подождите 31 с.')
   const [[, options]] = requestsTo('/api/v1/auth/login')
-  expect(JSON.parse(options.body)).toEqual({ phone: '0700123456', password: 'wrong-password' })
+  expect(JSON.parse(options.body)).toEqual({ email: 'anna@example.kg', password: 'wrong-password' })
 })
 
 test('кнопка-глаз показывает и снова прячет пароль', () => {
@@ -106,10 +108,11 @@ test('кнопка-глаз показывает и снова прячет па
   expect(password.type).toBe('password')
 })
 
-test('регистрация отправляет согласие и ведёт в кабинет', async () => {
+test('регистрация: сначала письмо с кодом, аккаунт — только после кода; согласие уходит оба раза', async () => {
   open('/register')
   let registered = false
   fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/v1/auth/register/code') return respond(204)
     if (url === '/api/v1/auth/register') {
       registered = true
       return respond(201, participant)
@@ -121,39 +124,68 @@ test('регистрация отправляет согласие и ведёт
   })
 
   fireEvent.change(screen.getByLabelText(/Код приглашения/), { target: { value: 'ABCD2345' } })
-  fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
+  fireEvent.change(screen.getByLabelText(/^Почта/), { target: { value: 'anna@example.kg' } })
+  fireEvent.change(screen.getByLabelText(/^Телефон/), { target: { value: '0700123456' } })
   fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'long-password-1' } })
   fireEvent.click(screen.getByLabelText('Мне есть 18 лет'))
   fireEvent.click(screen.getByLabelText('Я сейчас не в браке'))
   fireEvent.click(await screen.findByLabelText('Согласен на анкету'))
+  fireEvent.click(screen.getByRole('button', { name: 'Получить код на почту' }))
+
+  // Письмо ушло, аккаунта ещё нет. Экран сменился на том же адресе: фокус — в поле кода
+  expect(await screen.findByRole('heading', { level: 1, name: 'Подтвердите почту' })).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toBe('На anna@example.kg отправлено письмо с кодом.')
+  const form = {
+    inviteCode: 'ABCD2345',
+    email: 'anna@example.kg',
+    phone: '0700123456',
+    password: 'long-password-1',
+    forRelative: false,
+    adult: true,
+    notMarried: true,
+    consents: ['PROFILE'],
+    // Письмо придёт на том языке, на котором человек читает сайт
+    language: 'ru',
+  }
+  expect(JSON.parse(requestsTo('/api/v1/auth/register/code')[0][1].body)).toEqual(form)
+  expect(requestsTo('/api/v1/auth/register')).toHaveLength(0)
+  const code = screen.getByLabelText(/^Код из письма/)
+  expect(document.activeElement).toBe(code)
+
+  // Код вставлен из письма как есть, с пробелом: лишнее отбросит сервер
+  fireEvent.change(code, { target: { value: '123 456' } })
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))
 
   // Анкеты ещё нет — кабинет сразу говорит, с чего начать
   expect(await screen.findByRole('heading', { name: 'Заполните анкету' })).toBeTruthy()
   expect(window.location.pathname).toBe('/cabinet')
-  const [[, options]] = requestsTo('/api/v1/auth/register')
-  expect(JSON.parse(options.body)).toMatchObject({ inviteCode: 'ABCD2345', forRelative: false, consents: ['PROFILE'] })
+  // С кодом уходит та же самая форма: сервер проверяет её целиком ещё раз
+  expect(JSON.parse(requestsTo('/api/v1/auth/register')[0][1].body)).toEqual({ ...form, emailCode: '123 456' })
+  expect(requestsTo('/api/v1/auth/register/code')).toHaveLength(1)
 })
 
 test('регистрация для родственника меняет вопросы и отправляет forRelative', async () => {
   open('/register')
   fetchMock.mockImplementation((url: string) => {
-    if (url === '/api/v1/auth/register') return respond(422, { code: 'invite.invalid' })
+    if (url === '/api/v1/auth/register/code') return respond(409, { code: 'invite.invalid' })
     if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
     return respond(200, nobody)
   })
 
   fireEvent.click(screen.getByLabelText('Для родственника'))
   fireEvent.change(screen.getByLabelText(/Код приглашения/), { target: { value: 'ABCD2345' } })
-  fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
+  fireEvent.change(screen.getByLabelText(/^Почта/), { target: { value: 'anna@example.kg' } })
+  fireEvent.change(screen.getByLabelText(/^Телефон/), { target: { value: '0700123456' } })
   fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'long-password-1' } })
   fireEvent.click(screen.getByLabelText('Моему родственнику есть 18 лет'))
   fireEvent.click(screen.getByLabelText('Мой родственник сейчас не в браке'))
   fireEvent.click(await screen.findByLabelText('Согласен на анкету'))
-  fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Получить код на почту' }))
 
-  expect(await screen.findByRole('alert')).toBeTruthy()
-  const [[, options]] = requestsTo('/api/v1/auth/register')
+  // Форма не прошла проверку — письма нет, человек остаётся на форме и видит, что не так
+  expect((await screen.findByRole('alert')).textContent).toBe('Код приглашения не подходит: его нет, он уже использован или просрочен.')
+  expect(screen.getByRole('heading', { level: 1, name: 'Регистрация' })).toBeTruthy()
+  const [[, options]] = requestsTo('/api/v1/auth/register/code')
   expect(JSON.parse(options.body)).toMatchObject({ forRelative: true })
 })
 
@@ -168,9 +200,9 @@ test('тексты согласий не загрузились: регистр�
 
   expect((await screen.findByRole('alert')).textContent).toBe('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.')
   // Без текста согласия отправлять форму бесполезно
-  const submit = screen.getByRole('button', { name: 'Создать аккаунт' }) as HTMLButtonElement
+  const submit = screen.getByRole('button', { name: 'Получить код на почту' }) as HTMLButtonElement
   expect(submit.disabled).toBe(true)
-  fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
+  fireEvent.change(screen.getByLabelText(/^Телефон/), { target: { value: '0700123456' } })
 
   online = true
   fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
@@ -179,7 +211,7 @@ test('тексты согласий не загрузились: регистр�
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull()
   expect(submit.disabled).toBe(false)
-  expect((screen.getByLabelText('Телефон') as HTMLInputElement).value).toBe('0700123456')
+  expect((screen.getByLabelText(/^Телефон/) as HTMLInputElement).value).toBe('0700123456')
 })
 
 // Ссылка одноразовая: из-за сбоя связи человек не должен решить, что она пропала
@@ -201,7 +233,8 @@ test('ссылка на анкету: сбой связи — не «ссылк�
   online = true
   fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
 
-  expect(await screen.findByRole('button', { name: 'Согласен(на), продолжить' })).toBeTruthy()
+  // Ссылка работает: человека просят назвать почту, которая станет его логином
+  expect(await screen.findByRole('button', { name: 'Получить код на почту' })).toBeTruthy()
   expect(screen.getByText(/анкету №12/)).toBeTruthy()
   expect(screen.queryByRole('alert')).toBeNull()
 })

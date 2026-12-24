@@ -39,7 +39,7 @@ function open(path: string) {
 }
 
 function signIn() {
-  fireEvent.change(screen.getByLabelText('Телефон'), { target: { value: '0700123456' } })
+  fireEvent.change(screen.getByLabelText('Почта'), { target: { value: 'anna@example.kg' } })
   fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'long-password-1' } })
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
 }

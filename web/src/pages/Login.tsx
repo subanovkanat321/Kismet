@@ -22,7 +22,7 @@ export default function Login() {
   const navigate = useNavigate()
   const location = useLocation()
   const { enter, expired } = useSession()
-  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -33,7 +33,7 @@ export default function Login() {
     setError(undefined)
     try {
       // Кто вошёл, сервер говорит в ответе на вход: отдельный запрос «кто я» не нужен
-      await enter(await api.post<Me>('/api/v1/auth/login', { phone, password }))
+      await enter(await api.post<Me>('/api/v1/auth/login', { email, password }))
       navigate(returnPath(location.state))
     } catch (e) {
       setError(errorText(e))
@@ -53,14 +53,17 @@ export default function Login() {
         </p>
       )}
       <form onSubmit={submit}>
+        {/* Почта и есть логин. autoComplete «username» — чтобы браузер предложил сохранённую пару «почта и пароль» */}
         <Field
-          label={t('common.phone')}
-          name="phone"
-          type="tel"
-          placeholder="0700 123 456"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          autoComplete="tel"
+          label={t('common.email')}
+          name="email"
+          type="email"
+          inputMode="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           required
         />
         <PasswordField
@@ -76,12 +79,9 @@ export default function Login() {
           {t('login.submit')}
         </button>
       </form>
-      <div className="stack tight">
-        <p>
-          <Link to="/reset">{t('reset.link')}</Link>
-        </p>
-        <p className="note">{t('login.forgot')}</p>
-      </div>
+      <p>
+        <Link to="/reset">{t('reset.link')}</Link>
+      </p>
       <p className="divider">{t('login.noAccount')}</p>
       <Link className="button wide" to="/register">
         {t('home.register')}

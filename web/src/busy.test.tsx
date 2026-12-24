@@ -308,11 +308,12 @@ test('анкета: согласие уходит одним запросом, �
 
 const claim = { profileNumber: 12, expiresAt: '2099-01-01T00:00:00Z' }
 
-test('ссылка на анкету: согласие, отправленное дважды, уходит один раз', async () => {
+test('ссылка на анкету: и просьба о письме, и согласие, отправленные дважды, уходят по одному разу', async () => {
   let accepted = false
   server((url, options) => {
     if (url === '/api/v1/auth/me') return respond(200, accepted ? participant : nobody)
     if (url === '/api/v1/claims/abc') return respond(200, claim)
+    if (url === '/api/v1/claims/abc/code' && options?.method === 'POST') return respond(204)
     if (url === '/api/v1/claims/abc/accept' && options?.method === 'POST') {
       accepted = true
       return respond(204)
@@ -321,7 +322,16 @@ test('ссылка на анкету: согласие, отправленное
   })
   open('/claim/abc')
 
+  // Второе письмо отменило бы код из первого — человек ввёл бы уже негодный
+  const email = await screen.findByLabelText(/^Почта/)
+  fireEvent.change(email, { target: { value: 'anna@example.kg' } })
+  const first = email.closest('form') as HTMLFormElement
+  fireEvent.submit(first)
+  fireEvent.submit(first)
+
   const password = await screen.findByLabelText('Придумайте пароль')
+  expect(requestsTo('/api/v1/claims/abc/code', 'POST')).toHaveLength(1)
+  fireEvent.change(screen.getByLabelText(/^Код из письма/), { target: { value: '123456' } })
   fireEvent.change(password, { target: { value: 'long-password-1' } })
   fireEvent.click(screen.getByLabelText('Мне есть 18 лет'))
   fireEvent.click(screen.getByLabelText('Я сейчас не в браке'))
@@ -351,7 +361,7 @@ test('ссылка на анкету: пока идёт удаление, кно
 
   // Запрос в пути: ни удалить ещё раз, ни принять анкету, которую уже удаляют
   expect(disabled(decline)).toBe(true)
-  expect(disabled(screen.getByRole('button', { name: 'Согласен(на), продолжить' }))).toBe(true)
+  expect(disabled(screen.getByRole('button', { name: 'Получить код на почту' }))).toBe(true)
   fireEvent.click(decline)
   expect(screen.queryByRole('dialog')).toBeNull()
 
@@ -360,19 +370,26 @@ test('ссылка на анкету: пока идёт удаление, кно
   expect(requestsTo('/api/v1/claims/abc/decline', 'POST')).toHaveLength(1)
 })
 
-test('новый пароль по коду: форма, отправленная дважды, уходит один раз', async () => {
+test('новый пароль по коду из письма: и просьба о письме, и новый пароль, отправленные дважды, уходят по одному разу', async () => {
   server((url, options) => {
     if (url === '/api/v1/auth/me') return respond(200, nobody)
+    if (url === '/api/v1/auth/reset/code' && options?.method === 'POST') return respond(204)
     if (url === '/api/v1/auth/reset' && options?.method === 'POST') return respond(204)
     return undefined
   })
   open('/reset')
 
-  const phone = screen.getByLabelText('Телефон')
-  fireEvent.change(phone, { target: { value: '0700123456' } })
-  fireEvent.change(screen.getByLabelText('Код от менеджера'), { target: { value: 'ABCD2345' } })
+  const email = screen.getByLabelText('Почта')
+  fireEvent.change(email, { target: { value: 'anna@example.kg' } })
+  const first = email.closest('form') as HTMLFormElement
+  fireEvent.submit(first)
+  fireEvent.submit(first)
+
+  const code = await screen.findByLabelText(/^Код из письма/)
+  expect(requestsTo('/api/v1/auth/reset/code', 'POST')).toHaveLength(1)
+  fireEvent.change(code, { target: { value: '123456' } })
   fireEvent.change(screen.getByLabelText('Новый пароль'), { target: { value: 'long-password-1' } })
-  const form = phone.closest('form') as HTMLFormElement
+  const form = code.closest('form') as HTMLFormElement
   fireEvent.submit(form)
   fireEvent.submit(form)
 

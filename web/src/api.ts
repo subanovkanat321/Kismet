@@ -176,7 +176,6 @@ export interface AdminMe {
   id: number | null
   role: Role | null
   managesSex: Sex | null
-  totpSetupRequired: boolean
 }
 
 export interface ConsentText {

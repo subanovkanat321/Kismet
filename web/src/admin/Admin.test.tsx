@@ -1,15 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import qrcode from 'qrcode-generator'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from '../api'
 import App from '../App'
 import i18n from '../i18n'
-
-// Библиотека QR-кодов настоящая, но под наблюдением: тест считает, сколько раз код строился
-vi.mock('qrcode-generator', async (importOriginal) => {
-  const real = await importOriginal<{ default: (...args: unknown[]) => unknown }>()
-  return { ...real, default: vi.fn(real.default) }
-})
 
 // Панель менеджера без сервера: fetch подменён. Таблица ниже — что «отвечает сервер» на чтение.
 const fetchMock = vi.fn()
@@ -28,8 +21,8 @@ function deferred() {
   return { promise, answer }
 }
 
-const chief = { id: 1, role: 'CHIEF_MANAGER', managesSex: null, totpSetupRequired: false }
-const manager = { id: 2, role: 'MANAGER', managesSex: 'FEMALE', totpSetupRequired: false }
+const chief = { id: 1, role: 'CHIEF_MANAGER', managesSex: null }
+const manager = { id: 2, role: 'MANAGER', managesSex: 'FEMALE' }
 const report = (id: number, from: number, to: number) => ({
   report: { id, reporterProfileId: from, targetProfileId: to, reason: 'PRESSURE', text: null, dueAt: '2026-12-23T10:00:00Z' },
   overdue: false,
@@ -82,8 +75,8 @@ afterEach(async () => {
   await i18n.changeLanguage('ru')
 })
 
-test('вход менеджера: телефон, пароль и код уходят на сервер, после входа открывается панель', async () => {
-  server['/api/admin/v1/auth/me'] = { id: null, role: null, managesSex: null, totpSetupRequired: false }
+test('вход менеджера: только почта и пароль, без второго шага; после входа открывается панель', async () => {
+  server['/api/admin/v1/auth/me'] = { id: null, role: null, managesSex: null }
   fetchMock.mockImplementation((url: string, options?: RequestInit) => {
     if (url === '/api/admin/v1/auth/login') return respond(200, chief)
     if (options?.method === 'POST') return respond(200, {})
@@ -91,14 +84,19 @@ test('вход менеджера: телефон, пароль и код ухо
   })
   open('/admin')
 
-  fireEvent.change(await screen.findByLabelText('Телефон'), { target: { value: '0700000001' } })
+  fireEvent.change(await screen.findByLabelText('Почта'), { target: { value: 'chief@example.kg' } })
   fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'manager-password' } })
-  fireEvent.change(screen.getByLabelText(/^Код из приложения/), { target: { value: '123456' } })
+  // Других полей в форме нет: кода из приложения больше не спрашиваем
+  expect(screen.getAllByRole('textbox')).toHaveLength(1)
+  // Забытый пароль менеджер меняет на той же странице, что и участник, и возвращается в панель
+  expect(screen.getByRole('link', { name: 'Забыли пароль?' }).getAttribute('href')).toBe('/reset?from=admin')
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
 
   const today = await screen.findByRole('heading', { level: 1, name: 'Сегодня' })
-  expect(posts('/api/admin/v1/auth/login')).toEqual([{ phone: '0700000001', password: 'manager-password', code: '123456' }])
+  expect(posts('/api/admin/v1/auth/login')).toEqual([{ email: 'chief@example.kg', password: 'manager-password' }])
   expect(screen.getByRole('link', { name: 'Команда' })).toBeTruthy()
+  // Раздела, где менеджер выдавал код для смены пароля, больше нет: код приходит человеку письмом
+  expect(screen.queryByRole('link', { name: /Сброс пароля/ })).toBeNull()
   // Адрес тот же, а экран другой: вкладка названа по новому экрану, фокус — на его заголовке,
   // а не на исчезнувшей кнопке «Войти»
   await waitFor(() => expect(document.title).toBe('Сегодня — Kismet'))
@@ -245,7 +243,7 @@ test('менеджер меняет свой пароль: оба пароля �
 })
 
 const noConnection = 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.'
-const nobody = { id: null, role: null, managesSex: null, totpSetupRequired: false }
+const nobody = { id: null, role: null, managesSex: null }
 
 /** Перейти по адресу внутри уже открытого сайта — как кнопкой «назад» или ссылкой. */
 function go(path: string) {
@@ -305,7 +303,7 @@ test('после входа менеджера о нём знает и сайт:
   })
   open('/admin')
 
-  fireEvent.change(await screen.findByLabelText('Телефон'), { target: { value: '0700000001' } })
+  fireEvent.change(await screen.findByLabelText('Почта'), { target: { value: 'chief@example.kg' } })
   fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'manager-password' } })
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
   expect(await screen.findByRole('heading', { level: 1, name: 'Сегодня' })).toBeTruthy()
@@ -642,40 +640,28 @@ test('срок кода приглашения: по-русски «до дат�
   expect(await screen.findByText('05.01.2099 чейин')).toBeTruthy()
 })
 
-// ── Настройка второго шага входа ────────────────────────────────────────────
+// ── Команда ─────────────────────────────────────────────────────────────────
 
-test('второй шаг входа: ключ запрашивается один раз, код подтверждается один раз, QR-код не строится на каждую цифру', async () => {
-  server['/api/admin/v1/auth/me'] = { id: 2, role: 'MANAGER', managesSex: 'FEMALE', totpSetupRequired: true }
-  const key = deferred()
-  const confirmed = deferred()
-  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
-    if (url === '/api/admin/v1/auth/totp') return key.promise
-    if (url === '/api/admin/v1/auth/totp/confirm') return confirmed.promise
-    if (options?.method === 'POST') return respond(200, {})
-    return url in server ? respond(200, server[url]) : respond(404, {})
-  })
-  vi.mocked(qrcode).mockClear()
-  open('/admin')
+test('команда: в списке видна почта менеджера, новый менеджер создаётся по почте', async () => {
+  server['/api/admin/v1/managers'] = [
+    { id: 1, role: 'CHIEF_MANAGER', managesSex: null, email: 'chief@example.kg', active: true },
+    // Аккаунт, созданный до входа по почте: почты у него нет
+    { id: 2, role: 'MANAGER', managesSex: 'FEMALE', email: null, active: false },
+  ]
+  open('/admin/team')
 
-  const start = await screen.findByRole('button', { name: 'Получить ключ' })
-  fireEvent.click(start)
-  fireEvent.click(start)
-  await waitFor(() => expect(posts('/api/admin/v1/auth/totp')).toHaveLength(1))
-  const uri = 'otpauth://totp/Kismet%3Amanager-2?secret=JBSWY3DPEHPK3PXP&issuer=Kismet'
-  await act(async () => key.answer(200, { secret: 'JBSWY3DPEHPK3PXP', uri }))
+  const row = (await screen.findByText('chief@example.kg')).closest('li') as HTMLElement
+  expect(within(row).getByText(/Главный менеджер/)).toBeTruthy()
+  expect(screen.getByText('отключён')).toBeTruthy()
 
-  expect(await screen.findByRole('img', { name: 'QR-код с ключом' })).toBeTruthy()
-  // Ссылку для приложения с кодами собирает сервер: страница показывает её как есть
-  expect(screen.getByRole('link', { name: 'Открыть в приложении с кодами' }).getAttribute('href')).toBe(uri)
-  const code = screen.getByLabelText('Код из приложения')
-  for (const typed of ['1', '12', '123', '1234', '12345', '123456']) fireEvent.change(code, { target: { value: typed } })
-  expect(qrcode).toHaveBeenCalledTimes(1)
+  fireEvent.change(screen.getByLabelText(/^Почта/), { target: { value: 'aigul@example.kg' } })
+  fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'first-password-1' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Добавить' }))
 
-  const form = code.closest('form') as HTMLFormElement
-  fireEvent.submit(form)
-  fireEvent.submit(form)
-  await waitFor(() => expect(posts('/api/admin/v1/auth/totp/confirm')).toEqual([{ code: '123456' }]))
-  await act(async () => confirmed.answer(204))
-  expect(await screen.findByText('Готово. Теперь войдите заново, уже с кодом.')).toBeTruthy()
-  expect(posts('/api/admin/v1/auth/totp/confirm')).toHaveLength(1)
+  await waitFor(() =>
+    expect(posts('/api/admin/v1/managers')).toEqual([{ email: 'aigul@example.kg', password: 'first-password-1', managesSex: 'FEMALE' }]),
+  )
+  // После добавления форма пуста, а список запрошен заново
+  await waitFor(() => expect((screen.getByLabelText(/^Почта/) as HTMLInputElement).value).toBe(''))
+  expect(gets('/api/admin/v1/managers')).toHaveLength(2)
 })

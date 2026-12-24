@@ -331,33 +331,6 @@
   font-weight: 700;
 }
 
-.qr {
-  justify-self: center;
-  width: min(100%, 13rem);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-s);
-}
-
-/* Ключ или код, который нужно переписать: крупно, с кнопкой «Скопировать» */
-.secret {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.9rem 1rem;
-  background: var(--accent-50);
-  border: 1px dashed var(--accent);
-  border-radius: var(--radius);
-}
-
-.secret code {
-  font-size: 1.25rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  overflow-wrap: anywhere;
-}
-
 /* ── Числа: плитки, шкалы, полосы ───────────────────────── */
 .stats {
   display: grid;
@@ -699,6 +672,11 @@ a.stat:hover {
 .task-marks .badge {
   max-width: 100%;
   white-space: normal;
+}
+
+/* Почта менеджера: длинный адрес переносится, а не раздвигает строку */
+.task-marks > span:not(.badge) {
+  overflow-wrap: anywhere;
 }
 
 .task-more {

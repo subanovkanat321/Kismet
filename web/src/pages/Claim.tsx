@@ -1,12 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, type ConsentText } from '../api'
+import { CodeField, ResendButton, useLetter } from '../emailCode'
 import { AuthShell } from '../layout/auth'
+import { useScreen } from '../layout/site'
 import { useSession } from '../session'
 import {
   Check,
   ErrorText,
+  Field,
   Loading,
   OkText,
   PasswordField,
@@ -18,7 +21,13 @@ import {
   useOnMount,
 } from '../ui'
 
-/** Страница по ссылке от менеджера: человек принимает анкету, начатую родственником, или удаляет её. */
+/**
+ * Страница по ссылке от менеджера: человек принимает анкету, начатую родственником, или удаляет её.
+ *
+ * Принимая, он получает свой аккаунт. Сначала называет почту — она станет логином — и получает
+ * на неё письмо с кодом. Потом вводит код, придумывает пароль и соглашается. Телефон спрашивать
+ * не нужно: его уже указал родственник.
+ */
 export default function Claim() {
   const { token } = useParams()
   const { t } = useTranslation()
@@ -32,12 +41,18 @@ export default function Claim() {
   const [consent, setConsent] = useState<ConsentText>()
   // failed — страницу не удалось загрузить (нет связи, сбой сервера): о самой ссылке мы ничего не узнали
   const [state, setState] = useState<'loading' | 'ready' | 'invalid' | 'failed' | 'declined'>('loading')
+  const sentId = useId()
+  const [step, setStep] = useState<'email' | 'code'>('email')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [adult, setAdult] = useState(false)
   const [notMarried, setNotMarried] = useState(false)
   const [agreed, setAgreed] = useState(false)
   const [error, setError] = useState<string>()
   const [busy, run] = useBusy()
+  const letter = useLetter(() => api.post(`/api/v1/claims/${token}/code`, { email, language }), t('profile.claim.lettersSpent'))
+
+  useScreen(step)
 
   async function load() {
     setError(undefined)
@@ -64,12 +79,36 @@ export default function Claim() {
 
   useOnMount(() => void load())
 
+  function requestCode(event: FormEvent) {
+    event.preventDefault()
+    void run(async () => {
+      setError(undefined)
+      const failed = await letter.ask()
+      setError(failed)
+      if (!failed) setStep('code')
+    })
+  }
+
+  function resend() {
+    void run(async () => {
+      setError(undefined)
+      setError(await letter.again())
+    })
+  }
+
   function accept(event: FormEvent) {
     event.preventDefault()
     void run(async () => {
       setError(undefined)
       try {
-        await api.post(`/api/v1/claims/${token}/accept`, { password, adult, notMarried, consents: ['PROFILE'] })
+        await api.post(`/api/v1/claims/${token}/accept`, {
+          email,
+          emailCode: letter.code,
+          password,
+          adult,
+          notMarried,
+          consents: ['PROFILE'],
+        })
         await refresh()
         navigate(`/profile/${info?.profileNumber}`)
       } catch (e) {
@@ -115,10 +154,42 @@ export default function Claim() {
         </>
       )}
       {state === 'declined' && <OkText>{t('profile.claim.declined')}</OkText>}
-      {state === 'ready' && (
+      {state === 'ready' && step === 'email' && (
         <>
           <p className="note">{t('profile.claim.until', { date: info ? dateText(info.expiresAt) : '' })}</p>
+          <form onSubmit={requestCode}>
+            <Field
+              label={t('common.email')}
+              hint={t('register.emailHint')}
+              name="email"
+              type="email"
+              inputMode="email"
+              placeholder="name@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={254}
+              required
+            />
+            <ErrorText>{error}</ErrorText>
+            <button className="button primary large wide" type="submit" disabled={busy}>
+              {t('emailCode.get')}
+            </button>
+            <button className="button quiet danger-text wide" type="button" disabled={busy} onClick={() => void decline()}>
+              {t('profile.claim.decline')}
+            </button>
+          </form>
+        </>
+      )}
+      {state === 'ready' && step === 'code' && (
+        <>
+          <p className="ok" role="status" id={sentId}>
+            {t(`emailCode.${letter.notice}`, { email: email.trim() })}
+          </p>
           <form onSubmit={accept}>
+            <CodeField value={letter.code} onChange={(e) => letter.setCode(e.target.value)} aria-describedby={sentId} autoFocus />
             <PasswordField
               label={t('profile.claim.password')}
               hint={t('register.passwordHint')}
@@ -146,10 +217,25 @@ export default function Claim() {
             <button className="button primary large wide" type="submit" disabled={busy}>
               {t('profile.claim.accept')}
             </button>
+          </form>
+          <div className="stack tight">
+            <p className="note">{t('emailCode.spam')}</p>
+            <ResendButton left={letter.left} disabled={busy} onClick={resend} />
+            <button
+              className="button quiet wide"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setError(undefined)
+                setStep('email')
+              }}
+            >
+              {t('emailCode.changeEmail')}
+            </button>
             <button className="button quiet danger-text wide" type="button" disabled={busy} onClick={() => void decline()}>
               {t('profile.claim.decline')}
             </button>
-          </form>
+          </div>
         </>
       )}
     </AuthShell>

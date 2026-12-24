@@ -15,14 +15,14 @@ test('текст ошибки: функция одна и та же, пока я
   const wrongPassword = new ApiError(401, { code: 'auth.invalid' })
   const { result, rerender } = renderHook(() => useErrorText())
   const russian = result.current
-  expect(russian(wrongPassword)).toBe('Неверный телефон или пароль.')
+  expect(russian(wrongPassword)).toBe('Неверная почта или пароль.')
 
   rerender()
   expect(result.current).toBe(russian)
 
   await act(() => i18n.changeLanguage('ky'))
   expect(result.current).not.toBe(russian)
-  expect(result.current(wrongPassword)).toBe('Телефон же сырсөз туура эмес.')
+  expect(result.current(wrongPassword)).toBe('Почта же сырсөз туура эмес.')
   // Ошибка без кода с сервера и не ошибка сервера вовсе — общий текст
   expect(result.current(new ApiError(500, {}))).toBe('Бир нерсе туура эмес болду. Кайра аракет кылыңыз.')
   expect(result.current(new Error('boom'))).toBe('Бир нерсе туура эмес болду. Кайра аракет кылыңыз.')

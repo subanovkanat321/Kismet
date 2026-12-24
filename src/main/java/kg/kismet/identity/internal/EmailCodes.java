@@ -126,8 +126,16 @@ public class EmailCodes {
 		}
 	}
 
-	/** Выданный, но ещё не отправленный код. */
-	private record Issued(byte[] key, byte[] codeHash, String code) {
+	/**
+	 * Выданный, но ещё не отправленный код.
+	 *
+	 * @param before код из прошлого письма, который этот код заменил; {@code null} — заменять было нечего
+	 */
+	private record Issued(byte[] key, byte[] codeHash, String code, Before before) {
+	}
+
+	/** Код из прошлого письма — как он лежал в базе до нового. */
+	private record Before(byte[] codeHash, int attempts, OffsetDateTime expiresAt) {
 	}
 
 	/** Записать новый код, если правила частоты позволяют. Одна команда: два запроса сразу не выдадут два кода. */
@@ -136,14 +144,17 @@ public class EmailCodes {
 		var code = "%06d".formatted(RANDOM.nextInt(1_000_000));
 		var hash = hash(key, code);
 		var now = OffsetDateTime.now(clock);
-		int written = jdbc.sql("""
+		// Той же командой читаем код из прошлого письма: если новое письмо не уйдёт, прошлый код вернётся
+		var written = jdbc.sql("""
+				with before as (select code_hash, attempts, expires_at from email_codes where key = :key)
 				insert into email_codes as c (key, code_hash, attempts, sends, window_start, sent_at, expires_at)
 				values (:key, :hash, 0, 1, :now, :now, :expires)
 				on conflict (key) do update set
 				    code_hash = excluded.code_hash, attempts = 0, sent_at = :now, expires_at = :expires,
 				    sends = case when c.window_start <= :hourAgo then 1 else c.sends + 1 end,
 				    window_start = case when c.window_start <= :hourAgo then :now else c.window_start end
-				where c.sent_at <= :pauseAgo and (c.window_start <= :hourAgo or c.sends < :max)""")
+				where c.sent_at <= :pauseAgo and (c.window_start <= :hourAgo or c.sends < :max)
+				returning (select code_hash from before), (select attempts from before), (select expires_at from before)""")
 			.param("key", key)
 			.param("hash", hash)
 			.param("now", now)
@@ -151,11 +162,13 @@ public class EmailCodes {
 			.param("hourAgo", now.minus(HOUR))
 			.param("pauseAgo", now.minus(PAUSE))
 			.param("max", MAX_PER_HOUR)
-			.update();
-		if (written == 0) {
-			throw tooMany(waitFor(key, now));
-		}
-		return new Issued(key, hash, code);
+			.query((rs, n) -> {
+				var expiresAt = rs.getObject(3, OffsetDateTime.class);
+				boolean alive = expiresAt != null && expiresAt.isAfter(now);
+				return new Issued(key, hash, code, alive ? new Before(rs.getBytes(1), rs.getInt(2), expiresAt) : null);
+			})
+			.optional();
+		return written.orElseThrow(() -> tooMany(waitFor(key, now)));
 	}
 
 	/** Сколько ждать до следующего письма на этот адрес. */
@@ -178,12 +191,17 @@ public class EmailCodes {
 			mailer.send(email, letter.subject(), letter.text());
 		}
 		catch (MailNotSent e) {
-			// Письмо не ушло: код гасим, а паузу и счёт писем возвращаем — человек может попросить снова
+			// Письмо не ушло. Паузу и счёт писем возвращаем — человек может попросить снова. Новый код
+			// гасим; а если у человека на руках письмо с прошлым кодом, тот продолжает действовать
 			var now = OffsetDateTime.now(clock);
+			var before = issued.before();
 			jdbc.sql("""
-					update email_codes set expires_at = :now, sent_at = :pauseAgo, sends = greatest(sends - 1, 0)
+					update email_codes set code_hash = :codeHash, attempts = :attempts, expires_at = :expires,
+					    sent_at = :pauseAgo, sends = greatest(sends - 1, 0)
 					where key = :key and code_hash = :hash""")
-				.param("now", now)
+				.param("codeHash", before == null ? issued.codeHash() : before.codeHash())
+				.param("attempts", before == null ? 0 : before.attempts())
+				.param("expires", before == null ? now : before.expiresAt())
 				.param("pauseAgo", now.minus(PAUSE))
 				.param("key", issued.key())
 				.param("hash", issued.codeHash())

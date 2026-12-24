@@ -197,6 +197,41 @@ class EmailCodeTests {
 		assertThat(applicant.register(mailbox.code(applicant.email()))).hasStatus(HttpStatus.CREATED);
 	}
 
+	/**
+	 * Повторное письмо не ушло — код из первого письма, которое у человека уже на руках, продолжает
+	 * действовать, и попытки ввода считаются дальше, а не заново.
+	 */
+	@Test
+	void failedResendKeepsEarlierCodeAndItsTries() {
+		var lucky = applicant();
+		assertThat(lucky.askCode()).hasStatus(HttpStatus.NO_CONTENT);
+		var code = mailbox.code(lucky.email());
+		failedResend(lucky);
+		assertThat(lucky.register(code)).hasStatus(HttpStatus.CREATED);
+
+		var careless = applicant();
+		assertThat(careless.askCode()).hasStatus(HttpStatus.NO_CONTENT);
+		var second = mailbox.code(careless.email());
+		refused(careless.register(other(second)), HttpStatus.UNPROCESSABLE_CONTENT, "email.code_invalid");
+		failedResend(careless);
+		// Одна попытка была до сбоя, четыре после — всего пять, и код мёртв
+		for (int attempt = 0; attempt < 4; attempt++) {
+			refused(careless.register(other(second)), HttpStatus.UNPROCESSABLE_CONTENT, "email.code_invalid");
+		}
+		refused(careless.register(second), HttpStatus.UNPROCESSABLE_CONTENT, "email.code_invalid");
+	}
+
+	private void failedResend(Applicant applicant) {
+		clock.advance(EmailCodes.PAUSE.plusSeconds(1));
+		mailbox.broken(true);
+		try {
+			refused(applicant.askCode(), HttpStatus.SERVICE_UNAVAILABLE, "mail.unavailable");
+		}
+		finally {
+			mailbox.broken(false);
+		}
+	}
+
 	/** Письмо приходит на языке сайта и говорит то, что делает код: срок 15 минут. */
 	@Test
 	void letterIsInLanguageOfTheSite() {

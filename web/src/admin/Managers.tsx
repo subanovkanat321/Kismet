@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ShieldCheck, ShieldOff, UserPlus, UserRound } from 'lucide-react'
+import { UserPlus, UserRound } from 'lucide-react'
 import { api, type Role, type Sex } from '../api'
 import { ErrorText, Field, Loading, PageHead, PasswordField, useErrorText, useOnMount } from '../ui'
 
@@ -8,7 +8,8 @@ interface StaffMember {
   id: number
   role: Role
   managesSex: Sex | null
-  totpConfirmed: boolean
+  /** Почта — логин менеджера. Видит её только главный менеджер, на этой странице */
+  email: string | null
   active?: boolean
 }
 
@@ -17,7 +18,7 @@ export default function Managers() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const [staff, setStaff] = useState<StaffMember[]>()
-  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [managesSex, setManagesSex] = useState<Sex>('FEMALE')
   const [error, setError] = useState<string>()
@@ -32,8 +33,8 @@ export default function Managers() {
     setError(undefined)
     setBusy(true)
     try {
-      await api.post('/api/admin/v1/managers', { phone, password, managesSex })
-      setPhone('')
+      await api.post('/api/admin/v1/managers', { email, password, managesSex })
+      setEmail('')
       setPassword('')
       await load()
     } catch (e) {
@@ -60,10 +61,7 @@ export default function Managers() {
                   {member.managesSex && ` · ${t('admin.managesSex')}: ${t(`admin.${member.managesSex}`)}`}
                 </span>
                 <small className="task-marks">
-                  <span className={`badge ${member.totpConfirmed ? 'ok' : 'warn'}`}>
-                    {member.totpConfirmed ? <ShieldCheck aria-hidden="true" /> : <ShieldOff aria-hidden="true" />}
-                    {member.totpConfirmed ? t('admin.totpOn') : t('admin.totpOff')}
-                  </span>
+                  {member.email && <span>{member.email}</span>}
                   {member.active === false && <span className="badge danger">{t('adm.team.blocked')}</span>}
                 </small>
               </li>
@@ -76,7 +74,20 @@ export default function Managers() {
             <UserPlus aria-hidden="true" />
             {t('admin.newManager')}
           </h2>
-          <Field label={t('common.phone')} type="tel" name="managerPhone" autoComplete="off" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+          <Field
+            label={t('common.email')}
+            hint={t('adm.team.emailHint')}
+            type="email"
+            inputMode="email"
+            name="managerEmail"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={254}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
           <PasswordField
             label={t('common.password')}
             hint={t('admin.managerPasswordHint')}
