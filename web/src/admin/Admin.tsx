@@ -201,6 +201,12 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
     })()
   }, [chief])
 
+  const refreshWorkIfStale = useCallback(() => {
+    // На скрытой вкладке числа никто не видит: обновим, когда менеджер вернётся
+    if (document.visibilityState !== 'visible') return
+    if (Date.now() - workAskedAt.current >= WORK_FRESH_MS) refreshWork()
+  }, [refreshWork])
+
   // Когда числа обновляются: при открытии панели; после действия менеджера (раздел сам зовёт
   // refreshWork); и сами, если им больше двух минут, а панель на экране — в том числе когда
   // менеджер вернулся на вкладку. Раньше они запрашивались при каждом переходе между разделами:
@@ -208,18 +214,18 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
   // переходил к списку, запрашивал их два раза подряд
   useEffect(() => {
     refreshWork()
-    const refreshIfStale = () => {
-      // На скрытой вкладке числа никто не видит: обновим, когда менеджер вернётся
-      if (document.visibilityState !== 'visible') return
-      if (Date.now() - workAskedAt.current >= WORK_FRESH_MS) refreshWork()
-    }
-    const timer = window.setInterval(refreshIfStale, WORK_CHECK_MS)
-    document.addEventListener('visibilitychange', refreshIfStale)
+    const timer = window.setInterval(refreshWorkIfStale, WORK_CHECK_MS)
+    document.addEventListener('visibilitychange', refreshWorkIfStale)
     return () => {
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshIfStale)
+      document.removeEventListener('visibilitychange', refreshWorkIfStale)
     }
-  }, [refreshWork])
+  }, [refreshWork, refreshWorkIfStale])
+
+  // Переход между разделами сам по себе числа не запрашивает. Но если они устарели или в прошлый
+  // раз не загрузились, таймера не ждём: менеджер что-то делает — самое время спросить.
+  // Этот эффект стоит после предыдущего: при открытии панели числа уже запрошены, второй раз не нужно
+  useEffect(refreshWorkIfStale, [pathname, refreshWorkIfStale])
 
   // На телефоне меню — лента, которая листается вбок: открытый раздел держим на виду
   const nav = useRef<HTMLElement>(null)

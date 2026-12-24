@@ -479,6 +479,28 @@ test('числа не загрузились: прежние остаются н
   }
 })
 
+test('числа не загрузились при открытии панели: первый же переход между разделами спрашивает их снова', async () => {
+  server['/api/admin/v1/reviews'] = [{ id: 5, sex: 'MALE', dueAt: '2026-12-30T10:00:00Z', overdue: false }]
+  let online = false
+  const working = fetchMock.getMockImplementation()
+  fetchMock.mockImplementation((url: string, options?: RequestInit) =>
+    url === '/api/admin/v1/pairs' && !online ? Promise.reject(new TypeError('Failed to fetch')) : (working?.(url, options) as Promise<Response>),
+  )
+  open('/admin')
+  const menu = await screen.findByRole('navigation', { name: 'Разделы панели' })
+  await waitFor(() => expect(gets('/api/admin/v1/pairs')).toHaveLength(1))
+  // Отказ дошёл до страницы: чисел нет
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)))
+  expect(within(menu).queryByLabelText('дел: 1')).toBeNull()
+
+  // Связь вернулась, менеджер открыл другой раздел — таймера (полминуты) ждать не пришлось
+  online = true
+  fireEvent.click(within(menu).getByRole('link', { name: 'Приглашения' }))
+
+  expect(await within(menu).findByLabelText('дел: 1')).toBeTruthy()
+  expect(gets('/api/admin/v1/pairs')).toHaveLength(2)
+})
+
 test('старый запрос чисел ответил позже нового: на экране остаются числа нового', async () => {
   const one = [{ id: 5, sex: 'MALE', dueAt: '2026-12-30T10:00:00Z', overdue: false }]
   const two = [...one, { id: 6, sex: 'FEMALE', dueAt: '2026-12-30T10:00:00Z', overdue: false }]
