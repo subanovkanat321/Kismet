@@ -12,6 +12,8 @@ export const siteKy: SiteMessages = {
     copy: 'Көчүрүү',
     copied: 'Көчүрүлдү',
     retry: 'Кайталоо',
+    pageFailed: 'Барак ачылган жок. Байланышты текшерип, баракты жаңыртыңыз.',
+    reload: 'Баракты жаңыртуу',
   },
   layout: {
     how: 'Кантип иштейт',

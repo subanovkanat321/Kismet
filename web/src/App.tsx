@@ -10,7 +10,7 @@ import Register from './pages/Register'
 import Reset from './pages/Reset'
 import Rules from './pages/Rules'
 import { SessionProvider } from './session'
-import { ById, ConfirmProvider, Loading } from './ui'
+import { ById, ConfirmProvider, Loading, PageBoundary } from './ui'
 
 // Главная и вход грузятся сразу. Кабинет и панель менеджера — отдельными кусками кода,
 // только когда человек туда попал: на телефоне с медленной связью главная открывается быстрее.
@@ -34,38 +34,41 @@ export default function App() {
       <SessionProvider>
         <ConfirmProvider>
           <ScrollManager />
-          <Routes>
-            {/* Открытые страницы: общая шапка и подвал */}
-            <Route element={<PublicLayout />}>
-              <Route path="/" element={<Home />} />
-              <Route path="/rules" element={<Rules />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
-              <Route path="/reset" element={<Reset />} />
-              <Route path="/claim/:token" element={<Claim />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-            {/* Кабинет: только для вошедших, с разделами */}
-            <Route element={<AppLayout />}>
-              <Route path="/cabinet" element={<Cabinet />} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="/profile/:id" element={<ById page={Profile} />} />
-              <Route path="/profile/:id/test" element={<ById page={Quiz} />} />
-              <Route path="/profile/:id/photos" element={<ById page={Photos} />} />
-              <Route path="/candidates" element={<Candidates />} />
-              <Route path="/pairs" element={<Pairs />} />
-              <Route path="/inbox" element={<Inbox />} />
-            </Route>
-            {/* Панель менеджера. Позже переедет на отдельный адрес (admin.…) */}
-            <Route
-              path="/admin/*"
-              element={
-                <Suspense fallback={<Loading />}>
-                  <Admin />
-                </Suspense>
-              }
-            />
-          </Routes>
+          {/* Ошибка на любой странице оставляет на экране сообщение, а не белый лист */}
+          <PageBoundary page>
+            <Routes>
+              {/* Открытые страницы: общая шапка и подвал */}
+              <Route element={<PublicLayout />}>
+                <Route path="/" element={<Home />} />
+                <Route path="/rules" element={<Rules />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
+                <Route path="/reset" element={<Reset />} />
+                <Route path="/claim/:token" element={<Claim />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+              {/* Кабинет: только для вошедших, с разделами */}
+              <Route element={<AppLayout />}>
+                <Route path="/cabinet" element={<Cabinet />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="/profile/:id" element={<ById page={Profile} />} />
+                <Route path="/profile/:id/test" element={<ById page={Quiz} />} />
+                <Route path="/profile/:id/photos" element={<ById page={Photos} />} />
+                <Route path="/candidates" element={<Candidates />} />
+                <Route path="/pairs" element={<Pairs />} />
+                <Route path="/inbox" element={<Inbox />} />
+              </Route>
+              {/* Панель менеджера. Позже переедет на отдельный адрес (admin.…) */}
+              <Route
+                path="/admin/*"
+                element={
+                  <Suspense fallback={<Loading />}>
+                    <Admin />
+                  </Suspense>
+                }
+              />
+            </Routes>
+          </PageBoundary>
         </ConfirmProvider>
       </SessionProvider>
     </BrowserRouter>

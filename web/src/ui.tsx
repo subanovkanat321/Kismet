@@ -1,4 +1,5 @@
 import {
+  Component,
   createContext,
   useCallback,
   useContext,
@@ -192,6 +193,50 @@ export function Loading() {
       <span className="spinner" aria-hidden="true" />
       {t('common.loading')}
     </p>
+  )
+}
+
+/**
+ * Страница не нарисовалась. Чаще всего не скачался её код: пропала связь или сайт обновился, пока
+ * вкладка была открыта, и прежних файлов на сервере уже нет. Без такой «границы» React убирает
+ * с экрана весь сайт, и человек видит белый лист. Здесь он видит, что случилось, и кнопку:
+ * обновление страницы берёт свежую версию сайта.
+ *
+ * Это класс: ловить ошибку отрисовки в React умеют только компоненты-классы.
+ * page — место без рамки сайта (панель менеджера до входа): сообщение само встаёт по центру.
+ */
+export class PageBoundary extends Component<{ page?: boolean; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children
+    return this.props.page ? (
+      <main className="app-main">
+        <div className="container narrow">
+          <PageFailed />
+        </div>
+      </main>
+    ) : (
+      <PageFailed />
+    )
+  }
+}
+
+function PageFailed() {
+  const { t } = useTranslation()
+  return (
+    <div className="stack">
+      <ErrorText>{t('ui.pageFailed')}</ErrorText>
+      <div>
+        <button className="button" type="button" onClick={() => window.location.reload()}>
+          {t('ui.reload')}
+        </button>
+      </div>
+    </div>
   )
 }
 

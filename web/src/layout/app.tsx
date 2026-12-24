@@ -5,7 +5,7 @@ import { Bell, HeartHandshake, House, Settings, Users } from 'lucide-react'
 import { api } from '../api'
 import { LogoMark } from '../brand'
 import { useSession } from '../session'
-import { ErrorText, LanguageSwitch, Loading, useErrorText } from '../ui'
+import { ErrorText, LanguageSwitch, Loading, PageBoundary, useErrorText } from '../ui'
 
 /** Сколько число непрочитанных сообщений считается свежим. Старше — спрашиваем сервер заново. */
 const UNREAD_FRESH_MS = 60 * 1000
@@ -147,10 +147,14 @@ export default function AppLayout() {
       </Header>
       <main id="main" className="app-main">
         <div className="container narrow">
-          {/* Код страницы подгружается отдельно; шапка и меню при этом остаются на месте */}
-          <Suspense fallback={<Loading />}>
-            <Outlet context={context} />
-          </Suspense>
+          {/* Код страницы подгружается отдельно; шапка и меню при этом остаются на месте.
+              Не скачался — на месте страницы сообщение об этом. Ключ — адрес: переход
+              в другой раздел пробует заново */}
+          <PageBoundary key={pathname}>
+            <Suspense fallback={<Loading />}>
+              <Outlet context={context} />
+            </Suspense>
+          </PageBoundary>
         </div>
       </main>
       <nav className="tabbar" aria-label={t('layout.appNav')}>
