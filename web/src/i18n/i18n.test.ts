@@ -10,6 +10,34 @@ function flatten(value: unknown, prefix = ''): Record<string, string> {
   )
 }
 
+// Исходники сервера: Vite отдаёт каждый файл текстом (?raw). Путь — от этого файла до src/main/java.
+const serverSources = import.meta.glob<string>('../../../src/main/java/**/*.java', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+
+/**
+ * Коды ошибок, которыми отвечает сервер. В его коде это строка сразу после статуса ответа:
+ * ApiProblem.exception(HttpStatus.CONFLICT, "invite.invalid").
+ */
+function serverErrorCodes(): string[] {
+  const codes = new Set<string>()
+  for (const source of Object.values(serverSources)) {
+    for (const [, code] of source.matchAll(/HttpStatus\.[A-Z_]+,\s*"([a-z_]+(?:\.[a-z_0-9]+)+)"/g)) codes.add(code)
+  }
+  return [...codes].sort()
+}
+
+// Код без текста человек видит как «Что-то пошло не так» — и не понимает, что ему делать.
+// Новый код на сервере без строки в словаре этот тест не пропустит.
+test('у каждого кода ошибки сервера есть текст', () => {
+  const codes = serverErrorCodes()
+  // Исходники не нашлись — проверять было бы нечего, и тест «прошёл» бы впустую
+  expect(codes.length).toBeGreaterThan(40)
+  expect(codes.filter((code) => !(code in ru.errors))).toEqual([])
+})
+
 // Тип Messages ловит пропущенный ключ при сборке; этот тест ловит пустой перевод
 // и потерянную подстановку вроде {{seconds}}
 test('у каждого русского текста есть непустой киргизский с теми же подстановками', () => {
