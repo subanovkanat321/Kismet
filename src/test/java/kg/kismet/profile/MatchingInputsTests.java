@@ -22,11 +22,12 @@ class MatchingInputsTests {
 
 	/** Поля анкеты, которые подбору не нужны. Новое поле анкеты нужно вписать либо сюда, либо в MatchingInputs. */
 	private static final Set<String> NOT_FOR_MATCHING = Set.of("name", "heightCm", "weightKg", "district", "birthRegion",
-			"education", "school", "workField", "occupation", "about", "healthNote");
+			"education", "school", "workField", "occupation", "preferredLanguage", "about", "healthNote");
 
 	private static final ProfileDraft FILLED = new ProfileDraft("Имя", Sex.MALE, LocalDate.of(1998, 5, 20), 172, 68,
 			Region.BISHKEK, "район", Region.NARYN, Education.HIGHER, "школа", WorkField.IT, "работа",
-			EnumSet.of(Language.KYRGYZ), MaritalStatus.NEVER_MARRIED, Children.NONE, ReadyToMarry.IN_6_MONTHS,
+			EnumSet.of(Language.KYRGYZ), PreferredLanguage.KYRGYZ, MaritalStatus.NEVER_MARRIED, Children.NONE,
+			ReadyToMarry.IN_6_MONTHS,
 			FutureLiving.CITY, EnumSet.of(LifeValue.FAMILY), OwnMeans.INCOME_NO_HOME, PartnerMeans.NOT_IMPORTANT, 20, 35,
 			EnumSet.of(MaritalStatus.NEVER_MARRIED), false, EnumSet.of(ReligionLevel.PARTLY_PRACTISING),
 			EnumSet.of(Region.BISHKEK), "о себе", "здоровье");
@@ -34,7 +35,8 @@ class MatchingInputsTests {
 	/** Та же анкета, но каждое поле другое. */
 	private static final ProfileDraft OTHER = new ProfileDraft("Другое", Sex.FEMALE, LocalDate.of(1990, 1, 1), 160, 55,
 			Region.OSH_CITY, "другой", Region.BISHKEK, Education.SECONDARY, "другая", WorkField.EDUCATION, "другая",
-			EnumSet.of(Language.RUSSIAN), MaritalStatus.DIVORCED, Children.WITH_ME, ReadyToMarry.NOW,
+			EnumSet.of(Language.RUSSIAN), PreferredLanguage.RUSSIAN, MaritalStatus.DIVORCED, Children.WITH_ME,
+			ReadyToMarry.NOW,
 			FutureLiving.VILLAGE, EnumSet.of(LifeValue.CAREER), OwnMeans.HOME_AND_INCOME, PartnerMeans.STABLE_INCOME, 25, 40,
 			EnumSet.of(MaritalStatus.DIVORCED), true, EnumSet.of(ReligionLevel.FULLY_PRACTISING), EnumSet.of(Region.NARYN),
 			"иначе", "иное");

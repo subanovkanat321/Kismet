@@ -67,6 +67,7 @@ export const profileKy: ProfileMessages = {
     workField: 'Иш тармагы',
     occupation: 'Кесиби же кызматы',
     languages: 'Кайсы тилдерде сүйлөйт',
+    preferredLanguage: 'Кайсы тилде сүйлөшкөн ыңгайлуу',
     maritalStatus: 'Үй-бүлөлүк абалы',
     children: 'Балдары',
     readyToMarry: 'Качан үйлөнүүгө даяр',
@@ -85,6 +86,7 @@ export const profileKy: ProfileMessages = {
   },
   hints: {
     name: 'Атыңызды өз ара кызыгуудан кийин гана көрүшөт.',
+    preferredLanguage: 'Муну талапкерлер көрөт: сиз менен кайсы тилде сүйлөшөрүн билишет.',
     about: 'Телефон, ник жана шилтемелер автоматтык түрдө жашырылат.',
     healthNote: 'Бул жоопту башкы менеджер гана ача алат.',
     topValues: 'Так үчөөнү тандаңыз.',
@@ -146,6 +148,10 @@ export const profileKy: ProfileMessages = {
       TURKISH: 'Түркчө',
       ARABIC: 'Арабча',
       OTHER: 'Башка',
+    },
+    preferredLanguage: {
+      RUSSIAN: 'Орусча',
+      KYRGYZ: 'Кыргызча',
     },
     maritalStatus: {
       NEVER_MARRIED: 'Мурда үй-бүлө курган эмес',

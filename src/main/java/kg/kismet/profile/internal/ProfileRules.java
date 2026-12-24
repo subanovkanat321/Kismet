@@ -63,6 +63,7 @@ final class ProfileRules {
 		required(errors, "workField", d.workField());
 		required(errors, "occupation", d.occupation());
 		required(errors, "languages", d.languages());
+		required(errors, "preferredLanguage", d.preferredLanguage());
 		required(errors, "maritalStatus", d.maritalStatus());
 		required(errors, "children", d.children());
 		required(errors, "readyToMarry", d.readyToMarry());

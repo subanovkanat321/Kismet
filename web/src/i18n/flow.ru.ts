@@ -43,6 +43,7 @@ export const flowRu = {
       maritalStatus: 'Семейное положение',
       children: 'Дети',
       languages: 'Языки',
+      preferredLanguage: 'Удобнее общаться',
       readyToMarry: 'Готовность к браку',
       futureLiving: 'Где хочет жить',
       topValues: 'Главное в жизни',

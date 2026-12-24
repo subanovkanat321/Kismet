@@ -12,6 +12,7 @@ const optionSets: Partial<Record<keyof ProfileFields, keyof Options>> = {
   education: 'education',
   workField: 'workField',
   languages: 'languages',
+  preferredLanguage: 'preferredLanguage',
   maritalStatus: 'maritalStatus',
   partnerMarital: 'maritalStatus',
   children: 'children',
@@ -35,7 +36,8 @@ export function fieldText(texts: ProfileMessages, key: keyof ProfileFields, valu
 
 export const fieldOrder: (keyof ProfileFields)[] = [
   'name', 'sex', 'birthDate', 'heightCm', 'weightKg', 'region', 'district', 'birthRegion', 'education', 'school',
-  'workField', 'occupation', 'languages', 'maritalStatus', 'children', 'readyToMarry', 'futureLiving', 'topValues',
+  'workField', 'occupation', 'languages', 'preferredLanguage', 'maritalStatus', 'children', 'readyToMarry',
+  'futureLiving', 'topValues',
   'ownMeans', 'partnerMeans', 'partnerAgeFrom', 'partnerAgeTo', 'partnerMarital', 'partnerWithChildren',
   'partnerReligionLevels', 'partnerRegions', 'about',
 ]

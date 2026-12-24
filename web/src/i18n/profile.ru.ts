@@ -66,6 +66,7 @@ export const profileRu = {
     workField: 'Сфера работы',
     occupation: 'Профессия или должность',
     languages: 'На каких языках говорит',
+    preferredLanguage: 'На каком языке удобнее общаться',
     maritalStatus: 'Семейное положение',
     children: 'Дети',
     readyToMarry: 'Когда готов(а) к браку',
@@ -84,6 +85,7 @@ export const profileRu = {
   },
   hints: {
     name: 'Имя увидят только после взаимного интереса.',
+    preferredLanguage: 'Это увидят кандидаты: так понятнее, на каком языке вы будете разговаривать.',
     about: 'Телефоны, ники и ссылки скрываются автоматически.',
     healthNote: 'Этот ответ открывает только главный менеджер.',
     topValues: 'Выберите ровно три.',
@@ -145,6 +147,10 @@ export const profileRu = {
       TURKISH: 'Турецкий',
       ARABIC: 'Арабский',
       OTHER: 'Другой',
+    },
+    preferredLanguage: {
+      RUSSIAN: 'Русский',
+      KYRGYZ: 'Кыргызский',
     },
     maritalStatus: {
       NEVER_MARRIED: 'Не был(а) в браке',

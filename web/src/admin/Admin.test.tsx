@@ -184,7 +184,12 @@ test('мера по жалобе применяется только после 
 })
 
 test('проверка анкеты: возраст рядом с датой рождения, одобрение — после подтверждения', async () => {
-  server['/api/admin/v1/reviews/9'] = { id: 9, relativeStarted: true, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE', birthDate: '2000-01-15' } }
+  server['/api/admin/v1/reviews/9'] = {
+    id: 9,
+    relativeStarted: true,
+    hasHealthNote: false,
+    fields: { name: 'Айжана', sex: 'FEMALE', birthDate: '2000-01-15', preferredLanguage: 'RUSSIAN' },
+  }
   server['/api/admin/v1/profiles/9/photos'] = [{ id: 3, selfie: false, present: true }, { id: 4, selfie: true, present: true }]
   server['/api/admin/v1/profiles/9/test-check'] = { tooFast: true, sameAnswers: false, seconds: 40 }
   open('/admin/reviews/9')
@@ -193,6 +198,8 @@ test('проверка анкеты: возраст рядом с датой р�
   const age = new Date().getFullYear() - 2000 - (new Date() < new Date(new Date().getFullYear(), 0, 15) ? 1 : 0)
   expect(await screen.findByText(new RegExp(`^15\\.01\\.2000 · ${age} (год|года|лет)$`))).toBeTruthy()
   expect(screen.getByRole('img', { name: 'Селфи' }).getAttribute('src')).toBe('/api/admin/v1/photos/4')
+  // Менеджер видит язык общения: на нём он и позвонит человеку
+  expect(screen.getByText('На каком языке удобнее общаться').parentElement?.textContent).toBe('На каком языке удобнее общатьсяРусский')
   expect(screen.getByText('Анкету начал родственник; человек её принял.')).toBeTruthy()
   expect(screen.getByText('Тест пройден очень быстро (40 с). Возможно, человек отвечал не читая.')).toBeTruthy()
 

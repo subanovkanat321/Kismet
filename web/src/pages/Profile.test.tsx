@@ -128,6 +128,23 @@ test('изменение сохраняется само после паузы: 
   expect(await until(() => screen.getByText('Сохранено'))).toBeTruthy()
 })
 
+// Поле появилось по просьбе владельца: кандидату нужно знать, на каком языке с человеком разговаривать
+test('язык общения — один из двух вариантов; выбор сохраняется вместе с анкетой', async () => {
+  server((url, options) => (url === '/api/v1/profiles/5' && options?.method === 'PUT' ? respond(200, profile) : undefined))
+  await openProfile()
+
+  const group = screen.getByRole('radiogroup', { name: 'На каком языке удобнее общаться' })
+  const choices = within(group).getAllByRole('radio') as HTMLInputElement[]
+  expect(choices.map((choice) => choice.value)).toEqual(['RUSSIAN', 'KYRGYZ'])
+  // Человеку сказано, кто увидит ответ
+  expect(within(group).getByText(/Это увидят кандидаты/)).toBeTruthy()
+  fireEvent.click(within(group).getByRole('radio', { name: 'Кыргызский' }))
+  await pass(800)
+
+  expect(saves()).toHaveLength(1)
+  expect(saves()[0].fields).toEqual({ name: 'Айбек', about: null, preferredLanguage: 'KYRGYZ' })
+})
+
 // Раньше уход со страницы отменял ожидающее сохранение, хотя на экране было «Сохраняем…»
 test('человек изменил поле и сразу ушёл на другую страницу — изменение всё равно отправлено', async () => {
   server((url, options) => (url === '/api/v1/profiles/5' && options?.method === 'PUT' ? respond(200, profile) : undefined))

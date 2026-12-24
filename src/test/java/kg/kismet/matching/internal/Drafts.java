@@ -55,6 +55,7 @@ final class Drafts {
 	static Side side(Map<String, Object> f, Map<Long, Answer> answers) {
 		var draft = new ProfileDraft("Имя", (Sex) f.get("sex"), LocalDate.of(1999, 1, 1), 170, 65, (Region) f.get("region"),
 				"район", Region.NARYN, Education.HIGHER, null, WorkField.IT, "работа", (Set<Language>) f.get("languages"),
+				kg.kismet.profile.PreferredLanguage.KYRGYZ,
 				(MaritalStatus) f.get("maritalStatus"), (Children) f.get("children"), (ReadyToMarry) f.get("readyToMarry"),
 				(FutureLiving) f.get("futureLiving"), (Set<LifeValue>) f.get("topValues"), (OwnMeans) f.get("ownMeans"),
 				(PartnerMeans) f.get("partnerMeans"), (Integer) f.get("partnerAgeFrom"), (Integer) f.get("partnerAgeTo"),

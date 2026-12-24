@@ -204,6 +204,8 @@ export interface ProfileFields {
   workField: string | null
   occupation: string | null
   languages: string[] | null
+  /** На каком языке удобнее общаться: RUSSIAN или KYRGYZ. Видят кандидаты и менеджер. */
+  preferredLanguage: string | null
   maritalStatus: string | null
   children: string | null
   readyToMarry: string | null
@@ -311,6 +313,7 @@ export interface CandidateProfile {
   maritalStatus: string | null
   children: string | null
   languages: string[] | null
+  preferredLanguage: string | null
   readyToMarry: string | null
   futureLiving: string | null
   topValues: string[] | null

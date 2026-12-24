@@ -389,6 +389,8 @@ class MatchingTests {
 		assertThat(seen).hasStatusOk().bodyJson().extractingPath("$.state").isEqualTo("READY");
 		var body = TestWorld.body(seen);
 		assertThat(body).contains("\"number\":" + manId).contains("\"percent\":");
+		// Язык общения кандидату виден: по нему человек решает, подходит ли ему собеседник
+		assertThat(body).contains("\"preferredLanguage\":\"KYRGYZ\"");
 		// Кандидату не уходит ни имя, ни вес, ни район, ни профессия, ни рассказ о себе
 		assertThat(body).doesNotContain("Азамат")
 			.doesNotContain("name")

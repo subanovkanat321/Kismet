@@ -104,7 +104,7 @@ public class Profiles {
 	private static PublicProfile.Candidate candidate(long profileId, ProfileDraft d, LocalDate today) {
 		return new PublicProfile.Candidate(profileId, d.sex(), Period.between(d.birthDate(), today).getYears(),
 				d.heightCm(), d.region(), d.birthRegion(), d.education(), d.workField(), d.maritalStatus(), d.children(),
-				d.languages(), d.readyToMarry(), d.futureLiving(), d.topValues());
+				d.languages(), d.preferredLanguage(), d.readyToMarry(), d.futureLiving(), d.topValues());
 	}
 
 	/** Скрыть или вернуть анкету в подбор по решению системы (пара дошла до сватовства, блокировка). */

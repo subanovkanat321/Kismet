@@ -16,7 +16,8 @@ public final class PublicProfile {
 	/** Кандидат: без имени, веса, фото; место и работа — в общих чертах. */
 	public record Candidate(long number, Sex sex, int age, Integer heightCm, Region region, Region birthRegion,
 			Education education, WorkField workField, MaritalStatus maritalStatus, Children children,
-			Set<Language> languages, ReadyToMarry readyToMarry, FutureLiving futureLiving, Set<LifeValue> topValues) {
+			Set<Language> languages, PreferredLanguage preferredLanguage, ReadyToMarry readyToMarry,
+			FutureLiving futureLiving, Set<LifeValue> topValues) {
 	}
 
 	/** После взаимного интереса: добавляются имя, вес, точное место и работа, рассказ о себе. */

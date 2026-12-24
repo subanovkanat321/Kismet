@@ -108,8 +108,8 @@ export function MatchBlock({ match, questionText }: { match: MatchCard; question
 }
 
 const generalFacts = [
-  'region', 'birthRegion', 'education', 'workField', 'maritalStatus', 'children', 'languages', 'readyToMarry',
-  'futureLiving', 'topValues',
+  'region', 'birthRegion', 'education', 'workField', 'maritalStatus', 'children', 'languages', 'preferredLanguage',
+  'readyToMarry', 'futureLiving', 'topValues',
 ] as const
 
 /** Сведения о кандидате: только то, что отдал сервер. Имени и фото у кандидата нет. */

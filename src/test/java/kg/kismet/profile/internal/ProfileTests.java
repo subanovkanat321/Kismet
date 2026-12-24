@@ -85,6 +85,38 @@ class ProfileTests {
 			.containsExactlyInAnyOrder("heightCm", "birthDate");
 	}
 
+	/**
+	 * Язык общения — один из двух. Третий язык в это поле не записать (человек может говорить и
+	 * по-турецки, но кандидату нужно знать, на русском или на кыргызском с ним разговаривать),
+	 * а без него анкету не отправить на проверку.
+	 */
+	@Test
+	void preferredLanguageIsOneOfTwoAndIsNeededToSubmit() {
+		var person = world.participant();
+		long id = world.newProfile(person);
+		var browser = person.browser();
+
+		assertThat(browser.put("/api/v1/profiles/" + id, "{\"preferredLanguage\":\"RUSSIAN\"}")).hasStatusOk()
+			.bodyJson()
+			.extractingPath("$.fields.preferredLanguage")
+			.isEqualTo("RUSSIAN");
+		assertThat(browser.put("/api/v1/profiles/" + id, "{\"preferredLanguage\":\"TURKISH\"}"))
+			.hasStatus(HttpStatus.BAD_REQUEST);
+		assertThat(browser.get("/api/v1/profiles/" + id)).hasStatusOk()
+			.bodyJson()
+			.extractingPath("$.fields.preferredLanguage")
+			.isEqualTo("RUSSIAN");
+
+		browser.put("/api/v1/consents/RELIGION", null);
+		var withoutLanguage = TestWorld.fullProfileJson(Sex.MALE).replace("\"preferredLanguage\":\"KYRGYZ\"", "\"preferredLanguage\":null");
+		assertThat(browser.put("/api/v1/profiles/" + id, withoutLanguage)).hasStatusOk();
+		assertThat(browser.get("/api/v1/profiles/" + id + "/missing")).hasStatusOk()
+			.bodyJson()
+			.extractingPath("$[?(@.code == 'required')].field")
+			.asArray()
+			.containsExactly("preferredLanguage");
+	}
+
 	@Test
 	void contactsInFreeTextAreHidden() {
 		var person = world.participant();

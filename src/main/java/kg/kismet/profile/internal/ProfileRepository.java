@@ -21,6 +21,7 @@ import kg.kismet.profile.Children;
 import kg.kismet.profile.Education;
 import kg.kismet.profile.FutureLiving;
 import kg.kismet.profile.Language;
+import kg.kismet.profile.PreferredLanguage;
 import kg.kismet.profile.LifeValue;
 import kg.kismet.profile.MaritalStatus;
 import kg.kismet.profile.OwnMeans;
@@ -144,6 +145,7 @@ public class ProfileRepository {
 				update profiles set name = :name, sex = :sex, birth_date = :birthDate, height_cm = :height, weight_kg = :weight,
 				    region = :region, district = :district, birth_region = :birthRegion, education = :education, school = :school,
 				    work_field = :workField, occupation = :occupation, languages = cast(:languages as text[]),
+				    preferred_language = :preferredLanguage,
 				    marital_status = :marital, children = :children, ready_to_marry = :ready, future_living = :future,
 				    top_values = cast(:topValues as text[]), own_means = :ownMeans, partner_means = :partnerMeans,
 				    partner_age_from = :ageFrom, partner_age_to = :ageTo, partner_marital = cast(:partnerMarital as text[]),
@@ -164,6 +166,7 @@ public class ProfileRepository {
 			.param("workField", name(d.workField()))
 			.param("occupation", d.occupation())
 			.param("languages", array(d.languages()))
+			.param("preferredLanguage", name(d.preferredLanguage()))
 			.param("marital", name(d.maritalStatus()))
 			.param("children", name(d.children()))
 			.param("ready", name(d.readyToMarry()))
@@ -396,7 +399,8 @@ public class ProfileRepository {
 				(Integer) rs.getObject("weight_kg"), one(Region.class, rs.getString("region")), rs.getString("district"),
 				one(Region.class, rs.getString("birth_region")), one(Education.class, rs.getString("education")),
 				rs.getString("school"), one(WorkField.class, rs.getString("work_field")), rs.getString("occupation"),
-				many(Language.class, rs, "languages"), one(MaritalStatus.class, rs.getString("marital_status")),
+				many(Language.class, rs, "languages"), one(PreferredLanguage.class, rs.getString("preferred_language")),
+				one(MaritalStatus.class, rs.getString("marital_status")),
 				one(Children.class, rs.getString("children")), one(ReadyToMarry.class, rs.getString("ready_to_marry")),
 				one(FutureLiving.class, rs.getString("future_living")), many(LifeValue.class, rs, "top_values"),
 				one(OwnMeans.class, rs.getString("own_means")), one(PartnerMeans.class, rs.getString("partner_means")),

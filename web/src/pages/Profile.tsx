@@ -303,6 +303,7 @@ export default function Profile() {
           <Choice name="workField" options={options.workField} {...common} />
           <Text name="occupation" {...common} />
           <Many name="languages" options={options.languages} {...matching} />
+          <Choice name="preferredLanguage" options={options.preferredLanguage} {...common} hint={texts.hints.preferredLanguage} />
         </Section>
         <Section number={4}>
           <Choice name="maritalStatus" options={options.maritalStatus} {...matching} />

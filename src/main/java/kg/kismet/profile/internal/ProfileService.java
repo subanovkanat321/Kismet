@@ -310,8 +310,8 @@ class ProfileService {
 	private static ProfileDraft scrubbed(ProfileDraft d) {
 		return new ProfileDraft(text(d.name()), d.sex(), d.birthDate(), d.heightCm(), d.weightKg(), d.region(),
 				text(d.district()), d.birthRegion(), d.education(), text(d.school()), d.workField(), text(d.occupation()),
-				d.languages(), d.maritalStatus(), d.children(), d.readyToMarry(), d.futureLiving(), d.topValues(),
-				d.ownMeans(), d.partnerMeans(), d.partnerAgeFrom(), d.partnerAgeTo(), d.partnerMarital(),
+				d.languages(), d.preferredLanguage(), d.maritalStatus(), d.children(), d.readyToMarry(), d.futureLiving(),
+				d.topValues(), d.ownMeans(), d.partnerMeans(), d.partnerAgeFrom(), d.partnerAgeTo(), d.partnerMarital(),
 				d.partnerWithChildren(), d.partnerReligionLevels(), d.partnerRegions(), text(d.about()), d.healthNote());
 	}
 
@@ -326,7 +326,7 @@ class ProfileService {
 			String health) {
 		return new ProfileDraft(d.name(), d.sex(), d.birthDate(), d.heightCm(), d.weightKg(), d.region(), d.district(),
 				d.birthRegion(), d.education(), d.school(), d.workField(), d.occupation(), d.languages(),
-				d.maritalStatus(), d.children(), d.readyToMarry(), d.futureLiving(), d.topValues(), d.ownMeans(),
+				d.preferredLanguage(), d.maritalStatus(), d.children(), d.readyToMarry(), d.futureLiving(), d.topValues(), d.ownMeans(),
 				d.partnerMeans(), d.partnerAgeFrom(), d.partnerAgeTo(), d.partnerMarital(), d.partnerWithChildren(),
 				religion, d.partnerRegions(), d.about(), health);
 	}

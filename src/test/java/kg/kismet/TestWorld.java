@@ -305,6 +305,7 @@ public class TestWorld {
 				{"name":"%s","sex":"%s","birthDate":"1998-05-20","heightCm":172,"weightKg":68,
 				 "region":"BISHKEK","district":"Свердловский район","birthRegion":"NARYN","education":"HIGHER",
 				 "school":"КНУ","workField":"IT","occupation":"Инженер","languages":["KYRGYZ","RUSSIAN"],
+				 "preferredLanguage":"KYRGYZ",
 				 "maritalStatus":"NEVER_MARRIED","children":"NONE","readyToMarry":"IN_6_MONTHS","futureLiving":"CITY",
 				 "topValues":["FAMILY","RELIGION","EDUCATION"],"ownMeans":"INCOME_NO_HOME","partnerMeans":"NOT_IMPORTANT",
 				 "partnerAgeFrom":20,"partnerAgeTo":35,"partnerMarital":["NEVER_MARRIED","DIVORCED"],

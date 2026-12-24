@@ -18,7 +18,7 @@ class ProfileRulesTests {
 	@Test
 	void emptyDraftIsValidButNotReadyToSubmit() {
 		assertThat(ProfileRules.invalid(ProfileDraft.empty(), TODAY)).isEmpty();
-		assertThat(ProfileRules.missing(ProfileDraft.empty())).hasSize(25)
+		assertThat(ProfileRules.missing(ProfileDraft.empty())).hasSize(26)
 			.contains(Map.of("field", "name", "code", "required"), Map.of("field", "topValues", "code", "exactly_three"))
 			// необязательные поля в списке не появляются
 			.noneMatch(error -> Set.of("school", "partnerRegions", "healthNote").contains(error.get("field")));
@@ -34,7 +34,7 @@ class ProfileRulesTests {
 	@Test
 	void rangesAndAgeOrder() {
 		var draft = new ProfileDraft(null, null, null, 90, 20, null, null, null, null, null, null, null, null, null, null,
-				null, null, Set.of(LifeValue.FAMILY, LifeValue.CAREER, LifeValue.HEALTH, LifeValue.WEALTH), null, null, 40, 30,
+				null, null, null, Set.of(LifeValue.FAMILY, LifeValue.CAREER, LifeValue.HEALTH, LifeValue.WEALTH), null, null, 40, 30,
 				null, null, null, null, "я".repeat(1001), null);
 
 		assertThat(ProfileRules.invalid(draft, TODAY)).extracting(error -> error.get("field") + ":" + error.get("code"))
@@ -44,7 +44,7 @@ class ProfileRulesTests {
 
 	private static ProfileDraft born(LocalDate date) {
 		return new ProfileDraft(null, null, date, null, null, null, null, null, null, null, null, null, null, null, null,
-				null, null, null, null, null, null, null, null, null, null, null, null, null);
+				null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 
 }

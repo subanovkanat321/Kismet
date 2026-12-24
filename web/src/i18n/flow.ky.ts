@@ -45,6 +45,7 @@ export const flowKy: FlowMessages = {
       maritalStatus: 'Үй-бүлөлүк абалы',
       children: 'Балдары',
       languages: 'Тилдери',
+      preferredLanguage: 'Сүйлөшүүгө ыңгайлуу тили',
       readyToMarry: 'Никеге даярдыгы',
       futureLiving: 'Кайда жашагысы келет',
       topValues: 'Жашоодогу эң негизгиси',

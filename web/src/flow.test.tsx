@@ -168,7 +168,10 @@ test('пока подбор пересчитывается, вместо кан�
 // каждая карточка: пять кандидатов — пять одинаковых запросов
 test('кандидаты и пары: вопросы теста запрашиваются один раз на страницу, а не на каждую карточку', async () => {
   const match = { percent: 82, similar: [{ section: 'CHARACTER', questionId: 22, item: null }], different: [], talkAbout: [], redFlags: [] }
-  const candidates = [12, 13, 14].map((number) => ({ profile: { number, sex: 'FEMALE', age: 27, heightCm: 165 }, match }))
+  const candidates = [12, 13, 14].map((number) => ({
+    profile: { number, sex: 'FEMALE', age: 27, heightCm: 165, preferredLanguage: number === 12 ? 'RUSSIAN' : 'KYRGYZ' },
+    match,
+  }))
   const pairs = [12, 13].map((otherNumber) => ({
     id: otherNumber,
     stage: 'CALLING',
@@ -196,6 +199,9 @@ test('кандидаты и пары: вопросы теста запрашив
   // Тему каждой из трёх карточек называет текст вопроса — значит, ответ дошёл до всех
   await waitFor(() => expect(screen.getAllByText('Я легко прощаю обиды')).toHaveLength(3))
   expect(requestsTo('/api/v1/profiles/5/questions', 'GET')).toHaveLength(1)
+  // На карточке видно, на каком языке кандидату удобнее общаться
+  const spoken = screen.getAllByText('Удобнее общаться').map((label) => label.parentElement?.textContent)
+  expect(spoken).toEqual(['Удобнее общатьсяРусский', 'Удобнее общатьсяКыргызский', 'Удобнее общатьсяКыргызский'])
   cleanup()
   fetchMock.mockClear()
 
