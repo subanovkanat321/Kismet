@@ -51,8 +51,8 @@ export default function InboxPage() {
       setPenalties(measures ?? [])
       if (messages.unread > 0) {
         await api.post('/api/v1/notifications/read')
-        // Число у слова «Сообщения» в меню больше не нужно
-        app?.refreshUnread()
+        // Число у слова «Сообщения» в меню больше не нужно: убираем его сами, сервер не спрашиваем
+        app?.clearUnread()
       }
     } catch (e) {
       setError(errorText(e))

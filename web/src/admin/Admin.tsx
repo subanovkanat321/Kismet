@@ -109,7 +109,6 @@ export default function Admin() {
     // Включив второй шаг, сервер закрывает все входы этого менеджера — спрашивать «кто я» незачем
     return (
       <TotpSetup
-        me={me}
         onDone={() => {
           session.forget()
           setMe(nobody)
@@ -385,10 +384,12 @@ function AdminLogin({ expired, onDone }: { expired: boolean; onDone: (me: AdminM
   )
 }
 
-function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
+function TotpSetup({ onDone }: { onDone: () => void }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
-  const [secret, setSecret] = useState<string>()
+  // Ключ и готовая ссылка для приложения с кодами (Google Authenticator и похожих). Ссылку
+  // собирает сервер: раньше её собирали и он, и эта страница — каждый со своей подписью
+  const [key, setKey] = useState<{ secret: string; uri: string }>()
   const [code, setCode] = useState('')
   const [error, setError] = useState<string>()
   const [done, setDone] = useState(false)
@@ -400,7 +401,7 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
   async function start() {
     setError(undefined)
     try {
-      setSecret((await api.post<{ secret: string }>('/api/admin/v1/auth/totp')).secret)
+      setKey(await api.post<{ secret: string; uri: string }>('/api/admin/v1/auth/totp'))
     } catch (e) {
       setError(errorText(e))
     }
@@ -432,9 +433,6 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
     )
   }
 
-  // Ссылка открывает приложение с кодами (Google Authenticator и похожие) и сама добавляет ключ
-  const appLink = secret && `otpauth://totp/Kismet:manager-${me.id}?secret=${secret}&issuer=Kismet`
-
   return (
     <Gate>
       <form className="card stack admin-gate-card" onSubmit={confirm}>
@@ -444,24 +442,25 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
         <h1>{t('admin.setupTitle')}</h1>
         <p className="note">{t('admin.setupLead')}</p>
         <h2 className="step-title">{t('adm.setupStep1')}</h2>
-        {!secret && (
+        {!key && (
           <button className="button deep" type="button" disabled={busy} onClick={() => void run(start)}>
             {t('admin.setupStart')}
           </button>
         )}
-        {secret && appLink && (
+        {key && (
           <>
             <p className="note">{t('adm.setupScan')}</p>
             <Suspense fallback={<Loading />}>
-              <QrCode text={appLink} label={t('adm.setupQr')} />
+              <QrCode text={key.uri} label={t('adm.setupQr')} />
             </Suspense>
             <p className="note">{t('adm.setupManual')}</p>
             <p className="secret">
               <span className="visually-hidden">{t('admin.setupKey')}: </span>
-              <code>{secret.match(/.{1,4}/g)?.join(' ')}</code>
-              <CopyButton text={secret} />
+              <code>{key.secret.match(/.{1,4}/g)?.join(' ')}</code>
+              <CopyButton text={key.secret} />
             </p>
-            <a className="button small" href={appLink}>
+            {/* Ссылка открывает приложение с кодами и сама добавляет в него ключ */}
+            <a className="button small" href={key.uri}>
               <Smartphone aria-hidden="true" />
               {t('adm.setupOpenApp')}
             </a>

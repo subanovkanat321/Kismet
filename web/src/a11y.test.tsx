@@ -31,7 +31,7 @@ function server(me: unknown, routes: Routes = () => undefined) {
     const own = routes(url, options)
     if (own) return own
     if (url === '/api/v1/auth/me') return respond(200, me)
-    if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 0 })
+    if (url === '/api/v1/notifications/unread') return respond(200, { unread: 0 })
     return respond(200, [])
   })
 }

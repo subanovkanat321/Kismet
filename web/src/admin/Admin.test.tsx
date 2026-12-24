@@ -545,9 +545,12 @@ test('второй шаг входа: ключ запрашивается оди
   fireEvent.click(start)
   fireEvent.click(start)
   await waitFor(() => expect(posts('/api/admin/v1/auth/totp')).toHaveLength(1))
-  await act(async () => key.answer(200, { secret: 'JBSWY3DPEHPK3PXP' }))
+  const uri = 'otpauth://totp/Kismet%3Amanager-2?secret=JBSWY3DPEHPK3PXP&issuer=Kismet'
+  await act(async () => key.answer(200, { secret: 'JBSWY3DPEHPK3PXP', uri }))
 
   expect(await screen.findByRole('img', { name: 'QR-код с ключом' })).toBeTruthy()
+  // Ссылку для приложения с кодами собирает сервер: страница показывает её как есть
+  expect(screen.getByRole('link', { name: 'Открыть в приложении с кодами' }).getAttribute('href')).toBe(uri)
   const code = screen.getByLabelText('Код из приложения')
   for (const typed of ['1', '12', '123', '1234', '12345', '123456']) fireEvent.change(code, { target: { value: typed } })
   expect(qrcode).toHaveBeenCalledTimes(1)

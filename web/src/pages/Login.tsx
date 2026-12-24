@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { api } from '../api'
+import { api, type Me } from '../api'
 import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
 import { ErrorText, Field, PasswordField, useErrorText } from '../ui'
@@ -21,7 +21,7 @@ export default function Login() {
   const errorText = useErrorText()
   const navigate = useNavigate()
   const location = useLocation()
-  const { refresh, expired } = useSession()
+  const { enter, expired } = useSession()
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
@@ -32,8 +32,8 @@ export default function Login() {
     setBusy(true)
     setError(undefined)
     try {
-      await api.post('/api/v1/auth/login', { phone, password })
-      await refresh()
+      // Кто вошёл, сервер говорит в ответе на вход: отдельный запрос «кто я» не нужен
+      await enter(await api.post<Me>('/api/v1/auth/login', { phone, password }))
       navigate(returnPath(location.state))
     } catch (e) {
       setError(errorText(e))

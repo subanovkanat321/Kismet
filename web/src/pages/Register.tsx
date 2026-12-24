@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, type ConsentText, type Purpose } from '../api'
+import { api, type ConsentText, type Me, type Purpose } from '../api'
 import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
 import { Check, ErrorText, Field, PasswordField, useErrorText, useOnMount } from '../ui'
@@ -10,7 +10,7 @@ export default function Register() {
   const { t, i18n } = useTranslation()
   const errorText = useErrorText()
   const navigate = useNavigate()
-  const { refresh } = useSession()
+  const { enter } = useSession()
 
   // Тексты согласий: undefined — ещё не загружены
   const [texts, setTexts] = useState<ConsentText[]>()
@@ -44,8 +44,9 @@ export default function Register() {
     setBusy(true)
     setError(undefined)
     try {
-      await api.post('/api/v1/auth/register', { inviteCode, phone, password, forRelative, adult, notMarried, consents })
-      await refresh()
+      const body = { inviteCode, phone, password, forRelative, adult, notMarried, consents }
+      // Регистрация сразу открывает вход, и кто вошёл, сервер говорит в том же ответе
+      await enter(await api.post<Me>('/api/v1/auth/register', body))
       navigate('/cabinet')
     } catch (e) {
       setError(errorText(e))

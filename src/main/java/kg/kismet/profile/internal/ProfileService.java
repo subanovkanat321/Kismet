@@ -183,7 +183,8 @@ class ProfileService {
 		}
 		if (meta.status() == ProfileStatus.APPROVED
 				&& (!Objects.equals(current.sex(), input.sex()) || !Objects.equals(current.birthDate(), input.birthDate()))) {
-			// После проверки пол и дату рождения меняет только менеджер
+			// После проверки пол и дата рождения не меняются: по ним менеджер сверял человека с селфи,
+			// от них зависит, кому анкета показана. Экрана, где их исправил бы менеджер, пока нет
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "profile.locked_field");
 		}
 		var errors = new ArrayList<>(ProfileRules.invalid(draft, LocalDate.now(clock)));

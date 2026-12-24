@@ -2,8 +2,19 @@ import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 import { CircleCheck, Lock } from 'lucide-react'
-import { api, type Question, type TestView } from '../api'
-import { EditsNote, editsLocked, ErrorText, Loading, PageHead, useConfirm, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import { api, type AnswerSaved, type Question, type TestView } from '../api'
+import {
+  EditsNote,
+  editsLocked,
+  ErrorText,
+  Loading,
+  PageHead,
+  useBusy,
+  useConfirm,
+  useErrorText,
+  useOnMount,
+  useProfileTexts,
+} from '../ui'
 
 interface Pending {
   value?: number
@@ -25,14 +36,36 @@ export default function Quiz() {
   const [failed, setFailed] = useState<{ id: number; text: string }>()
   // Человек уже согласился начать «день изменений»: пока сервер не ответил, второй раз не спрашиваем
   const editDayStarted = useRef(false)
+  const [consenting, whileConsenting] = useBusy()
+  // Ответы уходят на сервер по одному и в том порядке, в каком человек их дал. Отправленные
+  // разом, они могли бы дойти не по порядку: два быстрых нажатия на один вопрос сохранили бы
+  // первый выбор вместо второго, а счётчик «отвечено» показал бы число из более раннего ответа.
+  // Варианты на время отправки не выключаем: выключенный вариант теряет фокус, и человек,
+  // который отвечает с клавиатуры, оказался бы в начале страницы
+  const queue = useRef(Promise.resolve())
+  const inTurn = (job: () => Promise<void>) => (queue.current = queue.current.then(job).catch(() => undefined))
 
   const load = useCallback(async () => {
     try {
-      setTest(await api.get<TestView>(`/api/v1/profiles/${id}/questions`))
+      const loaded = await api.get<TestView>(`/api/v1/profiles/${id}/questions`)
+      setTest(loaded)
+      // Вопроса в списке больше нет — начатый по нему выбор забываем. Иначе, когда вопрос вернётся,
+      // прежний вариант стоял бы отмеченным, хотя ответ на сервере уже стёрт
+      const shown = new Set(loaded.items.map((item) => item.question.id))
+      setPending((all) => Object.fromEntries(Object.entries(all).filter(([key]) => shown.has(Number(key)))))
     } catch (e) {
       setError(errorText(e))
     }
   }, [id, errorText])
+
+  /**
+   * Сервер ответил на отправленный выбор (принял или отказал): на экране снова то, что сохранено.
+   * Если человек за это время выбрал другое, его новый выбор не трогаем — он уже стоит в очереди.
+   */
+  const settle = (questionId: number, sent: Pending) =>
+    setPending((all) =>
+      all[questionId] === sent ? Object.fromEntries(Object.entries(all).filter(([key]) => Number(key) !== questionId)) : all,
+    )
 
   useOnMount(() => void load())
 
@@ -56,27 +89,51 @@ export default function Quiz() {
     if (!complete) return
     setError(undefined)
     setFailed(undefined)
+    void inTurn(() => save(question, next))
+  }
+
+  async function save(question: Question, next: Pending) {
     try {
-      await api.put(`/api/v1/profiles/${id}/answers/${question.id}`, {
+      const saved = await api.put<AnswerSaved | undefined>(`/api/v1/profiles/${id}/answers/${question.id}`, {
         value: next.value,
         importance: question.asksImportance ? next.importance : null,
       })
-      // Ответ мог открыть или скрыть другие вопросы — список берём заново
-      await load()
+      // Счётчики прислал сервер, сам ответ мы знаем — тест заново не загружаем.
+      // Раньше каждый ответ стоил двух запросов, и второй скачивал весь тест
+      const answer = { value: next.value as number, importance: question.asksImportance ? (next.importance ?? null) : null }
+      setTest(
+        (before) =>
+          before && {
+            ...before,
+            ...(saved && { total: saved.total, answered: saved.answered, edits: saved.edits }),
+            items: before.items.map((item) => (item.question.id === question.id ? { ...item, answer } : item)),
+          },
+      )
+      // Ответ открыл или скрыл другие вопросы — список берём заново. Так же поступаем, если
+      // сервер счётчиков не прислал: лишний запрос лучше неверного числа на экране
+      if (!saved || saved.listChanged) await load()
+      // Прежний отказ по этому вопросу больше не к месту
+      setFailed((before) => (before?.id === question.id ? undefined : before))
     } catch (e) {
-      // Выбор на экране возвращаем к сохранённому: иначе казалось бы, что ответ принят
-      setPending((all) => Object.fromEntries(Object.entries(all).filter(([key]) => Number(key) !== question.id)))
       setFailed({ id: question.id, text: errorText(e) })
     }
+    // И после отказа тоже: выбор на экране возвращается к сохранённому, иначе казалось бы, что ответ принят
+    settle(question.id, next)
   }
 
-  async function giveReligionConsent() {
-    try {
-      await api.put('/api/v1/consents/RELIGION')
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
+  function giveReligionConsent() {
+    void whileConsenting(() =>
+      // В той же очереди, что и ответы: список вопросов меняется строго по порядку
+      inTurn(async () => {
+        setError(undefined)
+        try {
+          await api.put('/api/v1/consents/RELIGION')
+          await load()
+        } catch (e) {
+          setError(errorText(e))
+        }
+      }),
+    )
   }
 
   const sections = [...new Set(test.items.map((item) => item.question.section))]
@@ -108,7 +165,7 @@ export default function Quiz() {
               <strong>{texts.quiz.sections.RELIGION}</strong>
               <p className="note">{t('profile.quiz.religionConsent')}</p>
             </div>
-            <button className="button small" type="button" onClick={() => void giveReligionConsent()}>
+            <button className="button small" type="button" disabled={consenting} onClick={giveReligionConsent}>
               {t('profile.giveConsent')}
             </button>
           </div>

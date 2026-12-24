@@ -41,6 +41,7 @@ function server(routes: Routes) {
     if (own) return own
     if (url === '/api/v1/auth/me') return respond(200, participant)
     if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 0 })
+    if (url === '/api/v1/notifications/unread') return respond(200, { unread: 0 })
     if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
     return respond(200, [])
   })

@@ -267,6 +267,16 @@ export interface TestView {
   edits: EditsState | null
 }
 
+/** Что сервер отвечает на сохранённый ответ теста. Этого хватает, чтобы не загружать тест заново. */
+export interface AnswerSaved {
+  total: number
+  answered: number
+  /** Ответ открыл или скрыл зависимые вопросы: список нужно взять заново. */
+  listChanged: boolean
+  /** Как в TestView. */
+  edits: EditsState | null
+}
+
 export interface PhotoItem {
   id: number
   selfie: boolean

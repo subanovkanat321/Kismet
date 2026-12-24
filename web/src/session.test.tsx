@@ -28,7 +28,7 @@ function server(routes: Routes) {
   fetchMock.mockImplementation((url: string, options?: RequestInit) => {
     const own = routes(url, options)
     if (own) return own
-    if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 0 })
+    if (url === '/api/v1/notifications/unread') return respond(200, { unread: 0 })
     return respond(200, [])
   })
 }
@@ -75,14 +75,34 @@ test('сервер не ответил, кто вошёл: кабинет не �
   expect(window.location.pathname).toBe('/cabinet')
 })
 
-test('после входа сервер не ответил, кто вошёл: в кабинете ошибка и «Повторить», а не снова форма входа', async () => {
+test('кто вошёл, сервер говорит в ответе на вход: кабинет открывается, даже если на «кто я» он уже не отвечает', async () => {
+  let online = true
+  server((url) => {
+    if (url === '/api/v1/auth/login') {
+      online = false
+      return respond(200, participant)
+    }
+    if (url === '/api/v1/auth/me') return online ? respond(200, nobody) : offline()
+    return undefined
+  })
+  open('/login')
+  signIn()
+
+  // Раньше после входа уходил ещё один запрос «кто я», и без ответа на него кабинет не открывался
+  expect(await screen.findByRole('heading', { name: 'Заполните анкету' })).toBeTruthy()
+  expect(window.location.pathname).toBe('/cabinet')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+// Такого ответа сервер давать не должен, но если он пришёл, сайт спрашивает «кто я», как раньше
+test('в ответе на вход не сказано, кто вошёл, и на «кто я» сервер не отвечает: в кабинете ошибка и «Повторить», а не снова форма входа', async () => {
   let loggedIn = false
   let online = true
   server((url) => {
     if (url === '/api/v1/auth/login') {
       loggedIn = true
       online = false
-      return respond(200, participant)
+      return respond(204)
     }
     if (url === '/api/v1/auth/me') return online ? respond(200, loggedIn ? participant : nobody) : offline()
     return undefined

@@ -20,6 +20,12 @@ interface Session {
   /** Спросить сервер заново. Ошибку не бросает: она остаётся в поле error. */
   refresh: () => Promise<void>
   /**
+   * Человек только что вошёл или зарегистрировался. Кто он, сервер говорит в том же ответе:
+   * запоминаем это и «кто я» второй раз не спрашиваем. Ответа без роли быть не должно; если он
+   * всё же пришёл, спрашиваем сервер, как раньше.
+   */
+  enter: (me: Me | undefined) => Promise<void>
+  /**
    * Выйти. Если запрос не прошёл, бросает ошибку и человек остаётся вошедшим: экран должен об этом
    * сказать. leave — куда увести человека после выхода, см. forget.
    */
@@ -65,6 +71,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const enter = useCallback(
+    async (me: Me | undefined) => {
+      if (!me?.role) return refresh()
+      // Вопрос «кто я», который ещё в пути, задан до входа: его ответ уже не нужен
+      asked.current++
+      setKnown({ me, error: null, expired: false })
+    },
+    [refresh],
+  )
+
   const forget = useCallback((leave?: () => void) => {
     asked.current++
     // Переход на другую страницу React Router проводит как «несрочное» обновление (transition),
@@ -102,7 +118,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [],
   )
 
-  return <SessionContext.Provider value={{ ...known, refresh, logout, forget }}>{children}</SessionContext.Provider>
+  return <SessionContext.Provider value={{ ...known, refresh, enter, logout, forget }}>{children}</SessionContext.Provider>
 }
 
 export function useSession(): Session {

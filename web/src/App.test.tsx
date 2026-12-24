@@ -116,7 +116,7 @@ test('регистрация отправляет согласие и ведёт
     }
     if (url === '/api/v1/auth/me') return respond(200, registered ? participant : nobody)
     if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
-    if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 0 })
+    if (url === '/api/v1/notifications/unread') return respond(200, { unread: 0 })
     return respond(200, [])
   })
 
@@ -231,7 +231,7 @@ test('согласие отзывается только после подтве
     if (url === '/api/v1/auth/me') return respond(200, participant)
     if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
     if (url === '/api/v1/consents') return respond(200, given.map((purpose) => ({ purpose })))
-    if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 2 })
+    if (url === '/api/v1/notifications/unread') return respond(200, { unread: 2 })
     if (url === '/api/v1/consents/RELIGION' && options?.method === 'DELETE') {
       given = ['PROFILE']
       return respond(204)
@@ -263,7 +263,7 @@ test('согласие отзывается только после подтве
 test('число непрочитанных сообщений видно в меню', async () => {
   fetchMock.mockImplementation((url: string) => {
     if (url === '/api/v1/auth/me') return respond(200, participant)
-    if (url === '/api/v1/notifications') return respond(200, { items: [], unread: 2 })
+    if (url === '/api/v1/notifications/unread') return respond(200, { unread: 2 })
     if (url === '/api/v1/consents/texts') return respond(200, consentTexts)
     return respond(200, [])
   })

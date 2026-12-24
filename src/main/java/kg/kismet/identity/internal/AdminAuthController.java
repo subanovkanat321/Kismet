@@ -103,13 +103,17 @@ class AdminAuthController {
 		return new Me(user.id(), user.role(), user.managesSex(), !confirmed);
 	}
 
-	/** Новый секрет для приложения с кодами. Показывается один раз, пока не подтверждён кодом — не действует. */
+	/**
+	 * Новый секрет для приложения с кодами. Показывается один раз, пока не подтверждён кодом — не действует.
+	 * Вместе с секретом отдаём готовую ссылку для приложения: страница рисует из неё QR-код и сама
+	 * ссылку не собирает. Подпись в приложении — «Kismet (manager-12)»: номер, а не телефон.
+	 */
 	@PostMapping("/totp")
 	TotpSecret startTotp(@AuthenticationPrincipal CurrentUser user) {
 		var secret = Totp.newSecret();
 		users.setTotp(user.id(), protection.seal(secret, UserRepository.totpContext(user.id())), false);
-		var uri = "otpauth://totp/" + URLEncoder.encode("Kismet:" + user.id(), StandardCharsets.UTF_8) + "?secret="
-				+ secret + "&issuer=Kismet";
+		var uri = "otpauth://totp/" + URLEncoder.encode("Kismet:manager-" + user.id(), StandardCharsets.UTF_8)
+				+ "?secret=" + secret + "&issuer=Kismet";
 		return new TotpSecret(secret, uri);
 	}
 

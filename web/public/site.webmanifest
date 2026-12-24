@@ -3,7 +3,7 @@
   "short_name": "Kismet",
   "description": "Знакомства для брака",
   "lang": "ru",
-  "start_url": "/",
+  "start_url": "/cabinet",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",

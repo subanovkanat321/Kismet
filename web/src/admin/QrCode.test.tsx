@@ -29,7 +29,9 @@ test('QR-код не загрузился: второй шаг входа всё
   fetchMock.mockImplementation((url: string, options?: RequestInit) => {
     if (url === '/api/admin/v1/auth/me') return respond(200, { id: 2, role: 'MANAGER', managesSex: 'FEMALE', totpSetupRequired: true })
     if (url === '/api/v1/auth/me') return respond(200, { id: null, role: null, mustChangePassword: false })
-    if (url === '/api/admin/v1/auth/totp' && options?.method === 'POST') return respond(200, { secret: 'JBSWY3DPEHPK3PXP' })
+    if (url === '/api/admin/v1/auth/totp' && options?.method === 'POST') {
+      return respond(200, { secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/Kismet%3Amanager-2?secret=JBSWY3DPEHPK3PXP&issuer=Kismet' })
+    }
     return respond(200, [])
   })
   window.history.pushState({}, '', '/admin')

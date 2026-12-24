@@ -277,6 +277,9 @@ class IdentityTests {
 		var setup = browser.post("/api/admin/v1/auth/totp", null);
 		assertThat(setup).hasStatusOk();
 		var secret = jsonField(setup.getResponse(), "secret");
+		// Ссылка для приложения с кодами: из неё страница рисует QR-код. В подписи номер, а не телефон
+		assertThat(jsonField(setup.getResponse(), "uri"))
+			.isEqualTo("otpauth://totp/Kismet%3Amanager-" + chiefId + "?secret=" + secret + "&issuer=Kismet");
 		assertThat(browser.post("/api/admin/v1/auth/totp/confirm", "{\"code\":\"000000\"}"))
 			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
 		assertThat(browser.post("/api/admin/v1/auth/totp/confirm", "{\"code\":\"" + code(secret) + "\"}"))
