@@ -65,14 +65,21 @@ class PairLifecycle implements PairCloser {
 		interests.expirePendingOf(profileId);
 	}
 
-	/** Раз в минуту: закрыть интересы без ответа за 14 дней и вернуть из паузы пары, чей срок вышел. */
+	/**
+	 * Раз в минуту: закрыть интересы без ответа за 14 дней и пары, где за 14 дней двое так и не
+	 * обменялись телефонами. Имя и фото в такой паре снова закрываются, причина людям не называется.
+	 */
 	@Scheduled(fixedDelay = 60_000, initialDelay = 45_000)
 	@Transactional
 	void sweep() {
 		var now = OffsetDateTime.now(clock);
 		interests.expire(now);
-		for (long pairId : pairs.resumePaused(now, now.plus(PairingService.CALL_PERIOD))) {
-			pairs.addEvent(pairId, null, "RESUMED", null, now);
+		for (var late : pairs.findUndecided(now)) {
+			// Перечитываем под блокировкой: за это мгновение второй человек мог дать согласие, и тогда
+			// телефоны уже открыты — такую пару по сроку закрывать нельзя
+			pairs.findForUpdate(late.id())
+				.filter(pair -> pair.stage() == PairStage.MUTUAL && !pair.decideBy().isAfter(now))
+				.ifPresent(pair -> close(pair, null, "EXPIRED"));
 		}
 	}
 

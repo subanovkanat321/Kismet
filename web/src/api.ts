@@ -336,7 +336,11 @@ export interface CandidatesView {
   candidates: { profile: CandidateProfile; match: MatchCard }[]
 }
 
-export type PairStage = 'CALLING' | 'PAUSED' | 'ESCALATED' | 'INTRODUCED' | 'ENGAGED' | 'CLOSED'
+/**
+ * MUTUAL — взаимный интерес, каждый сам решает, обмениваться ли телефонами; ESCALATED — человек сообщил,
+ * что на него давят (эту стадию видит только он сам); INTRODUCED — телефоны открыты.
+ */
+export type PairStage = 'MUTUAL' | 'ESCALATED' | 'INTRODUCED' | 'ENGAGED' | 'CLOSED'
 
 export interface PairView {
   id: number
@@ -349,6 +353,15 @@ export interface PairView {
   companionPhone: string | null
   askMet: boolean
   myMetAnswer: 'YES' | 'NO' | 'NOT_YET' | null
+  /** До какого времени нужно обменяться телефонами; позже пара закроется сама. */
+  decideBy: string | null
+  /** Я согласился обменяться телефонами. Согласился ли второй человек, сервер не говорит. */
+  agreed: boolean
+  /** Я позвал менеджера на помощь. */
+  helpAsked: boolean
+  /** Отметка «мы договорились о сватовстве или никахе»: моя и второго человека. */
+  engagedByMe: boolean
+  engagedByOther: boolean
 }
 
 /** Прежняя мера в карточке жалобы: без текста обжалования — он менеджеру не нужен. */

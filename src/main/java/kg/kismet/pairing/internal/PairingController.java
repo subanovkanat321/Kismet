@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,20 +26,25 @@ class PairingController {
 
 	private final PairingService pairing;
 
-	private final CallService calls;
+	private final HelpService help;
 
-	PairingController(PairingService pairing, CallService calls) {
+	PairingController(PairingService pairing, HelpService help) {
 		this.pairing = pairing;
-		this.calls = calls;
+		this.help = help;
 	}
 
 	record MetRequest(@NotNull @Pattern(regexp = "YES|NO|NOT_YET") String answer) {
 	}
 
-	record CallRequest(Sex side, @NotNull CallService.Outcome outcome, String companionPhone, @Size(max = 500) String note) {
+	/** @param companionPhone телефон родственника, который участвует в знакомстве; можно не давать */
+	record PhonesRequest(@Size(max = 30) String companionPhone) {
 	}
 
-	record FollowupRequest(@NotNull CallService.Followup outcome, @Size(max = 500) String note) {
+	/** @param pressure «на меня давят»: дело сразу уходит главному менеджеру */
+	record HelpRequest(boolean pressure) {
+	}
+
+	record HelpOutcome(Sex side, @NotNull HelpService.Outcome outcome, @Size(max = 500) String note) {
 	}
 
 	record ResolveRequest(boolean resume) {
@@ -79,36 +85,70 @@ class PairingController {
 		pairing.met(user, pairId, body.answer());
 	}
 
+	/** «Обменяться телефонами»: моё согласие. Телефоны открываются, когда согласие дали оба. */
+	@PostMapping("/api/v1/pairs/{pairId}/phones")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void agree(@AuthenticationPrincipal CurrentUser user, @PathVariable long pairId,
+			@Valid @RequestBody(required = false) PhonesRequest body) {
+		pairing.agree(user, pairId, body == null ? null : body.companionPhone());
+	}
+
+	@DeleteMapping("/api/v1/pairs/{pairId}/phones")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void disagree(@AuthenticationPrincipal CurrentUser user, @PathVariable long pairId) {
+		pairing.disagree(user, pairId);
+	}
+
+	@PostMapping("/api/v1/pairs/{pairId}/help")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void askHelp(@AuthenticationPrincipal CurrentUser user, @PathVariable long pairId,
+			@RequestBody(required = false) HelpRequest body) {
+		pairing.askHelp(user, pairId, body != null && body.pressure());
+	}
+
+	@DeleteMapping("/api/v1/pairs/{pairId}/help")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void cancelHelp(@AuthenticationPrincipal CurrentUser user, @PathVariable long pairId) {
+		pairing.cancelHelp(user, pairId);
+	}
+
+	/** «Мы договорились о сватовстве или никахе»: моя отметка. Пара меняется, когда отметили оба. */
+	@PostMapping("/api/v1/pairs/{pairId}/engaged")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void engaged(@AuthenticationPrincipal CurrentUser user, @PathVariable long pairId) {
+		pairing.engaged(user, pairId);
+	}
+
+	@DeleteMapping("/api/v1/pairs/{pairId}/engaged")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void notEngaged(@AuthenticationPrincipal CurrentUser user, @PathVariable long pairId) {
+		pairing.notEngaged(user, pairId);
+	}
+
 	// ───────────── Менеджер ─────────────
 
 	@GetMapping("/api/admin/v1/pairs")
-	List<CallService.Task> tasks(@AuthenticationPrincipal CurrentUser manager) {
-		return calls.tasks(manager);
+	List<HelpService.Task> tasks(@AuthenticationPrincipal CurrentUser manager) {
+		return help.tasks(manager);
 	}
 
 	@GetMapping("/api/admin/v1/pairs/{pairId}")
-	CallService.Detail open(@AuthenticationPrincipal CurrentUser manager, @PathVariable long pairId,
+	HelpService.Detail open(@AuthenticationPrincipal CurrentUser manager, @PathVariable long pairId,
 			@RequestParam(required = false) Sex side) {
-		return calls.open(manager, pairId, side);
+		return help.open(manager, pairId, side);
 	}
 
-	@PostMapping("/api/admin/v1/pairs/{pairId}/calls")
+	/** Итог звонка человеку, который попросил помочь. */
+	@PostMapping("/api/admin/v1/pairs/{pairId}/help")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void call(@AuthenticationPrincipal CurrentUser manager, @PathVariable long pairId, @Valid @RequestBody CallRequest body) {
-		calls.record(manager, pairId, body.side(), body.outcome(), body.companionPhone(), body.note());
-	}
-
-	@PostMapping("/api/admin/v1/pairs/{pairId}/followup")
-	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void followup(@AuthenticationPrincipal CurrentUser manager, @PathVariable long pairId,
-			@Valid @RequestBody FollowupRequest body) {
-		calls.followup(manager, pairId, body.outcome(), body.note());
+	void helped(@AuthenticationPrincipal CurrentUser manager, @PathVariable long pairId, @Valid @RequestBody HelpOutcome body) {
+		help.record(manager, pairId, body.side(), body.outcome(), body.note());
 	}
 
 	@PostMapping("/api/admin/v1/pairs/{pairId}/resolve")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void resolve(@AuthenticationPrincipal CurrentUser chief, @PathVariable long pairId, @RequestBody ResolveRequest body) {
-		calls.resolve(chief, pairId, body.resume());
+		help.resolve(chief, pairId, body.resume());
 	}
 
 }

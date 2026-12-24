@@ -546,10 +546,11 @@ class ModerationTests {
 	 */
 	@Test
 	void overdueMetricsFollowApplicationClock() {
-		// звонок паре — срок 3 дня
-		var calling = world.couple();
-		world.pair(calling[0], calling[1]);
-		// жалоба — срок 24 часа (пара при жалобе закрывается, поэтому для звонка выше — другая пара)
+		// просьба о помощи менеджера — срок 24 часа
+		var asking = world.couple();
+		long askingPair = world.pair(asking[0], asking[1]);
+		asking[1].browser().post("/api/v1/pairs/" + askingPair + "/help", null);
+		// жалоба — срок 24 часа (пара при жалобе закрывается, поэтому для просьбы выше — другая пара)
 		var couple = world.couple();
 		world.pair(couple[0], couple[1]);
 		couple[1].browser().post("/api/v1/reports", "{\"profileNumber\":" + world.profileOf(couple[0]) + ",\"reason\":\"FAKE\"}");
@@ -560,7 +561,7 @@ class ModerationTests {
 		clock.advance(Duration.ofDays(3).plusMinutes(1));
 
 		var after = world.chief().browser().get("/api/admin/v1/metrics");
-		for (var metric : List.of("callsOverdue", "reportsOverdue", "reviewsOverdue")) {
+		for (var metric : List.of("helpOverdue", "reportsOverdue", "reviewsOverdue")) {
 			assertThat(TestWorld.number(after, metric)).as(metric).isGreaterThan(TestWorld.number(before, metric));
 		}
 	}

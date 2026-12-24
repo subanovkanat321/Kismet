@@ -116,7 +116,9 @@ test('в меню и на первой странице видно, скольк
 
   const work = within(screen.getByRole('region', { name: 'Дела' }))
   expect(work.getByRole('link', { name: /Анкеты на проверке/ }).textContent).toContain('срок вышел: 1')
-  expect(work.getByRole('link', { name: /Звонки по парам/ }).textContent).toContain('все в срок')
+  expect(work.getByRole('link', { name: /Просьбы о помощи/ }).textContent).toContain('все в срок')
+  // Обязательных звонков парам больше нет: в меню раздел называется по тому, что в нём осталось
+  expect(within(menu).getByRole('link', { name: /Помощь парам/ }).getAttribute('href')).toBe('/admin/pairs')
   expect(work.getByRole('link', { name: /^Жалобы/ }).textContent).toContain('дел нет')
 })
 
@@ -587,18 +589,17 @@ test('номер анкеты в адресе сменился на той же 
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Анкета №10')
 })
 
-const call = (pairId: number, profileNumber: number) => ({
+const call = (pairId: number, profileNumber: number, more: Record<string, unknown> = {}) => ({
   pairId,
-  stage: 'CALLING',
-  task: 'CALL',
+  stage: 'MUTUAL',
+  task: 'HELP',
   side: 'FEMALE',
   profileNumber,
   otherProfileNumber: 30,
-  consent: null,
   attempts: 0,
   dueAt: '2099-01-01T10:00:00Z',
   overdue: false,
-  afterPause: false,
+  ...more,
 })
 
 // Каждое открытие дела сервер пишет в журнал, а ответы приходят не по порядку
@@ -625,12 +626,79 @@ test('дело пары: двойное нажатие «Открыть» — о
   const flags = [{ section: 'FAMILY', questionId: null, item: 'brandNewItem' }]
   await act(async () => second.answer(200, { task: call(2, 22), name: 'Бегимай', phone: '+996700000002', relativeStarted: false, redFlags: flags }))
   expect(await screen.findByText('Бегимай')).toBeTruthy()
-  expect(screen.getByText('Предложите обсудить заранее: Семья')).toBeTruthy()
+  expect(screen.getByText('В этих темах двое расходятся сильнее всего: Семья')).toBeTruthy()
 
   // Ответ на первое дело пришёл позже: на экране остаётся второе
   await act(async () => first.answer(200, { task: call(1, 21), name: 'Айжана', phone: '+996700000001', relativeStarted: false, redFlags: [] }))
   expect(screen.getByText('Бегимай')).toBeTruthy()
   expect(screen.queryByText('Айжана')).toBeNull()
+})
+
+/** Открыть единственное дело в списке: сервер отдаёт имя и телефон человека своей стороны. */
+async function openTask(task: ReturnType<typeof call>) {
+  server['/api/admin/v1/pairs'] = [task]
+  server[`/api/admin/v1/pairs/${task.pairId}?side=FEMALE`] = { task, name: 'Айжана', phone: '+996700000001', relativeStarted: false, redFlags: [] }
+  open('/admin/pairs')
+  fireEvent.click(await screen.findByRole('button', { name: 'Открыть' }))
+  return (await screen.findByText('Айжана')).closest('li') as HTMLElement
+}
+
+// Знакомятся люди сами. Менеджер звонит только тому, кто его позвал, и согласия на телефон не записывает
+test('просьба о помощи: менеджер звонит человеку и записывает итог с заметкой', async () => {
+  const row = await openTask(call(4, 21, { attempts: 2 }))
+
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Помощь парам')
+  expect(within(row).getByText('Позвонить: Пара №4 · анкета №21 (девушка)')).toBeTruthy()
+  expect(within(row).getByText('не дозвонились: 2')).toBeTruthy()
+  expect(within(row).getByRole('link', { name: '+996 700 000 001' }).getAttribute('href')).toBe('tel:+996700000001')
+  expect(within(row).getByText(/Человек сам попросил позвонить/)).toBeTruthy()
+  // Итогов три, и среди них нет «согласен» и «не согласен»: это решает сам человек кнопкой на сайте
+  const outcomes = within(within(row).getByRole('group', { name: 'Итог звонка' })).getAllByRole('button')
+  expect(outcomes.map((button) => button.textContent)).toEqual(['Поговорили', 'Не ответил(а)', 'Давление или страх'])
+  expect(within(row).queryByLabelText(/Телефон родственника/)).toBeNull()
+
+  fireEvent.change(within(row).getByLabelText('Заметка'), { target: { value: 'обсудили встречу' } })
+  fireEvent.click(within(row).getByRole('button', { name: 'Поговорили' }))
+
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/help')).toEqual([{ side: 'FEMALE', outcome: 'DONE', note: 'обсудили встречу' }]))
+})
+
+test('просьба о помощи после обмена телефонами: «давление» менеджер уже не записывает', async () => {
+  const row = await openTask(call(4, 21, { stage: 'INTRODUCED' }))
+
+  const outcomes = within(within(row).getByRole('group', { name: 'Итог звонка' })).getAllByRole('button')
+  expect(outcomes.map((button) => button.textContent)).toEqual(['Поговорили', 'Не ответил(а)'])
+})
+
+test('сообщение о давлении: главный менеджер звонит человеку и решает — вернуть пару или закрыть', async () => {
+  const row = await openTask(call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED' }))
+
+  expect(within(row).getByText('Сообщение о давлении: Пара №4 · анкета №21 (девушка)')).toBeTruthy()
+  expect(within(row).getByText(/Второй человек о сообщении не знает — не говорите ему/)).toBeTruthy()
+  // Итог звонка здесь не записывают: дело закрывает решение
+  expect(within(row).queryByRole('group', { name: 'Итог звонка' })).toBeNull()
+  const decision = within(within(row).getByRole('group', { name: 'Решение главного менеджера' }))
+
+  fireEvent.click(decision.getByRole('button', { name: 'Вернуть пару' }))
+
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([{ resume: true }]))
+})
+
+test('сообщение о давлении: пару закрывают только после подтверждения — вернуть её нельзя', async () => {
+  const row = await openTask(call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED' }))
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Закрыть пару' }))
+  let dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText(/Вернуть её будет нельзя/)).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([])
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Закрыть пару' }))
+  dialog = await screen.findByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть пару' }))
+
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([{ resume: false }]))
 })
 
 test('срок кода приглашения: по-русски «до даты», по-киргизски слово стоит после даты', async () => {

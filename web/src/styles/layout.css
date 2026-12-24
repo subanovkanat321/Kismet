@@ -395,10 +395,16 @@ main {
   text-decoration: underline;
 }
 
+/* Телефон: два списка ссылок стоят рядом, а не друг под другом — подвал короче на треть */
 .footer-grid {
   display: grid;
-  gap: 2rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2rem 1.5rem;
   padding-block: 4.25rem 2rem;
+}
+
+.footer-about {
+  grid-column: 1 / -1;
 }
 
 .footer-grid .brand {
@@ -456,6 +462,10 @@ main {
   .footer-grid {
     grid-template-columns: 2fr 1fr 1fr;
   }
+
+  .footer-about {
+    grid-column: auto;
+  }
 }
 
 /* ── Оболочка кабинета ─────────────────────────────────── */
@@ -506,6 +516,18 @@ main {
   .app-main > .container > :nth-child(n + 4),
   .admin-main > :nth-child(n + 4) {
     animation-delay: 210ms;
+  }
+
+  /* Открытые страницы — вход, регистрация, заявка, правила, помощь — открываются так же мягко, но
+     без прозрачности: колонка с текстом видна с первого кадра и только чуть поднимается на место.
+     С прозрачностью браузер считал бы главный текст показанным лишь после движения: на медленном
+     телефоне это 2,1 с вместо 0,9 с (замер Lighthouse). Движется колонка целиком — один слой, а
+     не десятки абзацев по отдельности. Тёмная панель рядом с формой стоит на месте: на входе,
+     регистрации и заявке она одна и та же. У главной своё движение (landing.css): там `.band`
+     не единственный, и это правило её не задевает. */
+  .auth-form > div,
+  #main > .band:only-child > .container {
+    animation: rise 0.55s var(--ease-out) backwards;
   }
 }
 
@@ -691,7 +713,7 @@ main {
   color: var(--ink-2);
 }
 
-/* Картина рядом с формой: небо и горы в цветах оформления (см. scene.css) и мысль сервиса */
+/* Панель рядом с формой: тёмный фон со светом и орбитами (см. scene.css) и строка о сервисе */
 .auth-art {
   position: relative;
   display: none;
@@ -702,7 +724,7 @@ main {
   border-radius: var(--r-panel);
 }
 
-/* Затемнение сверху: белый текст читается на любом участке неба */
+/* Затемнение сверху: белый текст читается и там, где фон светлее */
 .auth-art::after {
   position: absolute;
   inset: 0;

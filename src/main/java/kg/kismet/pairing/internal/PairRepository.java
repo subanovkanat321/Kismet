@@ -15,14 +15,27 @@ import kg.kismet.shared.Sex;
 @Repository
 public class PairRepository {
 
-	/** Состояние одной стороны пары. */
-	public record SideState(String consent, int attempts, OffsetDateTime nextCallAt, String companionSealed, String met) {
+	/**
+	 * Состояние одной стороны пары.
+	 *
+	 * @param consent «YES» — человек согласился обменяться телефонами; пусто — ещё нет
+	 * @param attempts сколько раз менеджер не дозвонился по просьбе о помощи
+	 * @param helpAt когда человек попросил менеджера помочь; пусто — не просил
+	 * @param pressureAt когда человек сообщил, что на него давят; пусто — не сообщал
+	 * @param engagedAt когда человек отметил «мы договорились о сватовстве или никахе»
+	 */
+	public record SideState(String consent, int attempts, String companionSealed, String met, OffsetDateTime helpAt,
+			OffsetDateTime pressureAt, OffsetDateTime engagedAt) {
+
+		public boolean agreed() {
+			return "YES".equals(consent);
+		}
+
 	}
 
+	/** @param decideBy до какого времени двоим нужно обменяться телефонами: позже пара закрывается сама */
 	public record Pair(long id, long maleProfileId, long femaleProfileId, PairStage stage, OffsetDateTime createdAt,
-			OffsetDateTime callDueAt, OffsetDateTime pausedUntil, boolean resumedAfterPause, OffsetDateTime introducedAt,
-			OffsetDateTime followup7At, OffsetDateTime followup30At, String closedReason, SideState male,
-			SideState female) {
+			OffsetDateTime decideBy, OffsetDateTime introducedAt, String closedReason, SideState male, SideState female) {
 
 		public long other(long profileId) {
 			return profileId == maleProfileId ? femaleProfileId : maleProfileId;
@@ -42,20 +55,26 @@ public class PairRepository {
 
 	}
 
+	/**
+	 * За сколько менеджер должен позвонить человеку, который попросил помочь. Срок стоит здесь, рядом
+	 * с запросом показателей: «просрочено» в списке дел и в показателях обязано считаться одинаково.
+	 */
+	public static final java.time.Duration HELP_PERIOD = java.time.Duration.ofHours(24);
+
 	private final JdbcClient jdbc;
 
 	PairRepository(JdbcClient jdbc) {
 		this.jdbc = jdbc;
 	}
 
-	long insert(long maleProfileId, long femaleProfileId, OffsetDateTime now, OffsetDateTime callDueAt) {
+	long insert(long maleProfileId, long femaleProfileId, OffsetDateTime now, OffsetDateTime decideBy) {
 		return jdbc.sql("""
-				insert into pairs (male_profile_id, female_profile_id, stage, created_at, call_due_at)
-				values (:male, :female, 'CALLING', :now, :due) returning id""")
+				insert into pairs (male_profile_id, female_profile_id, stage, created_at, decide_by)
+				values (:male, :female, 'MUTUAL', :now, :due) returning id""")
 			.param("male", maleProfileId)
 			.param("female", femaleProfileId)
 			.param("now", now)
-			.param("due", callDueAt)
+			.param("due", decideBy)
 			.query(Long.class)
 			.single();
 	}
@@ -64,7 +83,7 @@ public class PairRepository {
 		return jdbc.sql("select * from pairs where id = :id").param("id", id).query(PairRepository::pair).optional();
 	}
 
-	/** С блокировкой строки: два менеджера не запишут два звонка одновременно. */
+	/** С блокировкой строки: два согласия в одну секунду записываются по очереди, и второе видит первое. */
 	Optional<Pair> findForUpdate(long id) {
 		return jdbc.sql("select * from pairs where id = :id for update").param("id", id).query(PairRepository::pair).optional();
 	}
@@ -87,21 +106,27 @@ public class PairRepository {
 	}
 
 	/**
-	 * Пары, где менеджеру есть что делать: звонки, проверка через 7 и 30 дней, дела главного.
-	 * Пары на паузе и знакомства, где оба звонка «как дела» уже сделаны, сюда не попадают: дел по ним
-	 * нет, а копятся такие пары всё время работы сервиса. Условие повторяет частичный индекс
-	 * pairs_tasks_idx (миграция V17) — менять их нужно вместе.
+	 * Пары, где менеджеру есть что делать: человек попросил помочь или дело передано главному.
+	 * Условие повторяет частичный индекс pairs_tasks_idx (миграция V21) — менять их нужно вместе.
 	 */
 	List<Pair> findActive() {
 		return jdbc.sql("""
 				select * from pairs
-				where stage in ('CALLING', 'ESCALATED') or (stage = 'INTRODUCED' and followup30_at is null)
-				order by call_due_at""").query(PairRepository::pair).list();
+				where stage = 'ESCALATED' or male_help_at is not null or female_help_at is not null
+				order by id""").query(PairRepository::pair).list();
+	}
+
+	/** Пары, где срок вышел, а двух согласий нет: им пора закрыться. */
+	List<Pair> findUndecided(OffsetDateTime now) {
+		return jdbc.sql("select * from pairs where stage = 'MUTUAL' and decide_by <= :now order by id")
+			.param("now", now)
+			.query(PairRepository::pair)
+			.list();
 	}
 
 	/**
-	 * Числа для показателей. Просроченный звонок считается так же, как в списке дел менеджера: у стороны,
-	 * которая ещё не сказала «да», вышел её срок — личный («перезвонить через два дня») или общий.
+	 * Числа для показателей. «Ждут помощи дольше срока» считается так же, как в списке дел менеджера:
+	 * со времени просьбы прошло больше {@link #HELP_PERIOD}.
 	 */
 	public java.util.Map<String, Integer> stats(OffsetDateTime now) {
 		var stats = new java.util.LinkedHashMap<String, Integer>();
@@ -109,25 +134,20 @@ public class PairRepository {
 				select count(*), count(*) filter (where introduced_at is not null),
 				       count(*) filter (where male_met = 'YES' or female_met = 'YES'),
 				       count(*) filter (where stage = 'ENGAGED'),
-				       count(*) filter (where stage = 'CALLING' and (
-				           (male_consent is distinct from 'YES' and coalesce(male_next_call_at, call_due_at) < :now)
-				           or (female_consent is distinct from 'YES' and coalesce(female_next_call_at, call_due_at) < :now)))
+				       count(*) filter (where male_help_at < :before or female_help_at < :before
+				           or male_pressure_at < :before or female_pressure_at < :before)
 				from pairs""")
-			.param("now", now)
+			.param("before", now.minus(HELP_PERIOD))
 			.query((rs, n) -> {
 				stats.put("pairs", rs.getInt(1));
 				stats.put("introduced", rs.getInt(2));
 				stats.put("met", rs.getInt(3));
 				stats.put("engaged", rs.getInt(4));
-				stats.put("callsOverdue", rs.getInt(5));
+				stats.put("helpOverdue", rs.getInt(5));
 				return 0;
 			})
 			.single();
 		return stats;
-	}
-
-	void setStage(long id, PairStage stage) {
-		jdbc.sql("update pairs set stage = :stage where id = :id").param("id", id).param("stage", stage.name()).update();
 	}
 
 	/**
@@ -140,7 +160,8 @@ public class PairRepository {
 	boolean close(long id, String reason, OffsetDateTime now) {
 		return jdbc.sql("""
 				update pairs set stage = 'CLOSED', closed_at = :now, closed_reason = :reason,
-				    male_companion_sealed = null, female_companion_sealed = null
+				    male_companion_sealed = null, female_companion_sealed = null, male_help_at = null, female_help_at = null,
+				    male_pressure_at = null, female_pressure_at = null
 				where id = :id and stage <> 'CLOSED'""")
 			.param("id", id)
 			.param("now", now)
@@ -148,58 +169,58 @@ public class PairRepository {
 			.update() == 1;
 	}
 
-	/** Сватовство или никах: телефоны сопровождающих больше не нужны и стираются. */
+	/** Сватовство или никах: телефоны сопровождающих и просьбы о помощи больше не нужны и стираются. */
 	void engage(long id) {
 		jdbc.sql("""
-				update pairs set stage = 'ENGAGED', male_companion_sealed = null, female_companion_sealed = null
+				update pairs set stage = 'ENGAGED', male_companion_sealed = null, female_companion_sealed = null,
+				    male_help_at = null, female_help_at = null
 				where id = :id""").param("id", id).update();
 	}
 
-	void pause(long id, OffsetDateTime until) {
-		jdbc.sql("update pairs set stage = 'PAUSED', paused_until = :until where id = :id").param("id", id).param("until", until).update();
-	}
-
 	/**
-	 * Паузы, срок которых вышел, возвращаются к звонкам: попытки считаются заново, срок звонка — новый.
-	 * Личный срок «перезвонить через два дня» тоже стирается: он вышел, пока пара стояла на паузе,
-	 * и дело появилось бы у менеджера уже просроченным.
+	 * Человек сообщил, что на него давят, — или это услышал менеджер. Дело уходит главному менеджеру.
+	 * Согласие этого человека снимается: пока главный не разобрался, телефоны не откроются, даже
+	 * если согласие он успел дать. Обычная просьба о помощи, если была, заменяется этим сообщением.
 	 */
-	List<Long> resumePaused(OffsetDateTime now, OffsetDateTime callDueAt) {
-		return jdbc.sql("""
-				update pairs set stage = 'CALLING', resumed_after_pause = true, paused_until = null,
-				    male_attempts = 0, female_attempts = 0, male_next_call_at = null, female_next_call_at = null,
-				    call_due_at = :due
-				where stage = 'PAUSED' and paused_until <= :now returning id""")
+	void escalate(long id, Sex side, OffsetDateTime now) {
+		var p = prefix(side);
+		jdbc.sql("update pairs set stage = 'ESCALATED', " + p + "_pressure_at = :now, " + p + "_consent = null, " + p
+				+ "_companion_sealed = null, " + p + "_help_at = null, " + p + "_attempts = 0 where id = :id")
+			.param("id", id)
 			.param("now", now)
-			.param("due", callDueAt)
-			.query(Long.class)
-			.list();
+			.update();
 	}
 
 	/**
-	 * Главный менеджер вернул пару к звонкам. Отсчёт начинается заново, как после паузы: попытки
-	 * с нуля и новый срок. Со старым сроком дело вернулось бы к менеджеру сразу «просроченным»,
-	 * хотя звонить, пока пара ждала решения, он не мог.
+	 * Главный менеджер вернул пару: двое снова решают сами, срок — новый. Со старым сроком пара
+	 * могла бы закрыться в ту же минуту, хотя решать, пока дело разбирали, человек не мог.
 	 */
-	void resumeEscalated(long id, OffsetDateTime callDueAt) {
+	void resumeEscalated(long id, OffsetDateTime decideBy) {
 		jdbc.sql("""
-				update pairs set stage = 'CALLING', male_attempts = 0, female_attempts = 0,
-				    male_next_call_at = null, female_next_call_at = null, call_due_at = :due
-				where id = :id""").param("id", id).param("due", callDueAt).update();
+				update pairs set stage = 'MUTUAL', male_pressure_at = null, female_pressure_at = null, decide_by = :due
+				where id = :id""").param("id", id).param("due", decideBy).update();
 	}
 
 	void introduce(long id, OffsetDateTime now) {
 		jdbc.sql("update pairs set stage = 'INTRODUCED', introduced_at = :now where id = :id").param("id", id).param("now", now).update();
 	}
 
-	void setConsent(long id, Sex side, String consent, OffsetDateTime nextCallAt, String companionSealed) {
+	/** Согласие обменяться телефонами (или его отмена) и телефон сопровождающего, если человек его дал. */
+	void setConsent(long id, Sex side, boolean agreed, String companionSealed) {
 		var p = prefix(side);
-		jdbc.sql("update pairs set " + p + "_consent = :consent, " + p + "_next_call_at = :next, " + p
-				+ "_companion_sealed = :companion where id = :id")
+		jdbc.sql("update pairs set " + p + "_consent = :consent, " + p + "_companion_sealed = :companion where id = :id")
 			.param("id", id)
-			.param("consent", consent)
-			.param("next", nextCallAt)
+			.param("consent", agreed ? "YES" : null)
 			.param("companion", companionSealed)
+			.update();
+	}
+
+	/** Просьба о помощи менеджера: at — когда попросили; пусто — просьба снята. Счёт недозвонов начинается заново. */
+	void setHelp(long id, Sex side, OffsetDateTime at) {
+		var p = prefix(side);
+		jdbc.sql("update pairs set " + p + "_help_at = :at, " + p + "_attempts = 0 where id = :id")
+			.param("id", id)
+			.param("at", at)
 			.update();
 	}
 
@@ -215,11 +236,9 @@ public class PairRepository {
 		jdbc.sql("update pairs set " + prefix(side) + "_met = :answer where id = :id").param("id", id).param("answer", answer).update();
 	}
 
-	void markFollowup(long id, boolean day30, OffsetDateTime now) {
-		jdbc.sql("update pairs set " + (day30 ? "followup30_at" : "followup7_at") + " = :now where id = :id")
-			.param("id", id)
-			.param("now", now)
-			.update();
+	/** Отметка «мы договорились о сватовстве или никахе»: at — когда отметили; пусто — отметка снята. */
+	void setEngaged(long id, Sex side, OffsetDateTime at) {
+		jdbc.sql("update pairs set " + prefix(side) + "_engaged_at = :at where id = :id").param("id", id).param("at", at).update();
 	}
 
 	/** Телефоны сопровождающих во всех парах анкеты, включая давно закрытые. */
@@ -259,16 +278,14 @@ public class PairRepository {
 	private static Pair pair(ResultSet rs, int row) throws SQLException {
 		return new Pair(rs.getLong("id"), rs.getLong("male_profile_id"), rs.getLong("female_profile_id"),
 				PairStage.valueOf(rs.getString("stage")), rs.getObject("created_at", OffsetDateTime.class),
-				rs.getObject("call_due_at", OffsetDateTime.class), rs.getObject("paused_until", OffsetDateTime.class),
-				rs.getBoolean("resumed_after_pause"), rs.getObject("introduced_at", OffsetDateTime.class),
-				rs.getObject("followup7_at", OffsetDateTime.class), rs.getObject("followup30_at", OffsetDateTime.class),
+				rs.getObject("decide_by", OffsetDateTime.class), rs.getObject("introduced_at", OffsetDateTime.class),
 				rs.getString("closed_reason"), side(rs, "male"), side(rs, "female"));
 	}
 
 	private static SideState side(ResultSet rs, String p) throws SQLException {
-		return new SideState(rs.getString(p + "_consent"), rs.getInt(p + "_attempts"),
-				rs.getObject(p + "_next_call_at", OffsetDateTime.class), rs.getString(p + "_companion_sealed"),
-				rs.getString(p + "_met"));
+		return new SideState(rs.getString(p + "_consent"), rs.getInt(p + "_attempts"), rs.getString(p + "_companion_sealed"),
+				rs.getString(p + "_met"), rs.getObject(p + "_help_at", OffsetDateTime.class),
+				rs.getObject(p + "_pressure_at", OffsetDateTime.class), rs.getObject(p + "_engaged_at", OffsetDateTime.class));
 	}
 
 }

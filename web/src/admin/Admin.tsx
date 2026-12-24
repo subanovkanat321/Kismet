@@ -7,7 +7,7 @@ import {
   Flag,
   LayoutDashboard,
   LogOut,
-  PhoneCall,
+  LifeBuoy,
   Settings,
   ShieldCheck,
   Ticket,
@@ -148,7 +148,7 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
     const turn = ++workTurn.current
     void (async () => {
       try {
-        const [reviews, claims, calls, reports, appeals, requests] = await Promise.all([
+        const [reviews, claims, help, reports, appeals, requests] = await Promise.all([
           api.get<{ overdue: boolean }[]>('/api/admin/v1/reviews'),
           api.get<unknown[]>('/api/admin/v1/claims'),
           api.get<{ overdue: boolean }[]>('/api/admin/v1/pairs'),
@@ -162,8 +162,8 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
           reviews: reviews.length,
           reviewsOverdue: overdue(reviews),
           claims: claims.length,
-          calls: calls.length,
-          callsOverdue: overdue(calls),
+          help: help.length,
+          helpOverdue: overdue(help),
           reports: reports.length,
           reportsOverdue: overdue(reports),
           appeals: appeals.length,
@@ -213,7 +213,7 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
   const links: { to: string; label: string; icon: LucideIcon; count?: number; end?: boolean }[] = [
     { to: '/admin', label: t('adm.nav.today'), icon: LayoutDashboard, end: true },
     { to: '/admin/reviews', label: t('adm.nav.reviews'), icon: ClipboardCheck, count: work?.reviews },
-    { to: '/admin/pairs', label: t('adm.nav.pairs'), icon: PhoneCall, count: work?.calls },
+    { to: '/admin/pairs', label: t('adm.nav.pairs'), icon: LifeBuoy, count: work?.help },
     { to: '/admin/reports', label: t('adm.nav.reports'), icon: Flag, count: work ? work.reports + work.appeals : undefined },
     { to: '/admin/invites', label: t('adm.nav.invites'), icon: Ticket, count: work?.requests },
     ...(chief ? [{ to: '/admin/team', label: t('adm.nav.team'), icon: UsersRound }] : []),

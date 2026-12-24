@@ -1,52 +1,46 @@
 /* Главная страница и страница правил.
    Основные правила описывают зелёное оформление; отличия розового идут сразу за ними
-   и начинаются с :root[data-theme='rose']. Картина рядом с заголовком — в scene.css. */
+   и начинаются с :root[data-theme='rose']. Сами кольца (холст и запасной рисунок) — в scene.css. */
 
 /* ── Первый экран ───────────────────────────────────────── */
 .hero {
   position: relative;
-  padding-block: clamp(1.75rem, 4vw, 3.5rem) clamp(3.75rem, 7vw, 5.5rem);
-  /* Слои сцены выступают за её края. По ширине обрезаем (иначе у страницы появится прокрутка
-     вбок), по высоте — нет: тени свободно ложатся на следующий блок. */
+  padding-block: clamp(0.25rem, 3vw, 3rem) clamp(2.75rem, 6vw, 4.5rem);
+  /* Свет сцены выступает за её края. По ширине обрезаем — иначе у страницы появится прокрутка вбок */
   overflow-x: clip;
 }
 
 .hero-grid {
   display: grid;
-  gap: clamp(2.75rem, 6vw, 4rem);
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1.25rem, 4vw, 2.25rem);
   align-items: center;
 }
 
-/* Две колонки. На средней ширине (небольшой ноутбук, планшет боком) сцена та же, но уменьшена
-   целиком — как картинка: её слои рассчитаны на полную ширину и не должны наезжать друг на друга. */
-@media (min-width: 68rem) {
-  .hero-grid {
-    grid-template-columns: minmax(0, 1fr) 32.75rem;
-    gap: 2.5rem;
-  }
-
-  .hero .scene {
-    justify-self: end;
-    width: 36.25rem;
-    max-width: none;
-    margin: 0;
-    scale: 0.9;
-    transform-origin: 100% 50%;
-  }
-
-  .hero h1 {
-    font-size: clamp(3.3rem, 1rem + 3.6vw, 3.85rem);
-  }
+/* Сообщение «Аккаунт удалён» — выше всего, в том числе выше колец на телефоне */
+.hero-grid > .flash {
+  order: -2;
+  justify-self: start;
 }
 
-@media (min-width: 80rem) {
+/* Телефон: кольца стоят над заголовком. Их выход — первое, что видит человек, без прокрутки */
+.hero-stage {
+  order: -1;
+}
+
+@media (min-width: 62rem) {
   .hero-grid {
-    grid-template-columns: minmax(0, 1fr) 36.25rem;
-    gap: 4rem;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    gap: 2.25rem clamp(1.5rem, 3vw, 3.5rem);
   }
 
-  .hero .scene {
-    scale: none;
+  .hero-stage {
+    order: 0;
+  }
+
+  .hero-grid > .flash,
+  .hero-facts {
+    grid-column: 1 / -1;
   }
 }
 
@@ -79,7 +73,7 @@
 
 /* Заголовок и вводный текст видны с первого кадра и только поднимаются на место: это главное на
    экране, и ждать, пока оно проявится из прозрачности, человеку незачем. Остальные строки
-   (метка, кнопки, подсказка) проявляются, как и раньше. */
+   (метка, кнопки, подсказка) проявляются. */
 .hero-text > h1,
 .hero-text > .hero-lead {
   animation-name: rise;
@@ -90,11 +84,24 @@
   text-wrap: balance;
 }
 
-.nowrap {
-  white-space: nowrap;
+/* Телефон: первый экран короткий. Заголовок чуть мельче — главные слова помещаются в одну строку и на
+   узком экране, — а промежутки плотнее: кнопка «Оставить заявку» должна быть видна без прокрутки */
+@media (max-width: 30rem) {
+  .hero h1 {
+    font-size: clamp(1.9rem, 9.6vw, 2.45rem);
+  }
+
+  .hero-text {
+    gap: 1.1rem;
+  }
+
+  .hero-lead {
+    font-size: 1rem;
+    line-height: 1.55;
+  }
 }
 
-/* Главное слово заголовка — отдельной строкой, цветом оформления, с золотой чертой */
+/* Главные слова заголовка — отдельной строкой, цветом оформления, с золотой чертой */
 .hero h1 em {
   position: relative;
   display: block;
@@ -173,69 +180,15 @@
 }
 
 .hero .actions {
-  gap: 0.75rem 1.5rem;
-}
-
-/* Вторая ссылка первого экрана: стрелка в кружке и текст */
-.hero-more {
-  display: inline-flex;
   gap: 0.75rem;
-  align-items: center;
-  min-height: 3.4rem;
-  font-weight: 650;
-  color: var(--brand);
-  text-decoration: none;
 }
 
-.hero-more i {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2.6rem;
-  height: 2.6rem;
-  border: 1.5px solid var(--brand);
-  border-radius: 50%;
-  transition:
-    color 0.2s,
-    background-color 0.2s,
-    transform 0.3s var(--ease-out);
-}
-
-.hero-more svg {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-
-.hero-more:hover {
-  color: var(--brand-700);
-}
-
-.hero-more:hover i {
-  color: #fff;
-  background: var(--brand);
-  transform: translateX(4px);
-}
-
-:root[data-theme='rose'] .hero-more {
-  padding: 0 1.65rem;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-1);
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s;
-}
-
-:root[data-theme='rose'] .hero-more:hover {
-  color: var(--ink);
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-2);
-}
-
-:root[data-theme='rose'] .hero-more i {
-  display: none;
+/* Телефон: две кнопки во всю ширину, одна под другой — по ним легко попасть пальцем */
+@media (max-width: 30rem) {
+  .hero .actions {
+    display: grid;
+    width: 100%;
+  }
 }
 
 .hero-hint {
@@ -272,136 +225,239 @@
   height: 1.1rem;
 }
 
-/* ── Четыре числа ───────────────────────────────────────── */
-.numbers-grid {
+/* ── Сцена: два кольца в свете ─────────────────────────── */
+/* Кольца рисует видеокарта (fx/Rings.tsx). Здесь — место под них, свет за ними и выбор оформления. */
+.hero-stage {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-block: 1px solid var(--line);
+  min-width: 0;
+  isolation: isolate;
 }
 
-.numbers-grid > div {
-  padding: 1.6rem 1.15rem;
-  border-left: 1px solid var(--line);
+/* Высота сцены на телефоне зависит и от высоты экрана: на невысоком экране кольца меньше, чтобы под
+   ними поместились заголовок и кнопка. Первая строка — для браузеров, не знающих единицу svh */
+.hero-stage .rings {
+  width: 100%;
+  height: clamp(10.5rem, 58vw, 19rem);
+  height: clamp(10.5rem, min(58vw, 28svh), 19rem);
+  aspect-ratio: auto;
+}
+
+@media (min-width: 62rem) {
+  .hero-stage .rings {
+    height: clamp(25rem, 38vw, 32rem);
+  }
+}
+
+/* Свет за кольцами: два мягких пятна цветов оформления. Они медленно «дышат» — меняют только
+   размер и прозрачность, поэтому видеокарта рисует их сама */
+.hero-aura {
+  position: absolute;
+  inset: -4% -8% 2%;
+  z-index: -1;
+  background:
+    radial-gradient(closest-side at 40% 44%, rgb(var(--brand-rgb) / 15%), transparent),
+    radial-gradient(closest-side at 64% 58%, rgb(var(--accent-rgb) / 24%), transparent);
+  animation: aura 9s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes aura {
+  from {
+    opacity: 0.75;
+    transform: scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+/* Тонкая орбита вокруг колец и точка на ней: круг вращается, точка едет по кругу */
+.hero-aura::before,
+.hero-aura::after {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  height: 84%;
+  aspect-ratio: 1;
+  content: '';
+  border: 1px solid rgb(var(--brand-rgb) / 14%);
+  border-radius: 50%;
+  translate: -50% -50%;
+}
+
+.hero-aura::after {
+  height: 62%;
+  background: radial-gradient(circle at 50% 4px, var(--accent-300) 0 3px, transparent 3.5px);
+  border-style: dashed;
+  border-color: rgb(var(--accent-rgb) / 55%);
+  animation: orbit 38s linear infinite;
+}
+
+/* Выбор оформления рядом с кольцами: нажал — кольца перекрасились у тебя на глазах */
+.hero-theme {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.2rem 0.3rem 0.2rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--ink-2);
+  background: rgb(var(--paper-rgb) / 82%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-1);
+  backdrop-filter: blur(8px);
+  animation: rise-in 0.9s var(--ease-out) 1.2s backwards;
+}
+
+/* Кружки здесь крупнее, чем в подвале: по ним нажимают пальцем */
+.hero-theme .theme-switch.compact button {
+  padding: 5px;
+}
+
+.hero-theme .theme-switch.compact i {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+/* ── Три числа под первым экраном ──────────────────────── */
+/* Телефон: три строки в одной рамке — число, подпись и пояснение в одну линию */
+.hero-facts {
+  display: grid;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+}
+
+.hero-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.7rem;
+  align-items: baseline;
+  padding: 0.8rem 1.1rem;
   transition:
     background-color 0.25s,
     box-shadow 0.25s;
 }
 
-.numbers-grid > div:nth-child(odd) {
-  border-left: 0;
-}
-
-.numbers-grid > div:nth-child(n + 3) {
+.hero-facts > div + div {
   border-top: 1px solid var(--line);
 }
 
-@media (min-width: 56rem) {
-  .numbers-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .numbers-grid > div {
-    padding: 2rem 1.75rem;
-  }
-
-  .numbers-grid > div:nth-child(n) {
-    border-top: 0;
-    border-left: 1px solid var(--line);
-  }
-
-  .numbers-grid > div:first-child {
-    border-left: 0;
-  }
-}
-
-.numbers-grid dt {
+.hero-facts dt {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0 0.55rem;
+  gap: 0 0.5rem;
   align-items: baseline;
-  font-size: clamp(2.6rem, 2rem + 2vw, 3.25rem);
+  font-size: 1.9rem;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.1;
   color: var(--brand);
   letter-spacing: -0.045em;
   /* Цифры одной ширины: бегущее число не «дрожит» */
   font-variant-numeric: tabular-nums;
 }
 
-.numbers-grid dt small {
-  font-size: 0.76rem;
+.hero-facts dt small {
+  font-size: 0.74rem;
   font-weight: 800;
   color: var(--accent-700);
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
 }
 
-.numbers-grid dd {
-  max-width: 15rem;
-  margin-top: 0.65rem;
+.hero-facts dd {
+  margin: 0;
   font-size: 0.95rem;
   color: var(--ink-2);
 }
 
+/* Шире телефона: три колонки, число крупно, пояснение под ним */
+@media (min-width: 44rem) {
+  .hero-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-inline: 0;
+    border-radius: 0;
+  }
+
+  .hero-facts > div {
+    display: block;
+    padding: 1.6rem 1.75rem;
+  }
+
+  .hero-facts > div + div {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+
+  .hero-facts dt {
+    flex-wrap: wrap;
+    font-size: clamp(2.6rem, 2rem + 2vw, 3.25rem);
+    line-height: 1;
+  }
+
+  .hero-facts dt small {
+    font-size: 0.76rem;
+    letter-spacing: 0.14em;
+  }
+
+  .hero-facts dd {
+    max-width: 17rem;
+    margin-top: 0.65rem;
+  }
+}
+
 /* Розовое: числа лежат на мягкой подложке, одна плитка приподнята — та, на которую навели */
-:root[data-theme='rose'] .numbers-grid {
-  padding: 0.6rem;
+:root[data-theme='rose'] .hero-facts {
+  padding: 0.5rem;
   background: var(--paper-2);
   border: 0;
   border-radius: 28px;
 }
 
-:root[data-theme='rose'] .numbers-grid > div:nth-child(n) {
+:root[data-theme='rose'] .hero-facts > div:nth-child(n) {
   border: 0;
   border-radius: 22px;
 }
 
-:root[data-theme='rose'] .numbers-grid > div:first-child,
-:root[data-theme='rose'] .numbers-grid > div:hover {
+:root[data-theme='rose'] .hero-facts > div:first-child,
+:root[data-theme='rose'] .hero-facts > div:hover {
   background: var(--surface);
   box-shadow: var(--shadow-2);
 }
 
-:root[data-theme='rose'] .numbers-grid:has(> div:hover) > div:first-child:not(:hover) {
+:root[data-theme='rose'] .hero-facts:has(> div:hover) > div:first-child:not(:hover) {
   background: transparent;
   box-shadow: none;
 }
 
-:root[data-theme='rose'] .numbers-grid dt {
+:root[data-theme='rose'] .hero-facts dt {
   color: var(--ink);
 }
 
-:root[data-theme='rose'] .numbers-grid > div:first-child .countup {
+:root[data-theme='rose'] .hero-facts > div:first-child .countup {
   color: transparent;
   background: var(--brand-grad);
   -webkit-background-clip: text;
   background-clip: text;
 }
 
-:root[data-theme='rose'] .numbers-grid dt small {
-  font-size: 1rem;
+:root[data-theme='rose'] .hero-facts dt small {
+  font-size: 0.95rem;
   font-weight: 750;
   color: var(--ink);
   text-transform: none;
   letter-spacing: -0.01em;
 }
 
-/* Телефон: подпись к числу чуть мельче, чтобы стояла в одной строке с числом */
-@media (max-width: 30rem) {
-  .numbers-grid dt small {
-    font-size: 0.7rem;
-    letter-spacing: 0.08em;
-  }
-
-  :root[data-theme='rose'] .numbers-grid dt small {
-    font-size: 0.92rem;
-    letter-spacing: -0.01em;
-  }
-}
-
 /* ── Полосы страницы ────────────────────────────────────── */
 .band {
-  padding-block: clamp(3.5rem, 8vw, 6.5rem);
+  padding-block: clamp(2.75rem, 8vw, 6.5rem);
 }
 
 .band.soft {
@@ -627,6 +683,179 @@
   }
 }
 
+/* Короткие плитки на телефоне: страница вдвое короче, а читать удобнее.
+   Принципы — значок слева, заголовок и одна строка «почему» справа.
+   Шаги — номер в кружке и заголовок в одной строке, пояснение под ними во всю ширину. */
+@media (max-width: 39.99rem) {
+  .features.compact > * {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.2rem 0.9rem;
+    padding: 1.05rem 1.15rem;
+  }
+
+  .features.compact > * > * {
+    grid-column: 2;
+  }
+
+  .features.compact .icon-badge,
+  :root[data-theme='rose'] .features.compact .icon-badge {
+    position: relative;
+    top: auto;
+    right: auto;
+    grid-row: 1 / span 2;
+    grid-column: 1;
+    align-self: start;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .features.compact h3 {
+    margin-top: 0;
+    font-size: 1.1rem;
+  }
+
+  /* Шаги: значок уступает место номеру — на узком экране важнее порядок, чем картинка */
+  .features.compact.numbered .icon-badge,
+  :root[data-theme='rose'] .features.compact.numbered .icon-badge {
+    display: none;
+  }
+
+  .features.compact.numbered > * {
+    row-gap: 0.45rem;
+    align-items: center;
+  }
+
+  .features.compact.numbered .feature-no,
+  :root[data-theme='rose'] .features.compact.numbered .feature-no {
+    position: static;
+    display: grid;
+    grid-column: 1;
+    place-items: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    font-size: 0.8rem;
+    line-height: 1;
+    color: var(--brand);
+    letter-spacing: 0.02em;
+    background: var(--brand-50);
+    border-radius: 50%;
+  }
+
+  .features.compact.numbered > .accent .feature-no,
+  :root[data-theme='rose'] .features.compact.numbered > .accent .feature-no {
+    color: #fff;
+    background: rgb(255 255 255 / 18%);
+  }
+
+  .features.compact.numbered p {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Под шагами: что человек увидит о кандидате — пояснение слева, карточка-пример справа */
+.demo-row {
+  margin-top: clamp(2.5rem, 6vw, 4.5rem);
+}
+
+.demo-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.55rem, 1.2rem + 1.4vw, 2.1rem);
+  font-weight: var(--h-weight);
+  line-height: 1.15;
+  letter-spacing: var(--h-track);
+}
+
+/* Дорога к странице «Ваши данные»: вся строка — одна ссылка */
+.data-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'icon title go'
+    'text text text';
+  gap: 0.6rem 0.9rem;
+  align-items: center;
+  padding: 1.1rem 1.25rem;
+  margin-top: 1.25rem;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--card-shadow);
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.data-link:hover {
+  color: var(--ink);
+  border-color: var(--brand);
+  box-shadow: var(--shadow-2);
+}
+
+.data-link .icon-badge {
+  grid-area: icon;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.data-link strong {
+  grid-area: title;
+  font-size: 1.08rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.data-link small {
+  grid-area: text;
+  font-size: 0.95rem;
+  color: var(--ink-2);
+}
+
+.data-link em {
+  display: inline-flex;
+  grid-area: go;
+  gap: 0.4rem;
+  align-items: center;
+  font-style: normal;
+  font-weight: 650;
+  color: var(--brand-text);
+}
+
+/* На телефоне от «Открыть →» остаётся стрелка: слово не помещается рядом с заголовком */
+.data-link em span {
+  display: none;
+}
+
+.data-link em svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  transition: transform 0.3s var(--ease-out);
+}
+
+.data-link:hover em svg {
+  transform: translateX(4px);
+}
+
+@media (min-width: 40rem) {
+  .data-link {
+    grid-template-areas:
+      'icon title go'
+      'icon text go';
+    gap: 0.15rem 1.1rem;
+    padding: 1.25rem 1.6rem;
+  }
+
+  .data-link .icon-badge {
+    width: 3rem;
+    height: 3rem;
+  }
+
+  .data-link em span {
+    display: inline;
+  }
+}
+
 /* ── Две колонки: текст и пример карточки ──────────────── */
 /* minmax(0, 1fr): колонка не шире страницы, даже если внутри длинная неразрывная строка */
 .split {
@@ -644,31 +873,6 @@
   .split {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
   }
-}
-
-.ticks {
-  display: grid;
-  gap: 0.75rem;
-  margin-top: 0.5rem;
-  list-style: none;
-}
-
-.ticks li {
-  display: flex;
-  gap: 0.75rem;
-  align-items: flex-start;
-  font-weight: 550;
-}
-
-.ticks svg {
-  flex: none;
-  width: 1.45rem;
-  height: 1.45rem;
-  padding: 0.25rem;
-  margin-top: 0.1rem;
-  color: var(--brand);
-  background: var(--brand-50);
-  border-radius: 50%;
 }
 
 /* Пример карточки с переключателем «до / после» */
@@ -974,6 +1178,37 @@
   height: 1.1rem;
 }
 
+/* Телефон: строки-галочки без рамок, поля поменьше — блок короче на треть */
+@media (max-width: 39.99rem) {
+  .kin {
+    gap: 1.25rem;
+    padding: 1.6rem 1.35rem;
+  }
+
+  .kin-points {
+    gap: 0.7rem;
+  }
+
+  .kin-points li {
+    align-items: flex-start;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .kin-points li:hover {
+    background: none;
+    transform: none;
+  }
+
+  .kin-points span {
+    width: 1.6rem;
+    height: 1.6rem;
+    margin-top: 0.15rem;
+  }
+}
+
 /* ── Вопросы и ответы ──────────────────────────────────── */
 .faq {
   display: grid;
@@ -1068,13 +1303,25 @@
   }
 }
 
+/* Под шестью вопросами — ссылка на остальные ответы */
+.faq-more {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
+@media (max-width: 30rem) {
+  .faq-more .button {
+    width: 100%;
+  }
+}
+
 /* ── Призыв в конце страницы ───────────────────────────── */
 .cta-band {
   padding-top: 0;
 }
 
 .band.soft + .cta-band {
-  padding-top: clamp(3.5rem, 8vw, 6.5rem);
+  padding-top: clamp(2.75rem, 8vw, 6.5rem);
 }
 
 .cta {
@@ -1094,7 +1341,7 @@
   z-index: -2;
 }
 
-/* Затемнение под текстом: белые буквы читаются на любом участке неба */
+/* Затемнение под текстом: белые буквы читаются и там, где фон светлее */
 .cta::after {
   position: absolute;
   inset: 0;
@@ -1128,16 +1375,10 @@
   margin-top: 0.5rem;
 }
 
+/* Кольца в призыве есть только на широком экране (см. Home.tsx): на телефоне они уже были наверху */
 .cta .rings {
   width: min(100%, 24rem);
   margin-inline: auto;
-}
-
-@media (max-width: 55.99rem) {
-  .cta .rings {
-    width: 13rem;
-    margin: -0.5rem 0 -1rem auto;
-  }
 }
 
 /* ── Страница правил ───────────────────────────────────── */

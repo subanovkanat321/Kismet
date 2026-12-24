@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Eye, Lock, PhoneCall, Stamp, UserRound } from 'lucide-react'
+import { Check, Eye, Handshake, Lock, Stamp, UserRound } from 'lucide-react'
 import { AvatarMark } from '../brand'
 import { Ring } from '../ui'
 
@@ -17,7 +17,7 @@ const opened = [
   [Eye, 'nameNote'],
   [Stamp, 'watermark'],
   [Lock, 'phone'],
-  [PhoneCall, 'call'],
+  [Handshake, 'own'],
 ] as const
 
 /**
@@ -81,7 +81,7 @@ export function MatchDemo() {
               <div>
                 <span className="badge ok">
                   <Check />
-                  {t('landing.scene.mutual')}
+                  {t('landing.flip.mutual')}
                 </span>
                 <h3>{t('landing.flip.name')}</h3>
                 <p className="note">{t('landing.sampleFacts')}</p>

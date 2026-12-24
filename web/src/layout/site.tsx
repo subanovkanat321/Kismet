@@ -307,10 +307,13 @@ function SiteFooter() {
           <h2>{t('layout.footerAccount')}</h2>
           <ul>
             <li>
+              <Link to="/invite">{t('layout.footerInvite')}</Link>
+            </li>
+            <li>
               <Link to="/login">{t('home.login')}</Link>
             </li>
             <li>
-              <Link to="/register">{t('home.register')}</Link>
+              <Link to="/register">{t('layout.footerRegister')}</Link>
             </li>
             <li>
               <Link to="/admin">{t('layout.forManagers')}</Link>

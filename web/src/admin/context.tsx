@@ -6,8 +6,9 @@ export interface Work {
   reviews: number
   reviewsOverdue: number
   claims: number
-  calls: number
-  callsOverdue: number
+  /** Просьбы о помощи по парам и сообщения о давлении. */
+  help: number
+  helpOverdue: number
   reports: number
   reportsOverdue: number
   appeals: number

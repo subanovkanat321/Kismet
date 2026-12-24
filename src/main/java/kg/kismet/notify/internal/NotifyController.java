@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import kg.kismet.notify.Notifications;
 import kg.kismet.pairing.PairChanged;
+import kg.kismet.pairing.PairNotice;
 import kg.kismet.profile.ProfileApproved;
 import kg.kismet.identity.AccountDeleted;
 import kg.kismet.identity.PasswordResetByCode;
@@ -104,6 +105,12 @@ class NotifyController {
 		var code = "pair." + event.what().toLowerCase(Locale.ROOT);
 		toOwner(event.maleProfileId(), code, event.pairId());
 		toOwner(event.femaleProfileId(), code, event.pairId());
+	}
+
+	/** Одному из двоих: вопрос о сватовстве или «менеджер не дозвонился». Второй человек его не получает. */
+	@EventListener
+	void on(PairNotice event) {
+		toOwner(event.toProfileId(), "pair." + event.what().toLowerCase(Locale.ROOT), event.pairId());
 	}
 
 	/** Аккаунт удалён — его сообщения читать больше некому. */

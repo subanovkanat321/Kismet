@@ -174,7 +174,7 @@ test('кандидаты и пары: вопросы теста запрашив
   }))
   const pairs = [12, 13].map((otherNumber) => ({
     id: otherNumber,
-    stage: 'CALLING',
+    stage: 'MUTUAL',
     otherNumber,
     other: null,
     photoIds: [],
@@ -183,6 +183,11 @@ test('кандидаты и пары: вопросы теста запрашив
     companionPhone: null,
     askMet: false,
     myMetAnswer: null,
+    decideBy: '2099-01-05T10:00:00Z',
+    agreed: false,
+    helpAsked: false,
+    engagedByMe: false,
+    engagedByOther: false,
   }))
   server((url) => {
     if (url === '/api/v1/candidates') {
@@ -246,6 +251,11 @@ test('после сватовства пару закрывает кнопка �
     companionPhone: null,
     askMet: false,
     myMetAnswer: null,
+    decideBy: null,
+    agreed: false,
+    helpAsked: false,
+    engagedByMe: false,
+    engagedByOther: false,
   }
   let stopped = false
   server((url, options) => {

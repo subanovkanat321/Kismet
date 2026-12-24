@@ -31,7 +31,7 @@ public class Pairs {
 		repository.findBetween(profileA, profileB).filter(pair -> pair.stage().open()).ifPresent(pair -> pairing.close(pair, actorId, reason));
 	}
 
-	/** Сколько пар дошло до каждой стадии и в скольких просрочен звонок — для показателей. */
+	/** Сколько пар дошло до каждой стадии и сколько просьб о помощи ждут дольше срока — для показателей. */
 	public java.util.Map<String, Integer> stats(java.time.OffsetDateTime now) {
 		return repository.stats(now);
 	}

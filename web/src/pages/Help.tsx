@@ -7,7 +7,7 @@ import { Ornament } from '../brand'
 const groups = [
   ['login', 4],
   ['profile', 4],
-  ['people', 3],
+  ['people', 4],
   ['data', 2],
 ] as const
 

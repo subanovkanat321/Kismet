@@ -47,7 +47,7 @@ afterEach(async () => {
 
 test('по умолчанию русский, кнопка переключает на киргизский и запоминает выбор', async () => {
   open('/')
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Найдите того, с кем совпадает главное')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Знакомства для семьи, а не для переписки')
   // Имя кнопки совпадает с надписью на ней; полное название языка — в подсказке
   const russian = screen.getByRole('button', { name: 'Рус' })
   expect(russian.getAttribute('aria-pressed')).toBe('true')

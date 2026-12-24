@@ -16,7 +16,7 @@ export default function Cabinet() {
 }
 
 /**
- * Шапка кабинета: приветствие на фоне гор — та же картина, что на главной странице.
+ * Шапка кабинета: приветствие на тёмном фоне — том же, что у призыва на главной странице.
  * У участника в ней же шаги пути и ближайшее дело (children).
  */
 function Hello({ title, lead, children }: { title: string; lead: ReactNode; children?: ReactNode }) {
@@ -25,8 +25,7 @@ function Hello({ title, lead, children }: { title: string; lead: ReactNode; chil
   // а вовсе не создаём: видеокарта и память телефона остаются свободными.
   const roomy = useMedia('(min-width: 48rem)')
   return (
-    // Без вложенных блоков шапка низкая (plain): горам оставлено место под текстом
-    <section className={children === undefined ? 'hello plain' : 'hello'}>
+    <section className="hello">
       <SceneBackdrop wide />
       <header className="hello-head">
         <p className="eyebrow light">{t('cabinet.title')}</p>

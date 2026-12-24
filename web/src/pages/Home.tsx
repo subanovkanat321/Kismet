@@ -5,70 +5,65 @@ import {
   ArrowRight,
   Check,
   ClipboardList,
-  FileHeart,
-  Flag,
   Heart,
   HeartHandshake,
   ImageOff,
-  KeyRound,
-  Lock,
   MessageCircleOff,
-  PhoneCall,
   PhoneOff,
   SearchX,
   ShieldCheck,
   Ticket,
-  Trash2,
   Users,
 } from 'lucide-react'
 import { Ornament } from '../brand'
 import { CountUp } from '../fx/CountUp'
-import { trackPointer } from '../fx/motion'
+import { trackPointer, useMedia } from '../fx/motion'
 import { Rings } from '../fx/Rings'
-import { HeroScene } from '../home/HeroScene'
 import { MatchDemo } from '../home/MatchDemo'
 import { SceneBackdrop } from '../scene'
 import { useSession } from '../session'
-import { Reveal } from '../ui'
+import { Reveal, ThemeSwitch } from '../ui'
 
 // В таблицах лежат сами компоненты значков, а не готовые элементы: элемент в массиве требует key
-const stepIcons = [KeyRound, ClipboardList, ShieldCheck, Users, HeartHandshake, PhoneCall]
-const trust = ['questions', 'candidates', 'hours', 'chats'] as const
+const stepIcons = [Ticket, ClipboardList, Users, HeartHandshake]
+const trust = ['questions', 'candidates', 'chats'] as const
 const principles = [
   ['chat', MessageCircleOff],
   ['feed', SearchX],
   ['photo', ImageOff],
   ['phone', PhoneOff],
 ] as const
-const safety = [
-  ['consent', FileHeart],
-  ['health', Lock],
-  ['report', Flag],
-  ['erase', Trash2],
-] as const
 
 /** Порядковый номер плитки: по нему CSS считает задержку, и плитки появляются по очереди. */
 const order = (index: number) => ({ '--i': index }) as CSSProperties
 
-/** Главная страница. Все утверждения здесь — правила сервиса, которые выполняет программа. */
+/**
+ * Главная страница. Все утверждения здесь — правила сервиса, которые выполняет программа.
+ *
+ * Страница короткая: первый экран с кольцами, четыре шага, пример карточки, принципы, блок для
+ * родных, четыре вопроса и призыв. Подробности — в разделах «Ваши данные» и «Помощь».
+ */
 export default function Home() {
   const { t } = useTranslation()
   const { me } = useSession()
   // Сюда приводит удаление аккаунта: человек должен увидеть, что данные действительно стёрты
   const deleted = (useLocation().state as { deleted?: boolean } | null)?.deleted === true
+  // Вторые кольца — в призыве внизу — создаём только на широком экране: на телефоне они уже были
+  // наверху, а второй холст WebGL там лишь занимал бы память и удлинял страницу
+  const wide = useMedia('(min-width: 56rem)')
   if (me?.role === 'PARTICIPANT' || me?.role === 'REPRESENTATIVE') return <Navigate to="/cabinet" replace />
 
   return (
     <>
       <section className="hero">
         <div className="container hero-grid">
+          {deleted && (
+            <p className="flash" role="status">
+              <Check />
+              {t('settings.deleted')}
+            </p>
+          )}
           <div className="hero-text">
-            {deleted && (
-              <p className="flash" role="status">
-                <Check />
-                {t('settings.deleted')}
-              </p>
-            )}
             <p className="eyebrow hero-tag">
               <i aria-hidden="true">
                 <Heart />
@@ -76,19 +71,16 @@ export default function Home() {
               {t('tagline')}
             </p>
             <h1>
-              <Trans i18nKey="landing.heroTitle" components={{ em: <em />, nb: <span className="nowrap" /> }} />
+              <Trans i18nKey="landing.heroTitle" components={{ em: <em /> }} />
             </h1>
             <p className="hero-lead">{t('landing.heroLead')}</p>
             <div className="actions">
-              <Link className="button primary large" to="/register">
-                {t('home.register')}
+              <Link className="button primary large" to="/invite">
+                {t('landing.ask')}
                 <ArrowRight />
               </Link>
-              <Link className="hero-more" to="/#how">
-                <i aria-hidden="true">
-                  <ArrowRight />
-                </i>
-                {t('landing.howLink')}
+              <Link className="button large" to="/register">
+                {t('landing.haveCode')}
               </Link>
             </div>
             <p className="hero-hint">
@@ -96,13 +88,19 @@ export default function Home() {
               {t('landing.inviteOnly')}
             </p>
           </div>
-          <HeroScene />
-        </div>
-      </section>
 
-      <section className="numbers" aria-label={t('tagline')}>
-        <Reveal className="container">
-          <dl className="numbers-grid">
+          {/* Сцена: два кольца прилетают и сцепляются. Рядом — выбор оформления: кольца сразу
+              перекрашиваются, и человек видит, что сайт можно сделать «своим» */}
+          <div className="hero-stage">
+            <span className="hero-aura" aria-hidden="true" />
+            <Rings stage />
+            <div className="hero-theme">
+              <span aria-hidden="true">{t('theme.title')}</span>
+              <ThemeSwitch compact />
+            </div>
+          </div>
+
+          <dl className="hero-facts">
             {trust.map((key) => {
               const value = Number(t(`landing.trust.${key}.value`))
               return (
@@ -117,7 +115,7 @@ export default function Home() {
               )
             })}
           </dl>
-        </Reveal>
+        </div>
       </section>
 
       <section className="band" id="how">
@@ -128,10 +126,10 @@ export default function Home() {
             <p>{t('landing.howLead')}</p>
           </Reveal>
           <Reveal className="stagger">
-            <ol className="features three numbered" onPointerMove={trackPointer}>
+            <ol className="features four numbered compact" onPointerMove={trackPointer}>
               {stepIcons.map((Icon, index) => (
-                // Пятый шаг — взаимный интерес — выделен: это главный момент пути
-                <li key={index} className={index === 4 ? 'accent' : ''} style={order(index)} data-glow>
+                // Последний шаг — взаимный интерес и телефон — выделен: это главный момент пути
+                <li key={index} className={index === stepIcons.length - 1 ? 'accent' : ''} style={order(index)} data-glow>
                   <span className="feature-no" aria-hidden="true">
                     0{index + 1}
                   </span>
@@ -144,6 +142,16 @@ export default function Home() {
               ))}
             </ol>
           </Reveal>
+
+          <div className="split demo-row">
+            <Reveal className="band-head">
+              <h3 className="demo-title">{t('landing.demoTitle')}</h3>
+              <p>{t('landing.demoNote')}</p>
+            </Reveal>
+            <Reveal className="rise">
+              <MatchDemo />
+            </Reveal>
+          </div>
         </div>
       </section>
 
@@ -155,7 +163,7 @@ export default function Home() {
             <p>{t('landing.principlesLead')}</p>
           </Reveal>
           <Reveal className="stagger">
-            <div className="features four" onPointerMove={trackPointer}>
+            <div className="features four compact" onPointerMove={trackPointer}>
               {principles.map(([key, Icon], index) => (
                 <article key={key} style={order(index)} data-glow>
                   <span className="icon-badge">
@@ -167,31 +175,24 @@ export default function Home() {
               ))}
             </div>
           </Reveal>
+          {/* Всё о данных — на отдельной странице: здесь только дорога к ней */}
+          <Reveal>
+            <Link className="data-link" to="/privacy">
+              <span className="icon-badge">
+                <ShieldCheck />
+              </span>
+              <strong>{t('landing.dataTitle')}</strong>
+              <small>{t('landing.dataText')}</small>
+              <em>
+                <span>{t('landing.dataLink')}</span>
+                <ArrowRight />
+              </em>
+            </Link>
+          </Reveal>
         </div>
       </section>
 
       <section className="band">
-        <div className="container split">
-          <Reveal className="band-head">
-            <p className="eyebrow">{t('landing.cardEyebrow')}</p>
-            <h2>{t('landing.cardTitle')}</h2>
-            <p>{t('landing.cardLead')}</p>
-            <ul className="ticks">
-              {[1, 2, 3].map((n) => (
-                <li key={n}>
-                  <Check />
-                  {t(`landing.cardPoints.${n}`)}
-                </li>
-              ))}
-            </ul>
-          </Reveal>
-          <Reveal className="rise">
-            <MatchDemo />
-          </Reveal>
-        </div>
-      </section>
-
-      <section className="band soft">
         <div className="container">
           <Reveal className="kin on-dark">
             <div className="kin-text">
@@ -213,29 +214,6 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="band" id="safety">
-        <div className="container">
-          <Reveal className="band-head wide">
-            <p className="eyebrow">{t('landing.safetyEyebrow')}</p>
-            <h2>{t('landing.safetyTitle')}</h2>
-            <p>{t('landing.safetyLead')}</p>
-          </Reveal>
-          <Reveal className="stagger">
-            <div className="features four" onPointerMove={trackPointer}>
-              {safety.map(([key, Icon], index) => (
-                <article key={key} style={order(index)} data-glow>
-                  <span className="icon-badge">
-                    <Icon />
-                  </span>
-                  <h3>{t(`landing.safety.${key}.title`)}</h3>
-                  <p>{t(`landing.safety.${key}.text`)}</p>
-                </article>
-              ))}
-            </div>
-          </Reveal>
-        </div>
-      </section>
-
       <section className="band soft" id="faq">
         <div className="container narrow">
           <Reveal className="band-head center">
@@ -244,13 +222,19 @@ export default function Home() {
             <Ornament />
           </Reveal>
           <Reveal className="faq">
-            {[1, 2, 3, 4, 5, 6].map((n) => (
+            {[1, 2, 3, 4].map((n) => (
               <details key={n}>
                 <summary>{t(`landing.faq.${n}.q`)}</summary>
                 <p>{t(`landing.faq.${n}.a`)}</p>
               </details>
             ))}
           </Reveal>
+          <p className="faq-more">
+            <Link className="button" to="/help">
+              {t('landing.faqMore')}
+              <ArrowRight />
+            </Link>
+          </p>
         </div>
       </section>
 
@@ -262,8 +246,8 @@ export default function Home() {
               <h2>{t('landing.ctaTitle')}</h2>
               <p>{t('landing.ctaLead')}</p>
               <div className="actions">
-                <Link className="button light large" to="/register">
-                  {t('home.register')}
+                <Link className="button light large" to="/invite">
+                  {t('landing.ask')}
                   <ArrowRight />
                 </Link>
                 <Link className="button glass large" to="/login">
@@ -271,7 +255,7 @@ export default function Home() {
                 </Link>
               </div>
             </div>
-            <Rings />
+            {wide && <Rings />}
           </Reveal>
         </div>
       </section>

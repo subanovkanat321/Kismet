@@ -1,8 +1,8 @@
 /* Кабинет участника: путь, анкета, тест, фото, кандидаты, пары, сообщения. */
 
 /* ── Кабинет ────────────────────────────────────────────── */
-/* Шапка: приветствие, шаги пути и ближайшее дело на фоне неба и гор — той же картины,
-   что на главной странице. Краски берёт из оформления (зелёное или розовое). */
+/* Шапка: приветствие, шаги пути и ближайшее дело на тёмном фоне со светом и орбитами
+   (см. scene.css). Краски берёт из оформления (зелёное или розовое). */
 .hello {
   position: relative;
   display: grid;
@@ -20,20 +20,7 @@
   border-radius: inherit;
 }
 
-.hello .backdrop .mountains {
-  height: min(38%, 11rem);
-}
-
-/* Шапка без шагов пути (кабинет представителя): горы стоят под текстом, а не за ним */
-.hello.plain {
-  padding-bottom: clamp(4rem, 11vw, 5.25rem);
-}
-
-.hello.plain .backdrop .mountains {
-  height: clamp(3rem, 9vw, 4.25rem);
-}
-
-/* Затемнение сверху вниз: белые буквы читаются на любом участке неба */
+/* Затемнение сверху вниз: белые буквы читаются и там, где фон светлее */
 .hello::after {
   position: absolute;
   inset: 0;
@@ -80,15 +67,15 @@
   animation: fade-in 0.9s var(--ease-out) 0.2s backwards;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .hello .rings {
-    filter: drop-shadow(0 1.1rem 1.2rem rgb(var(--deep-rgb) / 38%));
-  }
-}
-
 @keyframes fade-in {
   from {
     opacity: 0;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hello .rings {
+    filter: drop-shadow(0 1.1rem 1.2rem rgb(var(--deep-rgb) / 38%));
   }
 }
 
@@ -576,10 +563,93 @@
   letter-spacing: 0;
 }
 
+/* Значок не сжимается и стоит у первой строки: заголовок на телефоне бывает в две строки */
 .report :is(h3, h4) svg {
+  flex: none;
+  align-self: flex-start;
   width: 1.1rem;
   height: 1.1rem;
+  margin-top: 0.18rem;
   color: var(--brand);
+}
+
+/* «Позвать менеджера» — рядом с решением о телефонах: вопрос и кнопка одной строкой, на телефоне — друг под другом */
+.help-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+/* Выбор внутри вставки: «нужен совет» или «на меня давят» — две большие кнопки с пояснением */
+.choices {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.choice {
+  display: grid;
+  gap: 0.2rem;
+  min-height: 3.5rem;
+  padding: 0.85rem 1rem;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-field);
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.choice strong {
+  font-weight: 700;
+}
+
+.choice small {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.choice:hover:not(:disabled) {
+  background: var(--info-bg);
+  border-color: var(--brand);
+}
+
+.choice.alarm {
+  border-color: var(--danger-line);
+}
+
+.choice.alarm strong {
+  color: var(--danger);
+}
+
+.choice.alarm:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+.choice:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* «Обменяться телефонами»: главная кнопка пары и, по желанию, телефон родственника над ней */
+.decide {
+  display: grid;
+  gap: 0.85rem;
+}
+
+@media (max-width: 30rem) {
+  .decide .button.primary {
+    width: 100%;
+  }
 }
 
 /* ── Списки строк: значок, текст, дата ─────────────────── */
@@ -1145,15 +1215,16 @@
   min-width: 0;
 }
 
+/* Номер — всегда одной строкой: на узком телефоне шрифт уменьшается, а не рвёт номер посередине */
 .phone-number {
   font-family: var(--font-display);
   font-variant-numeric: lining-nums;
-  font-size: 1.9rem;
+  font-size: clamp(1.25rem, 6.4vw, 1.9rem);
   font-weight: 700;
   line-height: 1.1;
   color: var(--ink);
   text-decoration: none;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .phone-box .companion {

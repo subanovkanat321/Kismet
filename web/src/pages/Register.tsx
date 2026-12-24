@@ -159,7 +159,7 @@ export default function Register() {
         />
         <Field
           label={t('common.phone')}
-          hint={t('register.phoneHint')}
+          hint={forRelative ? t('register.phoneHintRelative') : t('register.phoneHint')}
           name="phone"
           type="tel"
           placeholder="0700 123 456"

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CircleCheck, ClipboardCheck, Flag, Hourglass, PhoneCall, Scale, TriangleAlert, UserRoundCheck, UserRoundPlus } from 'lucide-react'
+import { CircleCheck, ClipboardCheck, Flag, Hourglass, LifeBuoy, Scale, TriangleAlert, UserRoundCheck, UserRoundPlus } from 'lucide-react'
 import { api } from '../api'
 import { weekdayText } from '../text'
 import { PageHead, useLanguage, useOnMount } from '../ui'
@@ -69,8 +69,8 @@ export default function Today() {
           <StatTile to="/admin/reviews" label={t('adm.today.reviews')} value={work?.reviews} icon={ClipboardCheck}>
             {state(work?.reviews, work?.reviewsOverdue)}
           </StatTile>
-          <StatTile to="/admin/pairs" label={t('adm.today.calls')} value={work?.calls} icon={PhoneCall}>
-            {state(work?.calls, work?.callsOverdue)}
+          <StatTile to="/admin/pairs" label={t('adm.today.help')} value={work?.help} icon={LifeBuoy}>
+            {state(work?.help, work?.helpOverdue)}
           </StatTile>
           <StatTile to="/admin/reports" label={t('adm.today.reports')} value={work?.reports} icon={Flag}>
             {state(work?.reports, work?.reportsOverdue)}

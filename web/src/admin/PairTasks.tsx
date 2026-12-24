@@ -1,24 +1,23 @@
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Phone, PhoneCall, Scale, UserRound } from 'lucide-react'
+import { LifeBuoy, Phone, PhoneCall, Scale, UserRound } from 'lucide-react'
 import { api, type PairStage, type Sex, type Topic } from '../api'
 import { phoneText } from '../text'
-import { Empty, ErrorText, Field, Loading, PageHead, useErrorText, useOnMount } from '../ui'
+import { Empty, ErrorText, Field, Loading, PageHead, useConfirm, useErrorText, useOnMount } from '../ui'
 import { useAdmin } from './context'
 import { Due } from './parts'
 
 interface Task {
   pairId: number
   stage: PairStage
-  task: 'CALL' | 'FOLLOWUP' | 'ESCALATED'
+  /** HELP — человек попросил позвонить; ESCALATED — человек сообщил о давлении (видит только главный менеджер). */
+  task: 'HELP' | 'ESCALATED'
   side: Sex
   profileNumber: number
   otherProfileNumber: number
-  consent: 'YES' | 'THINKING' | null
   attempts: number
   dueAt: string
   overdue: boolean
-  afterPause: boolean
 }
 
 interface Detail {
@@ -29,25 +28,25 @@ interface Detail {
   redFlags: Topic[]
 }
 
-const outcomes = ['YES', 'THINKING', 'NO_ANSWER', 'NO', 'PRESSURE'] as const
-const outcomeLook = { YES: 'deep', THINKING: '', NO_ANSWER: '', NO: '', PRESSURE: 'danger-text' } as const
-const followups = ['CONTINUING', 'ENGAGED', 'ENDED'] as const
-const taskIcon = { CALL: PhoneCall, FOLLOWUP: PhoneCall, ESCALATED: Scale } as const
+const outcomes = ['DONE', 'NO_ANSWER', 'PRESSURE'] as const
+const outcomeLook = { DONE: 'deep', NO_ANSWER: '', PRESSURE: 'danger-text' } as const
+const taskIcon = { HELP: PhoneCall, ESCALATED: Scale } as const
 
-/** Дело — это пара и сторона: у одной пары два дела, по одному на каждого из двоих. */
+/** Дело — это пара и сторона: позвать менеджера может каждый из двоих, и это два разных дела. */
 const key = (task: Task) => `${task.pairId}-${task.side}`
 
 /**
- * Звонки по парам. Менеджер видит имя и телефон только человека своей стороны и только
- * открыв дело (это пишется в журнал). Телефоны паре открывает сервер, когда записаны два «да».
+ * Помощь парам. Знакомятся люди сами: телефоны открывает сервер, когда согласие дали оба. Здесь —
+ * только те, кто сам позвал менеджера, и сообщения о давлении для главного менеджера. Имя и телефон
+ * человека своей стороны менеджер видит, только открыв дело (это пишется в журнал).
  */
 export default function PairTasks() {
   const { t } = useTranslation()
   const { chief, refreshWork } = useAdmin()
   const errorText = useErrorText()
+  const confirm = useConfirm()
   const [tasks, setTasks] = useState<Task[]>()
   const [detail, setDetail] = useState<Detail>()
-  const [companion, setCompanion] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -72,7 +71,6 @@ export default function PairTasks() {
     if (opening.current === wanted) return
     opening.current = wanted
     setError(undefined)
-    setCompanion('')
     setNote('')
     try {
       const opened = await api.get<Detail>(`/api/admin/v1/pairs/${task.pairId}?side=${task.side}`)
@@ -103,23 +101,24 @@ export default function PairTasks() {
     }
   }
 
+  /** Закрытую пару не вернуть: решение главного менеджера применяется только после подтверждения. */
+  async function closePair() {
+    const sure = await confirm({ title: t('adminPairs.closeTitle'), text: t('adminPairs.closeText'), confirmLabel: t('adminPairs.closePair'), danger: true })
+    if (sure) await send('resolve', { resume: false })
+  }
+
   return (
     <>
       <PageHead title={t('adminPairs.title')} lead={t('adm.pairs.lead')} />
       <div className="stack">
         <ErrorText>{error}</ErrorText>
         {!tasks && !error && <Loading />}
-        {tasks?.length === 0 && <Empty icon={<PhoneCall />}>{t('adminPairs.empty')}</Empty>}
+        {tasks?.length === 0 && <Empty icon={<LifeBuoy />}>{t('adminPairs.empty')}</Empty>}
         {tasks && tasks.length > 0 && (
           <ul className="tasks">
             {tasks.map((task) => {
               const Icon = taskIcon[task.task]
               const opened = detail && key(detail.task) === key(task)
-              const marks = [
-                task.afterPause && t('adminPairs.afterPause'),
-                task.attempts > 0 && t('adminPairs.attempts', { count: task.attempts }),
-                task.consent === 'THINKING' && t('adminPairs.thinking'),
-              ].filter(Boolean)
               return (
                 <li key={key(task)} className={task.overdue ? 'overdue' : undefined}>
                   <span className={`icon-badge ${task.task === 'ESCALATED' ? 'accent' : ''}`}>
@@ -132,11 +131,7 @@ export default function PairTasks() {
                     </strong>
                     <span className="task-marks">
                       <Due at={task.dueAt} overdue={task.overdue} />
-                      {marks.map((mark) => (
-                        <span key={String(mark)} className="badge warn">
-                          {mark}
-                        </span>
-                      ))}
+                      {task.attempts > 0 && <span className="badge warn">{t('adminPairs.attempts', { count: task.attempts })}</span>}
                     </span>
                   </div>
                   {!opened && (
@@ -162,58 +157,43 @@ export default function PairTasks() {
                         )}
                       </div>
                       {detail.relativeStarted && <p className="callout accent">{t('adminPairs.relativeStarted')}</p>}
-                      {task.task === 'CALL' && (
+                      <p className="callout">{t(task.task === 'HELP' ? 'adminPairs.script' : 'adminPairs.scriptPressure')}</p>
+                      {detail.redFlags.length > 0 && (
+                        <p className="callout warn">
+                          <span>
+                            {t('adminPairs.redFlags')}{' '}
+                            {detail.redFlags
+                              // Нового пункта в словаре может ещё не быть — тогда называем раздел,
+                              // а не показываем имя ключа (так же, как в карточке совпадения)
+                              .map((flag) =>
+                                flag.item
+                                  ? t(`match.items.${flag.item}`, { defaultValue: t(`match.sections.${flag.section}`) })
+                                  : t(`match.sections.${flag.section}`),
+                              )
+                              .join(', ')}
+                          </span>
+                        </p>
+                      )}
+                      {task.task === 'HELP' && (
                         <>
-                          <p className="callout">{t('adminPairs.script')}</p>
-                          {detail.redFlags.length > 0 && (
-                            <p className="callout warn">
-                              <span>
-                                {t('adminPairs.redFlags')}{' '}
-                                {detail.redFlags
-                                  // Нового пункта в словаре может ещё не быть — тогда называем раздел,
-                                  // а не показываем имя ключа (так же, как в карточке совпадения)
-                                  .map((flag) =>
-                                    flag.item
-                                      ? t(`match.items.${flag.item}`, { defaultValue: t(`match.sections.${flag.section}`) })
-                                      : t(`match.sections.${flag.section}`),
-                                  )
-                                  .join(', ')}
-                              </span>
-                            </p>
-                          )}
-                          <Field label={t('adminPairs.companion')} name="companionPhone" type="tel" value={companion} onChange={(e) => setCompanion(e.target.value)} />
                           <Field label={t('adminPairs.note')} name="note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
                           <div className="stack tight" role="group" aria-label={t('adm.pairs.answer')}>
                             <span className="field-label">{t('adm.pairs.answer')}</span>
                             <span className="actions">
-                              {outcomes.map((outcome) => (
-                                <button
-                                  key={outcome}
-                                  className={`button small ${outcomeLook[outcome]}`}
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void send('calls', { side: task.side, outcome, note, companionPhone: outcome === 'YES' ? companion : undefined })
-                                  }
-                                >
-                                  {t(`adminPairs.outcome.${outcome}`)}
-                                </button>
-                              ))}
-                            </span>
-                          </div>
-                        </>
-                      )}
-                      {task.task === 'FOLLOWUP' && (
-                        <>
-                          <Field label={t('adminPairs.note')} name="note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-                          <div className="stack tight" role="group" aria-label={t('adm.pairs.result')}>
-                            <span className="field-label">{t('adm.pairs.result')}</span>
-                            <span className="actions">
-                              {followups.map((outcome) => (
-                                <button key={outcome} className="button small" type="button" disabled={busy} onClick={() => void send('followup', { outcome, note })}>
-                                  {t(`adminPairs.followup.${outcome}`)}
-                                </button>
-                              ))}
+                              {outcomes
+                                // Когда телефоны уже открыты, «давление» не записывают: пару закрывает сам человек
+                                .filter((outcome) => outcome !== 'PRESSURE' || task.stage !== 'INTRODUCED')
+                                .map((outcome) => (
+                                  <button
+                                    key={outcome}
+                                    className={`button small ${outcomeLook[outcome]}`}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void send('help', { side: task.side, outcome, note })}
+                                  >
+                                    {t(`adminPairs.outcome.${outcome}`)}
+                                  </button>
+                                ))}
                             </span>
                           </div>
                         </>
@@ -225,7 +205,7 @@ export default function PairTasks() {
                             <button className="button small deep" type="button" disabled={busy} onClick={() => void send('resolve', { resume: true })}>
                               {t('adminPairs.resume')}
                             </button>
-                            <button className="button small danger-text" type="button" disabled={busy} onClick={() => void send('resolve', { resume: false })}>
+                            <button className="button small danger-text" type="button" disabled={busy} onClick={() => void closePair()}>
                               {t('adminPairs.closePair')}
                             </button>
                           </span>

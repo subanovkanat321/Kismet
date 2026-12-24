@@ -257,6 +257,14 @@ public class TestWorld {
 		return number(answer, "pairId");
 	}
 
+	/** Взаимный интерес и согласие обоих на обмен телефонами: телефоны открыты. Возвращает номер пары. */
+	public long introduced(Person man, Person woman) {
+		long pairId = pair(man, woman);
+		assertThat(man.browser().post("/api/v1/pairs/" + pairId + "/phones", null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(woman.browser().post("/api/v1/pairs/" + pairId + "/phones", null)).hasStatus(HttpStatus.NO_CONTENT);
+		return pairId;
+	}
+
 	private Person approve(Person person) {
 		long id = profileOf(person);
 		assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk();

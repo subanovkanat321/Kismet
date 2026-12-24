@@ -119,16 +119,13 @@
   --eyebrow-track: 0.16em;
   --eyebrow-weight: 800;
 
-  /* Сцена: небо, три ряда гор, светило и металл двух колец (доли от 0 до 1 для WebGL) */
+  /* Тёмные блоки: фон, цвет света и орбит на нём; металл двух колец (доли от 0 до 1 для WebGL) */
   --scene-sky: linear-gradient(165deg, #0f7b63 0%, #0a5646 48%, #063a2f 100%);
-  --scene-far: #16806a;
-  --scene-mid: #0b5a49;
-  --scene-near: #063a2e;
-  --scene-snow: #f2f8f5;
-  --scene-orb: radial-gradient(circle at 40% 40%, #f3dba2, #d8b56d);
   --scene-orb-rgb: 216 181 109;
   --scene-metal: 1 0.76 0.34;
   --scene-metal-2: 0.93 0.94 0.95;
+  /* Свет вспышки, когда кольца сцепляются, и оттенок тени под ними */
+  --scene-glow: 0.95 0.72 0.28;
   /* Полосы и шкалы в панели менеджера: цвет заполнения и светлая дорожка того же тона.
      Оба цвета проверены скриптом: контраст с белой карточкой не ниже 3:1 и отличие
      от красной пометки «срок вышел», в том числе для людей с нарушением цветного зрения. */
@@ -197,14 +194,10 @@
   --eyebrow-weight: 700;
 
   --scene-sky: linear-gradient(170deg, #e2503c 0%, #d6336c 46%, #6f1a4a 100%);
-  --scene-far: #c9426f;
-  --scene-mid: #8a2156;
-  --scene-near: #52133a;
-  --scene-snow: #ffe9df;
-  --scene-orb: radial-gradient(circle at 40% 40%, #fff6d8, #ffc98a);
   --scene-orb-rgb: 255 214 170;
   --scene-metal: 1 0.6 0.5;
   --scene-metal-2: 1 0.9 0.87;
+  --scene-glow: 1 0.42 0.52;
   --chart: #d6426e;
   --chart-track: #fbdde6;
 }

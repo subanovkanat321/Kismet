@@ -177,7 +177,7 @@ test('человек не входил или вышел сам: страниц�
 
   signIn()
   fireEvent.click(await screen.findByRole('button', { name: 'Выйти' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'Найдите того, с кем совпадает главное' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Знакомства для семьи, а не для переписки' })).toBeTruthy()
   // Ответ на запрос, отправленный ещё до выхода, пришёл после него: «нужно войти» — уже не новость
   await act(() => api.get('/api/v1/consents').catch(() => undefined))
 
@@ -256,7 +256,7 @@ test('выйти не получилось: об этом сказано у кн
   // Связь вернулась: выход проходит, человек на главной — а не на странице входа
   online = true
   fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'Найдите того, с кем совпадает главное' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Знакомства для семьи, а не для переписки' })).toBeTruthy()
   expect(window.location.pathname).toBe('/')
 })
 

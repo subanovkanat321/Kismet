@@ -34,6 +34,10 @@ const sessionDays = fromServer('application.yaml', /timeout: (\d+)d/)
 const backupDays = fromServer('backup.sh', /^MAX_DAYS=(\d+)/m)
 const reviewHours = fromServer('ReviewService.java', /REVIEW_PERIOD = Duration\.ofHours\((\d+)\)/)
 const reportHours = fromServer('ModerationService.java', /REPORT_PERIOD = Duration\.ofHours\((\d+)\)/)
+const interestDays = fromServer('PairingService.java', /INTEREST_LIFETIME = Duration\.ofDays\((\d+)\)/)
+const decisionDays = fromServer('PairingService.java', /DECISION_PERIOD = Duration\.ofDays\((\d+)\)/)
+const helpHours = fromServer('PairRepository.java', /HELP_PERIOD = java\.time\.Duration\.ofHours\((\d+)\)/)
+const helpCalls = fromServer('HelpService.java', /MAX_ATTEMPTS = (\d+)/)
 
 test('сроки на странице «Ваши данные» — те, по которым сервер на самом деле стирает', () => {
   for (const [texts, days, minutes] of [
@@ -70,6 +74,45 @@ test('«Помощь» называет те же числа, что и серв
   expect(ky.help.profile[2].a).toContain(`${reviewHours} саат`)
   expect(ru.help.people[2].a).toContain(`${reportHours} часа`)
   expect(ky.help.people[2].a).toContain(`${reportHours} саат`)
+})
+
+test('знакомство без менеджера: срок на решение, срок звонка и число попыток — как в коде сервера', () => {
+  // На решение о телефонах: об этом говорит «Помощь»; в самой паре стоит дата, а не число дней
+  expect(ru.help.people[3].a).toContain(`На решение ${decisionDays} дней`)
+  expect(ky.help.people[3].a).toContain(`Чечүүгө ${decisionDays} күн`)
+  // Интерес без ответа
+  expect(ru.match.pendingLead).toContain(`Каждый ждёт ${interestDays} дней`)
+  expect(ky.match.pendingLead).toContain(`Ар бири ${interestDays} күн`)
+  // Позвали менеджера: сколько у него на звонок
+  for (const text of [ru.pairs.help.adviceNote, ru.pairs.help.asked]) expect(text).toContain(`${helpHours} часа`)
+  for (const text of [ky.pairs.help.adviceNote, ky.pairs.help.asked]) expect(text).toContain(`${helpHours} саат`)
+  // «Трижды» написано словом: изменится число попыток в коде — слово нужно переписать
+  expect(helpCalls).toBe(3)
+  expect(ru.inbox.codes['pair.help_unreached']).toContain('трижды')
+  expect(ky.inbox.codes['pair.help_unreached']).toContain('үч жолу')
+})
+
+/** Текст файла сервера по концу пути. */
+function serverFile(file: string): string {
+  const path = Object.keys(sources).find((name) => name.endsWith(file))
+  if (!path) throw new Error(`Не найден файл сервера ${file}`)
+  return sources[path]
+}
+
+test('«Ваши данные» обещают запись в журнале ровно там, где сервер её делает: телефон в анкете и в паре — да, в заявке — нет', () => {
+  // Менеджер открыл дело по просьбе о помощи и получил ссылку согласия для анкеты от родственника — запись есть
+  expect(serverFile('HelpService.java')).toContain('audit.record(manager.id(), "phone.viewed_by_manager"')
+  expect(serverFile('ClaimService.java')).toContain('audit.record(manager.id(), "claim.link_issued"')
+  // Очередь заявок на приглашение показывает телефон сразу, без записи о просмотре. Появится запись —
+  // текст можно будет упростить до «каждое открытие»; пока её нет, обещать её нельзя
+  const queue = /List<Item> queue\(CurrentUser manager\) \{([\s\S]*?)\n\t\}\n/.exec(serverFile('InviteRequestService.java'))
+  expect(queue).not.toBeNull()
+  expect(queue![1]).toContain('phoneSealed')
+  expect(queue![1]).not.toContain('audit.record')
+
+  expect(ru.privacy.see.manager.what).toContain('В двух последних случаях каждое открытие номера записывается в журнал.')
+  expect(ru.privacy.see.manager.what).not.toContain('Каждое открытие записывается')
+  expect(ky.privacy.see.manager.what).toContain('Акыркы эки учурда номердин ар бир ачылышы журналга жазылат.')
 })
 
 // ── Сами страницы ────────────────────────────────────────────────────────────
@@ -129,7 +172,7 @@ test('«Помощь»: ответ открывается по нажатию, �
   expect(within(answer).getByRole('link', { name: 'Оставить заявку' }).getAttribute('href')).toBe('/invite')
   expect(login.getByRole('link', { name: 'Сменить пароль', hidden: true }).getAttribute('href')).toBe('/reset')
   // Вопросов — столько, сколько в словаре: ни один не потерян и не показан пустым
-  expect(document.querySelectorAll('main details')).toHaveLength(13)
+  expect(document.querySelectorAll('main details')).toHaveLength(14)
   for (const details of document.querySelectorAll('main details')) {
     expect(details.querySelector('summary')?.textContent?.trim()).not.toBe('')
     expect(details.querySelector('p')?.textContent?.trim()).not.toBe('')
