@@ -4,36 +4,43 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
+  type ComponentType,
   type InputHTMLAttributes,
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Eye, EyeOff, Info, Lock, RefreshCw } from 'lucide-react'
 import { ApiError, type EditsState } from './api'
-import { languageNames, languages, type Language } from './i18n'
-import { ky } from './i18n/ky'
-import { ru } from './i18n/ru'
+import { languageNames, languages, messages, switchLanguage, type Language } from './i18n'
 import { ageKey, dateText, waitText } from './text'
 import { setTheme, themes, useTheme } from './theme'
 
 /**
  * Текст ошибки для человека: по коду с сервера, на выбранном языке. Берём прямо из словаря,
  * а не через t(): в кодах есть точки («auth.invalid»), которые i18next принял бы за вложенность.
+ *
+ * Пока язык не сменился, хук возвращает одну и ту же функцию (useCallback). Страницы ставят её
+ * в зависимости своей загрузки: useCallback(load, [errorText]). Новая функция при каждой
+ * отрисовке делала новой и загрузку — эффект, который от неё зависит, запускался бы снова и снова.
  */
 export function useErrorText() {
   const { i18n } = useTranslation()
-  return (error: unknown): string => {
-    const texts: Record<string, string> = (i18n.language === 'ky' ? ky : ru).errors
-    if (!(error instanceof ApiError)) return texts.unknown
-    const text = texts[error.code] ?? texts.unknown
-    const language = i18n.language === 'ky' ? 'ky' : 'ru'
-    return text
-      .replace('{{wait}}', waitText(error.retryAfterSeconds ?? 0, language))
-      .replace('{{date}}', error.availableAt ? dateText(new Date(error.availableAt), language, true) : '')
-  }
+  const language: Language = i18n.language === 'ky' ? 'ky' : 'ru'
+  return useCallback(
+    (error: unknown): string => {
+      const texts: Record<string, string> = messages(language).errors
+      if (!(error instanceof ApiError)) return texts.unknown
+      const text = texts[error.code] ?? texts.unknown
+      return text
+        .replace('{{wait}}', waitText(error.retryAfterSeconds ?? 0, language))
+        .replace('{{date}}', error.availableAt ? dateText(new Date(error.availableAt), language, true) : '')
+    },
+    [language],
+  )
 }
 
 /** Выполнить один раз при открытии экрана (обычно — загрузить данные). */
@@ -42,6 +49,18 @@ export function useOnMount(effect: () => void) {
   useEffect(() => {
     first.current()
   }, [])
+}
+
+/**
+ * Страница, которая вся зависит от номера в адресе (/profile/5). Если номер сменился, а страница
+ * осталась той же (с /profile/5 сразу на /profile/6), React оставил бы её как есть: с данными
+ * пятой анкеты под адресом шестой, и первое же изменение сохранило бы их в шестую. key велит
+ * создать страницу заново: прежняя, уходя, досохранит своё по своему адресу, новая загрузит своё.
+ * Сейчас таких переходов на сайте нет; это защита на случай, когда они появятся.
+ */
+export function ById({ page: Page }: { page: ComponentType }) {
+  const { id } = useParams()
+  return <Page key={id} />
 }
 
 /**
@@ -181,6 +200,11 @@ const shortNames: Record<Language, string> = { ru: 'Рус', ky: 'Кыр' }
 
 export function LanguageSwitch() {
   const { t, i18n } = useTranslation()
+  // Словарь выбранного языка не скачался (нет связи): говорим об этом, пока человек не нажмёт снова
+  const [failed, setFailed] = useState(false)
+  // Выбранным показываем язык текста на странице. От запомненного выбора он отличается, только
+  // когда словарь не скачался: текст тогда русский, и кнопка «Кыр» не должна выглядеть нажатой
+  const shown = i18n.resolvedLanguage ?? i18n.language
   return (
     <div role="group" aria-label={t('language')} className="languages">
       {languages.map((language) => (
@@ -191,12 +215,20 @@ export function LanguageSwitch() {
           // Имя кнопки для программ чтения с экрана — то же, что видно глазом («Рус»): человек,
           // который управляет голосом, называет то, что видит. Полное название — в подсказке (title).
           title={languageNames[language]}
-          aria-pressed={i18n.language === language}
-          onClick={() => void i18n.changeLanguage(language)}
+          aria-pressed={shown === language}
+          onClick={() => {
+            setFailed(false)
+            void switchLanguage(language).then((switched) => setFailed(!switched))
+          }}
         >
           {shortNames[language]}
         </button>
       ))}
+      {failed && (
+        <p className="languages-note" role="status">
+          {t('languageFailed')}
+        </p>
+      )}
     </div>
   )
 }
@@ -230,7 +262,7 @@ export function ThemeSwitch({ compact = false }: { compact?: boolean }) {
 /** Словарь анкеты на выбранном языке — для ключей с точками и для списков вариантов. */
 export function useProfileTexts() {
   const { i18n } = useTranslation()
-  return (i18n.language === 'ky' ? ky : ru).profile
+  return messages(i18n.language).profile
 }
 
 /** Дата так, как её пишут на выбранном языке. */
@@ -370,25 +402,43 @@ export function Reveal({ children, className = '', delay = 0 }: { children: Reac
 // ── Окна ────────────────────────────────────────────────────────────────────
 
 /**
- * Окно поверх страницы на встроенном элементе <dialog>: браузер сам запирает в нём клавиатуру,
- * закрывает по Esc и возвращает фокус туда, где он был.
+ * Окно поверх страницы на встроенном элементе <dialog>: браузер сам запирает в нём клавиатуру
+ * и закрывает по Esc.
+ *
+ * Фокус после закрытия возвращаем сами. Браузер делает это только в ответ на close(), а мы окно
+ * не закрываем — React просто убирает его со страницы. Без возврата фокус оставался «нигде»:
+ * человек с клавиатурой после «Отмена» начинал путь по странице с самого верха, а программа
+ * чтения с экрана теряла место, где он был.
  */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  // Свой id у заголовка каждого окна: с одним общим id два окна сразу назывались бы одинаково
+  const titleId = useId()
 
-  useEffect(() => {
+  // Layout-эффект, а не обычный: его «уборка» выполняется, пока окно ещё на странице. Позже
+  // вызывать close() было бы поздно — браузер возвращает фокус только из открытого окна
+  useLayoutEffect(() => {
     const node = dialog.current
     if (!node || node.open) return
+    // У кого был фокус до окна: обычно это кнопка, которая его открыла
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     // В старых браузерах и в тестах showModal может не быть — тогда окно просто открыто
     if (typeof node.showModal === 'function') node.showModal()
     else node.setAttribute('open', '')
+    return () => {
+      // close() снимает запрет на всё, что под окном (пока окно открыто, туда нельзя поставить
+      // фокус), и там, где браузер это умеет, сам возвращает фокус
+      if (typeof node.close === 'function' && node.open) node.close()
+      // Кнопки могло уже не быть на странице (например, удалили то, к чему она относилась)
+      if (opener?.isConnected && document.activeElement !== opener) opener.focus({ preventScroll: true })
+    }
   }, [])
 
   return (
     <dialog
       ref={dialog}
       className="modal"
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault()
         onClose()
@@ -399,7 +449,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       }}
     >
       <div className="modal-body">
-        <h2 id="modal-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         {children}
       </div>
     </dialog>

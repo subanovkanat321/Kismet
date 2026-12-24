@@ -24,7 +24,7 @@ export function ageKey(age: number): 'match.age' | 'match.ageOne' | 'match.ageFe
   return last === 1 ? 'match.ageOne' : 'match.ageFew'
 }
 
-export type Lang = 'ru' | 'ky'
+type Lang = 'ru' | 'ky'
 
 // Названия месяцев и дней недели держим у себя: не каждый браузер знает кыргызский,
 // и тогда вместо «22-декабрь» человек видел бы «December 22».

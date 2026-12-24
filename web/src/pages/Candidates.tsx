@@ -77,6 +77,8 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
   const [message, setMessage] = useState<{ text: string; mutual?: boolean }>()
   const [error, setError] = useState<string>()
   const [busy, run] = useBusy()
+  // Тексты вопросов — один запрос на всю страницу; каждая карточка берёт из него свои темы
+  const questionText = useQuestionTexts(myProfile)
   // Кому человек уже ответил в списке, который сейчас на экране. Карточку убираем сразу, не
   // дожидаясь нового списка: если он не загрузится, карточка с кнопками осталась бы, а второе
   // нажатие дало бы ошибку. Новый список сервер пришлёт уже без этих людей.
@@ -134,8 +136,7 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
         <article className="card person" key={profile.number}>
           <PersonHead title={t('match.number', { id: profile.number })} profile={profile} percent={match.percent} />
           <CandidateFacts profile={profile} />
-          {/* key: тексты вопросов загружаются, когда станет известен номер своей анкеты */}
-          <MatchTopics key={myProfile ?? 0} match={match} myProfile={myProfile} />
+          <MatchBlock match={match} questionText={questionText} />
           {reporting === profile.number ? (
             <ReportForm
               profileNumber={profile.number}
@@ -201,9 +202,4 @@ function Ready({ view, reload }: { view: CandidatesView; reload: () => Promise<v
       )}
     </div>
   )
-}
-
-export function MatchTopics({ match, myProfile }: { match: CandidatesView['candidates'][number]['match']; myProfile?: number }) {
-  const questionText = useQuestionTexts(myProfile)
-  return <MatchBlock match={match} questionText={questionText} />
 }

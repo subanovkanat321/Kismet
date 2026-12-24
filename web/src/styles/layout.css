@@ -197,6 +197,29 @@ main {
   border-radius: var(--r-btn-s);
 }
 
+/* Словарь языка не скачался: короткая записка под шапкой, поверх страницы. Шапку она не
+   раздвигает и исчезает при следующем нажатии на кнопку языка */
+.languages-note {
+  position: fixed;
+  top: 4.75rem;
+  left: 50%;
+  z-index: 60;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 0.9rem;
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--warn);
+  text-align: center;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-btn-s);
+  box-shadow: var(--shadow-2);
+  transform: translateX(-50%);
+}
+
 .languages button {
   min-width: 2.7rem;
   padding: 0.3rem 0.6rem;

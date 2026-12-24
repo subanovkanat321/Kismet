@@ -31,9 +31,12 @@ export default function Reports() {
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
+    // Жалобы и обжалования друг от друга не зависят: запрашиваем их одновременно, а не по
+    // очереди — страница открывается быстрее. Каждый список встаёт на место, как только пришёл
+    const lists = [api.get<ReportView[]>('/api/admin/v1/reports').then(setReports)]
+    if (chief) lists.push(api.get<Penalty[]>('/api/admin/v1/appeals').then(setAppeals))
     try {
-      setReports(await api.get<ReportView[]>('/api/admin/v1/reports'))
-      if (chief) setAppeals(await api.get<Penalty[]>('/api/admin/v1/appeals'))
+      await Promise.all(lists)
     } catch (e) {
       setError(errorText(e))
     }

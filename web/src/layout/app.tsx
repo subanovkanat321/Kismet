@@ -40,19 +40,30 @@ export default function AppLayout() {
   }, [signedIn, pathname, refreshUnread])
 
   if (!me) {
-    if (!error) return <Loading />
-    // Сервер не ответил, кто вошёл. Это не значит «не вошёл»: остаёмся на этом адресе и даём повторить
+    // Кто вошёл, ещё не знаем или узнать не удалось. Разделы кабинета показать нельзя, но шапка
+    // сайта остаётся: логотип ведёт на главную, язык можно сменить. Без неё человек с ошибкой
+    // связи видел бы голую страницу и не понимал, на каком он сайте
     return (
-      <main id="main" className="app-main">
-        <div className="container narrow stack">
-          <ErrorText>{errorText(error)}</ErrorText>
-          <div>
-            <button className="button" type="button" onClick={() => void refresh()}>
-              {t('ui.retry')}
-            </button>
+      <>
+        <Header home="/" />
+        <main id="main" className="app-main">
+          <div className="container narrow stack">
+            {error ? (
+              // Сервер не ответил, кто вошёл. Это не значит «не вошёл»: остаёмся на этом адресе и даём повторить
+              <>
+                <ErrorText>{errorText(error)}</ErrorText>
+                <div>
+                  <button className="button" type="button" onClick={() => void refresh()}>
+                    {t('ui.retry')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <Loading />
+            )}
           </div>
-        </div>
-      </main>
+        </main>
+      </>
     )
   }
   if (me.role === 'MANAGER' || me.role === 'CHIEF_MANAGER') return <Navigate to="/admin" replace />
@@ -85,21 +96,11 @@ export default function AppLayout() {
 
   return (
     <>
-      <a className="skip-link" href="#main">
-        {t('ui.skip')}
-      </a>
-      <header className="site-header">
-        <div className="container bar">
-          <Link className="brand" to="/cabinet">
-            <LogoMark />
-            {t('appName')}
-          </Link>
-          <nav className="site-nav" aria-label={t('layout.appNav')}>
-            {items}
-          </nav>
-          <LanguageSwitch />
-        </div>
-      </header>
+      <Header home="/cabinet">
+        <nav className="site-nav" aria-label={t('layout.appNav')}>
+          {items}
+        </nav>
+      </Header>
       <main id="main" className="app-main">
         <div className="container narrow">
           {/* Код страницы подгружается отдельно; шапка и меню при этом остаются на месте */}
@@ -111,6 +112,28 @@ export default function AppLayout() {
       <nav className="tabbar" aria-label={t('layout.appNav')}>
         {items}
       </nav>
+    </>
+  )
+}
+
+/** Шапка кабинета: логотип, разделы (когда знаем, кто вошёл) и язык. home — куда ведёт логотип. */
+function Header({ home, children }: { home: string; children?: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <a className="skip-link" href="#main">
+        {t('ui.skip')}
+      </a>
+      <header className="site-header">
+        <div className="container bar">
+          <Link className="brand" to={home}>
+            <LogoMark />
+            {t('appName')}
+          </Link>
+          {children}
+          <LanguageSwitch />
+        </div>
+      </header>
     </>
   )
 }

@@ -1,13 +1,31 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import qrcode from 'qrcode-generator'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { api } from '../api'
 import App from '../App'
 import i18n from '../i18n'
 
+// Библиотека QR-кодов настоящая, но под наблюдением: тест считает, сколько раз код строился
+vi.mock('qrcode-generator', async (importOriginal) => {
+  const real = await importOriginal<{ default: (...args: unknown[]) => unknown }>()
+  return { ...real, default: vi.fn(real.default) }
+})
+
 // Панель менеджера без сервера: fetch подменён. Таблица ниже — что «отвечает сервер» на чтение.
 const fetchMock = vi.fn()
+// Настоящий setTimeout запоминаем до подмены часов: по нему тест ждёт, пока часы в его руках
+const realSetTimeout = globalThis.setTimeout
 
 function respond(status: number, body?: unknown) {
   return Promise.resolve(new Response(body === undefined ? null : JSON.stringify(body), { status }))
+}
+
+/** Ответ сервера, который тест выдаёт сам, когда захочет: запрос до этого «в пути». */
+function deferred() {
+  let resolve: (response: Response) => void = () => undefined
+  const promise = new Promise<Response>((done) => (resolve = done))
+  const answer = (status: number, body?: unknown) => resolve(new Response(body === undefined ? null : JSON.stringify(body), { status }))
+  return { promise, answer }
 }
 
 const chief = { id: 1, role: 'CHIEF_MANAGER', managesSex: null, totpSetupRequired: false }
@@ -30,6 +48,11 @@ function posts(url: string) {
   return fetchMock.mock.calls
     .filter(([calledUrl, options]) => calledUrl === url && options?.method === 'POST')
     .map(([, options]) => (options.body ? JSON.parse(options.body) : undefined))
+}
+
+/** Запросы на чтение по адресу. */
+function gets(url: string) {
+  return fetchMock.mock.calls.filter(([calledUrl, options]) => calledUrl === url && options?.method === 'GET')
 }
 
 beforeEach(() => {
@@ -250,6 +273,8 @@ test('вход пропал посреди работы: вместо ошибо
   fireEvent.click(within(menu).getByRole('link', { name: /Анкеты/ }))
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Вход для менеджеров' })).toBeTruthy()
+  // Форма появилась сама, посреди работы — она говорит почему
+  expect(screen.getByRole('status').textContent).toBe('Вход устарел. Войдите снова.')
 })
 
 test('после входа менеджера о нём знает и сайт: в шапке ссылка на панель, а не «Войти»', async () => {
@@ -299,6 +324,14 @@ test('выйти из панели не получилось — об этом �
   online = true
   fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
   expect(await screen.findByRole('heading', { level: 1, name: 'Вход для менеджеров' })).toBeTruthy()
+  // Менеджер вышел сам: «вход устарел» ему не пишем — даже если после выхода пришёл ответ
+  // «нужно войти» на запрос, отправленный ещё из панели
+  fetchMock.mockImplementation((url: string) =>
+    url === '/api/admin/v1/pairs' ? respond(401, { code: 'auth.required' }) : url in server ? respond(200, server[url]) : respond(404, {}),
+  )
+  await act(() => api.get('/api/admin/v1/pairs').catch(() => undefined))
+  expect(screen.getByRole('heading', { level: 1, name: 'Вход для менеджеров' })).toBeTruthy()
+  expect(screen.queryByText('Вход устарел. Войдите снова.')).toBeNull()
 
   fireEvent.click(screen.getByRole('link', { name: 'На сайт' }))
   await waitFor(() => {
@@ -306,4 +339,224 @@ test('выйти из панели не получилось — об этом �
     expect(header.getAllByRole('link', { name: 'Войти' }).length).toBeGreaterThan(0)
     expect(header.queryAllByRole('link', { name: 'Панель менеджера' })).toHaveLength(0)
   })
+})
+
+// ── Числа в меню ────────────────────────────────────────────────────────────
+// Список пар («/api/admin/v1/pairs») в этих тестах запрашивает только меню: по нему и считаем,
+// сколько раз панель обновляла числа. Раздел «Пары» тесты не открывают.
+
+test('числа в меню запрашиваются при открытии панели, а не при каждом переходе между разделами', async () => {
+  open('/admin')
+  const menu = await screen.findByRole('navigation', { name: 'Разделы панели' })
+  await waitFor(() => expect(gets('/api/admin/v1/pairs')).toHaveLength(1))
+
+  fireEvent.click(within(menu).getByRole('link', { name: 'Приглашения' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Коды приглашения' })).toBeTruthy()
+  fireEvent.click(within(menu).getByRole('link', { name: 'Сегодня' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Сегодня' })).toBeTruthy()
+  // Первая страница открылась второй раз и запросила свои данные — значит, всё, что панель
+  // делает при переходе, уже сделано
+  await waitFor(() => expect(gets('/api/admin/v1/metrics')).toHaveLength(2))
+
+  expect(gets('/api/admin/v1/pairs')).toHaveLength(1)
+})
+
+test('после решения по анкете числа обновляются один раз, хотя менеджер ещё и переходит к очереди', async () => {
+  server['/api/admin/v1/reviews/9'] = { id: 9, relativeStarted: false, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE' } }
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Одобрить' }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Одобрить' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Анкеты на проверке' })).toBeTruthy()
+  // Очередь запросила свой список — переход закончен
+  await waitFor(() => expect(gets('/api/admin/v1/claims').length).toBeGreaterThanOrEqual(3))
+
+  // Открытие панели и одобрение; сам переход к очереди числа не запрашивает
+  expect(gets('/api/admin/v1/pairs')).toHaveLength(2)
+})
+
+test('числа обновляются сами, когда им больше двух минут и панель на экране', async () => {
+  /** Дождаться проверки без waitFor: он ждёт по часам, а часы в этом тесте подменены. */
+  async function until(check: () => void) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return check()
+      } catch (error) {
+        if (attempt >= 200) throw error
+      }
+      await act(() => new Promise<void>((resolve) => realSetTimeout(resolve, 5)))
+    }
+  }
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  function setTab(state: 'visible' | 'hidden') {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+  try {
+    open('/admin')
+    await until(() => expect(gets('/api/admin/v1/pairs')).toHaveLength(1))
+
+    // Прошло полторы минуты: числа ещё свежие
+    await pass(90_000)
+    expect(gets('/api/admin/v1/pairs')).toHaveLength(1)
+    // Больше двух минут
+    await pass(40_000)
+    expect(gets('/api/admin/v1/pairs')).toHaveLength(2)
+
+    // Вкладка скрыта: чисел никто не видит, запросов нет, сколько бы ни прошло
+    setTab('hidden')
+    await pass(10 * 60_000)
+    expect(gets('/api/admin/v1/pairs')).toHaveLength(2)
+
+    // Менеджер вернулся на вкладку — числа устарели, запрашиваем сразу
+    setTab('visible')
+    expect(gets('/api/admin/v1/pairs')).toHaveLength(3)
+    // Ушёл и сразу вернулся: числа свежие, второй запрос не нужен
+    setTab('hidden')
+    setTab('visible')
+    expect(gets('/api/admin/v1/pairs')).toHaveLength(3)
+  } finally {
+    vi.useRealTimers()
+    Reflect.deleteProperty(document, 'visibilityState')
+  }
+})
+
+// ── Загрузка разделов ───────────────────────────────────────────────────────
+
+test('жалобы с обжалованиями и анкета с подсказкой о тесте запрашиваются одновременно, а не по очереди', async () => {
+  const reports = deferred()
+  const review = deferred()
+  server['/api/admin/v1/profiles/9/photos'] = []
+  server['/api/admin/v1/profiles/9/test-check'] = { tooFast: true, sameAnswers: false, seconds: 40 }
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/admin/v1/reports') return reports.promise
+    if (url === '/api/admin/v1/reviews/9') return review.promise
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/reports')
+
+  // Жалобы ещё в пути, а обжалования уже запрошены: один раз для чисел в меню, второй — разделом
+  await waitFor(() => expect(gets('/api/admin/v1/appeals')).toHaveLength(2))
+  await act(async () => reports.answer(200, [report(7, 11, 12)]))
+  expect(await screen.findByText('Жалоба №7: анкета №11 на анкету №12')).toBeTruthy()
+
+  go('/admin/reviews/9')
+  // Анкета ещё в пути, а подсказка о тесте уже запрошена
+  await waitFor(() => expect(gets('/api/admin/v1/profiles/9/test-check')).toHaveLength(1))
+  await act(async () =>
+    review.answer(200, { id: 9, relativeStarted: false, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE' } }),
+  )
+  expect(await screen.findByText('Тест пройден очень быстро (40 с). Возможно, человек отвечал не читая.')).toBeTruthy()
+})
+
+// Заголовок берётся из адреса, а данные — из загрузки. Без перезагрузки менеджер одобрил бы
+// анкету №10, глядя на данные анкеты №9
+test('номер анкеты в адресе сменился на той же странице — на проверке открыта новая анкета, а не прежняя', async () => {
+  const review = (id: number, name: string) => ({ id, relativeStarted: false, hasHealthNote: false, fields: { name, sex: 'FEMALE' } })
+  server['/api/admin/v1/reviews/9'] = review(9, 'Айжана')
+  server['/api/admin/v1/reviews/10'] = review(10, 'Бегимай')
+  server['/api/admin/v1/profiles/9/photos'] = []
+  server['/api/admin/v1/profiles/10/photos'] = []
+  open('/admin/reviews/9')
+  expect(await screen.findByText('Айжана')).toBeTruthy()
+
+  go('/admin/reviews/10')
+
+  expect(await screen.findByText('Бегимай')).toBeTruthy()
+  expect(screen.queryByText('Айжана')).toBeNull()
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Анкета №10')
+})
+
+const call = (pairId: number, profileNumber: number) => ({
+  pairId,
+  stage: 'CALLING',
+  task: 'CALL',
+  side: 'FEMALE',
+  profileNumber,
+  otherProfileNumber: 30,
+  consent: null,
+  attempts: 0,
+  dueAt: '2099-01-01T10:00:00Z',
+  overdue: false,
+  afterPause: false,
+})
+
+// Каждое открытие дела сервер пишет в журнал, а ответы приходят не по порядку
+test('дело пары: двойное нажатие «Открыть» — один запрос; запоздавший ответ не подменяет открытое дело', async () => {
+  const first = deferred()
+  const second = deferred()
+  server['/api/admin/v1/pairs'] = [call(1, 21), call(2, 22)]
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/admin/v1/pairs/1?side=FEMALE') return first.promise
+    if (url === '/api/admin/v1/pairs/2?side=FEMALE') return second.promise
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+
+  const [openFirst, openSecond] = await screen.findAllByRole('button', { name: 'Открыть' })
+  fireEvent.click(openFirst)
+  fireEvent.click(openFirst)
+  // Менеджер передумал и открыл второе дело, пока первое ещё открывалось
+  fireEvent.click(openSecond)
+  await waitFor(() => expect(gets('/api/admin/v1/pairs/2?side=FEMALE')).toHaveLength(1))
+  expect(gets('/api/admin/v1/pairs/1?side=FEMALE')).toHaveLength(1)
+
+  // Пункта «brandNewItem» в словаре нет: вместо имени ключа называем раздел
+  const flags = [{ section: 'FAMILY', questionId: null, item: 'brandNewItem' }]
+  await act(async () => second.answer(200, { task: call(2, 22), name: 'Бегимай', phone: '+996700000002', relativeStarted: false, redFlags: flags }))
+  expect(await screen.findByText('Бегимай')).toBeTruthy()
+  expect(screen.getByText('Предложите обсудить заранее: Семья')).toBeTruthy()
+
+  // Ответ на первое дело пришёл позже: на экране остаётся второе
+  await act(async () => first.answer(200, { task: call(1, 21), name: 'Айжана', phone: '+996700000001', relativeStarted: false, redFlags: [] }))
+  expect(screen.getByText('Бегимай')).toBeTruthy()
+  expect(screen.queryByText('Айжана')).toBeNull()
+})
+
+test('срок кода приглашения: по-русски «до даты», по-киргизски слово стоит после даты', async () => {
+  server['/api/admin/v1/invites'] = [{ code: 'ABCD2345', expiresAt: '2099-01-05T10:00:00Z', used: false }]
+  open('/admin/invites')
+
+  expect(await screen.findByText('до 05.01.2099')).toBeTruthy()
+  await act(() => i18n.changeLanguage('ky'))
+  expect(await screen.findByText('05.01.2099 чейин')).toBeTruthy()
+})
+
+// ── Настройка второго шага входа ────────────────────────────────────────────
+
+test('второй шаг входа: ключ запрашивается один раз, код подтверждается один раз, QR-код не строится на каждую цифру', async () => {
+  server['/api/admin/v1/auth/me'] = { id: 2, role: 'MANAGER', managesSex: 'FEMALE', totpSetupRequired: true }
+  const key = deferred()
+  const confirmed = deferred()
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/admin/v1/auth/totp') return key.promise
+    if (url === '/api/admin/v1/auth/totp/confirm') return confirmed.promise
+    if (options?.method === 'POST') return respond(200, {})
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  vi.mocked(qrcode).mockClear()
+  open('/admin')
+
+  const start = await screen.findByRole('button', { name: 'Получить ключ' })
+  fireEvent.click(start)
+  fireEvent.click(start)
+  await waitFor(() => expect(posts('/api/admin/v1/auth/totp')).toHaveLength(1))
+  await act(async () => key.answer(200, { secret: 'JBSWY3DPEHPK3PXP' }))
+
+  expect(await screen.findByRole('img', { name: 'QR-код с ключом' })).toBeTruthy()
+  const code = screen.getByLabelText('Код из приложения')
+  for (const typed of ['1', '12', '123', '1234', '12345', '123456']) fireEvent.change(code, { target: { value: typed } })
+  expect(qrcode).toHaveBeenCalledTimes(1)
+
+  const form = code.closest('form') as HTMLFormElement
+  fireEvent.submit(form)
+  fireEvent.submit(form)
+  await waitFor(() => expect(posts('/api/admin/v1/auth/totp/confirm')).toEqual([{ code: '123456' }]))
+  await act(async () => confirmed.answer(204))
+  expect(await screen.findByText('Готово. Теперь войдите заново, уже с кодом.')).toBeTruthy()
+  expect(posts('/api/admin/v1/auth/totp/confirm')).toHaveLength(1)
 })

@@ -20,6 +20,7 @@ export const flowRu = {
     ageOne: '{{age}} год',
     ageFew: '{{age}} года',
     height: '{{cm}} см',
+    weight: '{{kg}} кг',
     percent: 'Совпадение {{percent}}%',
     percentNote: 'Процент — не гарантия. Он показывает, насколько близки ваши ответы, а не то, каким будет брак.',
     similar: 'В чём вы похожи',

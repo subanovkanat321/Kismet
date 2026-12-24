@@ -2,8 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bell, ClipboardCheck, Flag, HeartHandshake, KeyRound, Scale, ShieldAlert, type LucideIcon } from 'lucide-react'
 import { api, type Penalty } from '../api'
-import { ky } from '../i18n/ky'
-import { ru } from '../i18n/ru'
+import { messages } from '../i18n'
 import { useApp } from '../layout/app'
 import { Empty, ErrorText, Loading, PageHead, useBusy, useDateText, useErrorText, useOnMount } from '../ui'
 
@@ -39,7 +38,7 @@ export default function InboxPage() {
   const [error, setError] = useState<string>()
   const [busy, run] = useBusy()
   // Ключи с точками («pair.created») читаем прямо из словаря: t() принял бы точку за вложенность
-  const codes: Record<string, string> = (i18n.language === 'ky' ? ky : ru).inbox.codes
+  const codes: Record<string, string> = messages(i18n.language).inbox.codes
 
   const load = useCallback(async () => {
     try {

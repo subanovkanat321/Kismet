@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Phone, PhoneCall, Scale, UserRound } from 'lucide-react'
 import { api, type PairStage, type Sex, type Topic } from '../api'
@@ -34,6 +34,9 @@ const outcomeLook = { YES: 'deep', THINKING: '', NO_ANSWER: '', NO: '', PRESSURE
 const followups = ['CONTINUING', 'ENGAGED', 'ENDED'] as const
 const taskIcon = { CALL: PhoneCall, FOLLOWUP: PhoneCall, ESCALATED: Scale } as const
 
+/** Дело — это пара и сторона: у одной пары два дела, по одному на каждого из двоих. */
+const key = (task: Task) => `${task.pairId}-${task.side}`
+
 /**
  * Звонки по парам. Менеджер видит имя и телефон только человека своей стороны и только
  * открыв дело (это пишется в журнал). Телефоны паре открывает сервер, когда записаны два «да».
@@ -59,14 +62,28 @@ export default function PairTasks() {
 
   useOnMount(() => void load())
 
+  // Дело, которое менеджер открывает прямо сейчас: запрос ушёл, ответа ещё нет
+  const opening = useRef<string | undefined>(undefined)
+
   async function open(task: Task) {
+    const wanted = key(task)
+    // Второе нажатие на ту же кнопку, пока дело открывается. Запрос уже в пути, а каждое
+    // открытие дела сервер пишет в журнал: в нём не должно быть двух записей за одно открытие
+    if (opening.current === wanted) return
+    opening.current = wanted
     setError(undefined)
     setCompanion('')
     setNote('')
     try {
-      setDetail(await api.get<Detail>(`/api/admin/v1/pairs/${task.pairId}?side=${task.side}`))
+      const opened = await api.get<Detail>(`/api/admin/v1/pairs/${task.pairId}?side=${task.side}`)
+      // Пока шёл ответ, менеджер открыл другое дело. Ответы приходят не по порядку, и этот,
+      // запоздавший, подменил бы на экране то дело, на которое менеджер уже смотрит
+      if (opening.current !== wanted) return
+      setDetail(opened)
     } catch (e) {
-      setError(errorText(e))
+      if (opening.current === wanted) setError(errorText(e))
+    } finally {
+      if (opening.current === wanted) opening.current = undefined
     }
   }
 
@@ -85,8 +102,6 @@ export default function PairTasks() {
       setBusy(false)
     }
   }
-
-  const key = (task: Task) => `${task.pairId}-${task.side}`
 
   return (
     <>
@@ -155,7 +170,13 @@ export default function PairTasks() {
                               <span>
                                 {t('adminPairs.redFlags')}{' '}
                                 {detail.redFlags
-                                  .map((flag) => (flag.item ? t(`match.items.${flag.item}`) : t(`match.sections.${flag.section}`)))
+                                  // Нового пункта в словаре может ещё не быть — тогда называем раздел,
+                                  // а не показываем имя ключа (так же, как в карточке совпадения)
+                                  .map((flag) =>
+                                    flag.item
+                                      ? t(`match.items.${flag.item}`, { defaultValue: t(`match.sections.${flag.section}`) })
+                                      : t(`match.sections.${flag.section}`),
+                                  )
                                   .join(', ')}
                               </span>
                             </p>

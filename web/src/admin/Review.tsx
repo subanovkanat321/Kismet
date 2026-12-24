@@ -43,6 +43,12 @@ export default function Review() {
   const [busy, setBusy] = useState(false)
 
   useOnMount(() => {
+    // Подсказка, а не решение: тест пройден слишком быстро или ответы одинаковые. Запрашиваем её
+    // одновременно с анкетой, а не после неё; не пришла — анкета открывается без подсказки
+    api
+      .get<TestCheck>(`/api/admin/v1/profiles/${id}/test-check`)
+      .then(setCheck)
+      .catch(() => undefined)
     void (async () => {
       try {
         const [profile, items] = await Promise.all([
@@ -52,8 +58,6 @@ export default function Review() {
         setDetail(profile)
         setPhotos(items)
         if (profile.fields.birthDate) setAge(ageOn(profile.fields.birthDate, new Date()))
-        // Подсказка, а не решение: тест пройден слишком быстро или ответы одинаковые
-        setCheck(await api.get<TestCheck>(`/api/admin/v1/profiles/${id}/test-check`).catch(() => undefined))
       } catch (e) {
         setError(errorText(e))
       }

@@ -3,7 +3,6 @@ import type { SiteMessages } from './site.ru'
 export const siteKy: SiteMessages = {
   ui: {
     cancel: 'Жокко чыгаруу',
-    close: 'Жабуу',
     skip: 'Мазмунга өтүү',
     showPassword: 'Сырсөздү көрсөтүү',
     hidePassword: 'Сырсөздү жашыруу',

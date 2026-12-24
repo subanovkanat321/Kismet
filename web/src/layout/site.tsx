@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { LogoMark } from '../brand'
+import { tabTitle } from '../i18n'
 import { useSession } from '../session'
 import { LanguageSwitch, ThemeSwitch } from '../ui'
 
@@ -21,11 +22,40 @@ function useScrolled(threshold = 8) {
 }
 
 /**
- * При переходе на другую страницу показываем её с начала, а по ссылке вида «/#faq» —
- * прокручиваем к нужному блоку. Сам браузер этого в одностраничном сайте не делает.
+ * То, что при переходе на другую страницу делает браузер, а в одностраничном сайте не происходит
+ * само, потому что страница на самом деле не загружается заново:
+ *
+ * - показываем страницу с начала, а по ссылке вида «/#faq» прокручиваем к нужному блоку;
+ * - называем страницу во вкладке: «Правила — Kismet». Название берём из заголовка h1, поэтому
+ *   новой странице ничего для этого делать не нужно. По нему страницу находят среди вкладок,
+ *   в закладках и в истории;
+ * - ставим фокус на заголовок h1 новой страницы. Иначе фокус остаётся на нажатой ссылке меню:
+ *   программа чтения с экрана молчит, будто ничего не произошло, а клавиша Tab ведёт дальше по
+ *   меню, а не по новой странице.
+ *
+ * Фокус не двигаем в трёх случаях: сайт только что открыли (браузер сам начинает с начала
+ * страницы); ссылка ведёт к блоку («/#faq»); человек ещё ничего не нажимал — значит, перешёл
+ * не он, а сайт сам увёл его, например на страницу входа.
  */
 export function ScrollManager() {
   const { pathname, hash } = useLocation()
+  // t меняется вместе с языком: по нему эффект ниже узнаёт, что название страницы пора перечитать
+  const { t } = useTranslation()
+  // Страница, про фокус на которой уже решено. Вначале — та, с которой сайт открыли
+  const settled = useRef(pathname)
+  // Страница, чей заголовок ждёт фокуса, и то, на чём фокус стоял в момент перехода
+  const awaiting = useRef<{ pathname: string; from: Element | null } | null>(null)
+  const acted = useRef(false)
+
+  useEffect(() => {
+    const mark = () => {
+      acted.current = true
+    }
+    // click приходит и от мыши, и от пальца, и от Enter на ссылке или кнопке
+    window.addEventListener('click', mark, { capture: true, once: true })
+    return () => window.removeEventListener('click', mark, { capture: true })
+  }, [])
+
   useEffect(() => {
     if (hash) {
       document.getElementById(hash.slice(1))?.scrollIntoView?.()
@@ -33,6 +63,49 @@ export function ScrollManager() {
       window.scrollTo(0, 0)
     }
   }, [pathname, hash])
+
+  useEffect(() => {
+    if (settled.current !== pathname) {
+      settled.current = pathname
+      awaiting.current = acted.current && !hash ? { pathname, from: document.activeElement } : null
+    }
+
+    /** Называет вкладку и ставит фокус. true — заголовок на странице уже есть, ждать больше нечего. */
+    const show = () => {
+      const heading = document.querySelector<HTMLElement>('main h1')
+      // data-title — название для вкладки там, где заголовок на экране для этого не годится
+      // (приветствие с именем в кабинете). У главной названия нет: во вкладке имя сайта и девиз
+      const name = pathname === '/' ? '' : (heading?.dataset.title ?? heading?.textContent ?? '').replace(/\s+/g, ' ').trim()
+      const title = tabTitle(name)
+      if (document.title !== title) document.title = title
+      if (!heading) return false
+
+      const wanted = awaiting.current
+      if (wanted?.pathname === pathname) {
+        awaiting.current = null
+        const active = document.activeElement
+        // Пока страница загружалась, человек мог сам уйти фокусом в другое место, а страница —
+        // поставить фокус в своё поле. Тогда не мешаем
+        const free = !active || active === document.body || (active === wanted.from && !heading.closest('main')?.contains(active))
+        if (free) {
+          // tabindex="-1": на заголовок можно поставить фокус из кода, но клавишей Tab на него не попасть
+          heading.tabIndex = -1
+          // Без прокрутки: страница уже показана с начала
+          heading.focus({ preventScroll: true })
+        }
+      }
+      return true
+    }
+
+    if (show()) return
+    // Заголовка ещё нет: страница ждёт данные или свой код. Следим за страницей, пока он не появится
+    const observer = new MutationObserver(() => {
+      if (show()) observer.disconnect()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [pathname, hash, t])
+
   return null
 }
 

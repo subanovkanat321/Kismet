@@ -4,12 +4,16 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/onest'
 // Оформление ставится до первой отрисовки, поэтому модуль подключён раньше остальных
 import './theme'
-import './i18n'
+import { ready } from './i18n'
 import './index.css'
 import App from './App.tsx'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+// Рисуем, когда словарь выбранного языка на месте: киргизский скачивается отдельным файлом
+// (см. i18n/index.ts). Раньше начинать незачем: без словаря показать всё равно нечего
+void ready.then(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+})

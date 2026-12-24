@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
  * data-theme на <html>; все цвета и формы для него заданы в styles/tokens.css.
  */
 export const themes = ['emerald', 'rose'] as const
-export type Theme = (typeof themes)[number]
+type Theme = (typeof themes)[number]
 
 const STORAGE_KEY = 'kismet.theme'
 const DEFAULT: Theme = 'emerald'
@@ -35,7 +35,7 @@ function apply(theme: Theme) {
   root.querySelector<HTMLLinkElement>('link[rel="icon"]')?.setAttribute('href', `/favicon-${theme}.svg`)
 }
 
-export function getTheme(): Theme {
+function getTheme(): Theme {
   return current
 }
 

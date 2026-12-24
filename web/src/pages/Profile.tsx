@@ -156,7 +156,9 @@ export default function Profile() {
   async function giveConsent(purpose: Purpose) {
     try {
       await api.put(`/api/v1/consents/${purpose}`)
-      setConsents([...consents, purpose])
+      // Добавляем к тому списку, который есть сейчас, а не к тому, что был при нажатии: человек
+      // мог дать два согласия подряд, и ответ на второе стёр бы первое
+      setConsents((given) => [...given, purpose])
     } catch (e) {
       setError(errorText(e))
     }
@@ -865,6 +867,9 @@ function Many<K extends 'languages' | 'topValues' | 'partnerMarital' | 'partnerR
 
 function ConsentPrompt(props: { purpose: Purpose; label: string; onGive: (purpose: Purpose) => Promise<void>; disabled: boolean }) {
   const { t } = useTranslation()
+  // «Занято» у каждого согласия своё: второе нажатие на ту же кнопку ничего не шлёт, а другое
+  // согласие в это время дать можно
+  const [busy, run] = useBusy()
   return (
     <div className="consent-prompt">
       <Lock aria-hidden="true" />
@@ -874,7 +879,12 @@ function ConsentPrompt(props: { purpose: Purpose; label: string; onGive: (purpos
           {t('profile.consentNeeded')} «{t(`purpose.${props.purpose}`)}»
         </p>
       </div>
-      <button className="button small" type="button" disabled={props.disabled} onClick={() => void props.onGive(props.purpose)}>
+      <button
+        className="button small"
+        type="button"
+        disabled={props.disabled || busy}
+        onClick={() => void run(() => props.onGive(props.purpose))}
+      >
         {t('profile.giveConsent')}
       </button>
     </div>

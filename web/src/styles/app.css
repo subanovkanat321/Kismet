@@ -1077,6 +1077,19 @@
   outline-offset: 2px;
 }
 
+/* Файл сейчас выбрать нельзя — идёт загрузка или ещё нет согласия на фото: плитка бледная
+   и на наведение не отвечает */
+.photo-add:has(input:disabled),
+.photo-add:has(input:disabled):hover {
+  cursor: default;
+  background: var(--brand-50);
+  opacity: 0.55;
+}
+
+.photo-add input:disabled {
+  cursor: default;
+}
+
 /* ── Кандидаты и пары ───────────────────────────────────── */
 .gate {
   gap: 1.1rem;

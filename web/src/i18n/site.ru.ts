@@ -3,7 +3,6 @@
 export const siteRu = {
   ui: {
     cancel: 'Отмена',
-    close: 'Закрыть',
     skip: 'Перейти к содержанию',
     showPassword: 'Показать пароль',
     hidePassword: 'Скрыть пароль',

@@ -135,6 +135,16 @@ code {
   outline-color: #fff;
 }
 
+/* После перехода на другую страницу фокус встаёт на её заголовок (ScrollManager в layout/site.tsx).
+   Рамку вокруг заголовка видит только тот, кто ходит по сайту с клавиатуры: об этом заботится
+   :focus-visible выше. Старые браузеры его не знают и рисуют рамку всем подряд, в том числе
+   после нажатия пальцем или мышью. В них рамку у заголовка убираем совсем. */
+@supports not selector(:focus-visible) {
+  h1:focus {
+    outline: none;
+  }
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

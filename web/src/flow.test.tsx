@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import i18n from './i18n'
@@ -28,6 +28,14 @@ function server(routes: Routes) {
 function open(path: string) {
   window.history.pushState({}, '', path)
   render(<App />)
+}
+
+/** Перейти по адресу внутри уже открытого сайта — как кнопкой «назад» или ссылкой. */
+function go(path: string) {
+  act(() => {
+    window.history.pushState({}, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
 }
 
 function requestsTo(url: string, method: string) {
@@ -156,6 +164,46 @@ test('пока подбор пересчитывается, вместо кан�
   expect(screen.queryByRole('link', { name: /Смотреть кандидатов/ })).toBeNull()
 })
 
+// Тест со всеми вопросами на двух языках — самый тяжёлый ответ сервера. Раньше его запрашивала
+// каждая карточка: пять кандидатов — пять одинаковых запросов
+test('кандидаты и пары: вопросы теста запрашиваются один раз на страницу, а не на каждую карточку', async () => {
+  const match = { percent: 82, similar: [{ section: 'CHARACTER', questionId: 22, item: null }], different: [], talkAbout: [], redFlags: [] }
+  const candidates = [12, 13, 14].map((number) => ({ profile: { number, sex: 'FEMALE', age: 27, heightCm: 165 }, match }))
+  const pairs = [12, 13].map((otherNumber) => ({
+    id: otherNumber,
+    stage: 'CALLING',
+    otherNumber,
+    other: null,
+    photoIds: [],
+    match,
+    phone: null,
+    companionPhone: null,
+    askMet: false,
+    myMetAnswer: null,
+  }))
+  server((url) => {
+    if (url === '/api/v1/candidates') {
+      return respond(200, { state: 'READY', gate: { open: true, men: 40, women: 40, needed: 30 }, candidates })
+    }
+    if (url === '/api/v1/interests') return respond(200, { pending: [], limit: 5 })
+    if (url === '/api/v1/pairs') return respond(200, pairs)
+    if (url === '/api/v1/profiles') return respond(200, [{ id: 5 }])
+    if (url === '/api/v1/profiles/5/questions') return respond(200, testView(null))
+    return undefined
+  })
+
+  open('/candidates')
+  // Тему каждой из трёх карточек называет текст вопроса — значит, ответ дошёл до всех
+  await waitFor(() => expect(screen.getAllByText('Я легко прощаю обиды')).toHaveLength(3))
+  expect(requestsTo('/api/v1/profiles/5/questions', 'GET')).toHaveLength(1)
+  cleanup()
+  fetchMock.mockClear()
+
+  open('/pairs')
+  await waitFor(() => expect(screen.getAllByText('Я легко прощаю обиды')).toHaveLength(2))
+  expect(requestsTo('/api/v1/profiles/5/questions', 'GET')).toHaveLength(1)
+})
+
 test('согласие на анкету отозвано — кабинет предлагает дать его и создаёт анкету', async () => {
   let consent = false
   server((url, options) => {
@@ -229,4 +277,48 @@ test('долгое ожидание после ошибок входа назв�
   fireEvent.click(screen.getByRole('button', { name: 'Войти' }))
 
   expect((await screen.findByRole('alert')).textContent).toBe('Слишком много попыток. Подождите 15 мин.')
+})
+
+// Страницы анкеты, теста и фото загружаются по номеру из адреса. Если номер сменился, а страница
+// осталась той же, на экране были бы данные прежней анкеты под адресом новой
+test('номер анкеты в адресе сменился на той же странице — страница загружается заново', async () => {
+  const profileOf = (id: number, name: string) => ({
+    id,
+    status: 'DRAFT',
+    hidden: false,
+    returnReason: null,
+    access: 'OWNER',
+    claimed: true,
+    claimExpiresAt: null,
+    edits: null,
+    fields: { name },
+  })
+  const testOf = (textRu: string) => ({ ...testView(null), items: [{ question: { ...question, textRu }, answer: null }] })
+  server((url) => {
+    if (url === '/api/v1/profiles/5') return respond(200, profileOf(5, 'Айбек'))
+    if (url === '/api/v1/profiles/6') return respond(200, profileOf(6, 'Бакыт'))
+    if (url === '/api/v1/profiles/5/questions') return respond(200, testOf('Вопрос пятой анкеты'))
+    if (url === '/api/v1/profiles/6/questions') return respond(200, testOf('Вопрос шестой анкеты'))
+    if (url === '/api/v1/profiles/5/photos') return respond(200, [{ id: 1, selfie: false, present: true }])
+    if (url === '/api/v1/profiles/6/photos') return respond(200, [])
+    return undefined
+  })
+
+  open('/profile/5')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Анкета №5' })).toBeTruthy()
+  go('/profile/6')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Анкета №6' })).toBeTruthy()
+  expect((screen.getByLabelText('Имя') as HTMLInputElement).value).toBe('Бакыт')
+
+  go('/profile/5/test')
+  expect(await screen.findByText('Вопрос пятой анкеты')).toBeTruthy()
+  go('/profile/6/test')
+  expect(await screen.findByText('Вопрос шестой анкеты')).toBeTruthy()
+  expect(screen.queryByText('Вопрос пятой анкеты')).toBeNull()
+
+  go('/profile/5/photos')
+  expect(await screen.findByRole('img', { name: 'Ваше фото 1' })).toBeTruthy()
+  go('/profile/6/photos')
+  await waitFor(() => expect(screen.queryByRole('img', { name: 'Ваше фото 1' })).toBeNull())
+  expect(requestsTo('/api/v1/profiles/6/photos', 'GET')).toHaveLength(1)
 })

@@ -1,10 +1,17 @@
+import { memo } from 'react'
 import qrcode from 'qrcode-generator'
 
 /**
  * QR-код из текста. Рисуется прямо в браузере: ключ второго шага входа нельзя отдавать
  * сторонним сервисам, которые «делают QR по ссылке».
+ *
+ * memo: пока текст и подпись прежние, код заново не считается. Он стоит на одном экране с полем
+ * для шести цифр и без memo пересчитывался бы на каждую введённую цифру.
+ *
+ * Экспорт по умолчанию — для lazy(): панель подгружает этот файл (а с ним и библиотеку, которая
+ * строит код) отдельным куском и только когда код нужно показать. Это бывает один раз на менеджера.
  */
-export function QrCode({ text, label }: { text: string; label: string }) {
+export default memo(function QrCode({ text, label }: { text: string; label: string }) {
   const code = qrcode(0, 'M')
   code.addData(text)
   code.make()
@@ -30,4 +37,4 @@ export function QrCode({ text, label }: { text: string; label: string }) {
       <path d={path} fill="#000" />
     </svg>
   )
-}
+})

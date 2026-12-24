@@ -2,8 +2,8 @@ import { useCallback, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router-dom'
 import { Eye, ImagePlus, Lock, ScanFace, ShieldCheck, Trash2, UserRound } from 'lucide-react'
-import { api, ApiError, type PhotoItem, type ProfileView } from '../api'
-import { ErrorText, Loading, PageHead, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
+import { api, ApiError, type PhotoItem, type ProfileView, type Purpose } from '../api'
+import { ErrorText, Loading, PageHead, useBusy, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
 
 interface Viewed {
   kind: 'MANAGER' | 'PARTICIPANT'
@@ -22,16 +22,29 @@ export default function Photos() {
   const confirm = useConfirm()
   const [items, setItems] = useState<PhotoItem[]>()
   const [locked, setLocked] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [needConsent, setNeedConsent] = useState(false)
+  // Дано ли согласие «Фото». undefined — не знаем: список согласий ещё не пришёл или не загрузился.
+  // Тогда файл выбрать можно, а нет ли согласия, скажет сервер
+  const [consent, setConsent] = useState<boolean>()
+  // Файл, который сервер не принял без согласия. Держим его, чтобы после согласия отправить
+  // самим: человеку не нужно искать и выбирать то же фото второй раз
+  const [waiting, setWaiting] = useState<{ file: File; selfie: boolean }>()
+  // Одно «занято» на загрузку и согласие: пока одно идёт, второе не начать
+  const [busy, run] = useBusy()
+  // Идёт именно загрузка файла: только тогда на плитке написано «Загружаем…»
+  const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string>()
   const [views, setViews] = useState<Viewed[]>()
 
   const load = useCallback(async () => {
     try {
-      setItems((await api.get<PhotoItem[]>(`/api/v1/profiles/${id}/photos`)) ?? [])
-      // Список просмотров видит только сам человек; представителю сервер его не отдаёт
-      setViews(await api.get<Viewed[]>(`/api/v1/profiles/${id}/photo-views`).catch(() => undefined))
+      // Фото и «кто смотрел» друг от друга не зависят: запрашиваем одновременно
+      const [photos, viewed] = await Promise.all([
+        api.get<PhotoItem[]>(`/api/v1/profiles/${id}/photos`),
+        // Список просмотров видит только сам человек; представителю сервер его не отдаёт
+        api.get<Viewed[]>(`/api/v1/profiles/${id}/photo-views`).catch(() => undefined),
+      ])
+      setItems(photos ?? [])
+      setViews(viewed)
     } catch (e) {
       setError(errorText(e))
     }
@@ -44,32 +57,56 @@ export default function Photos() {
       .get<ProfileView>(`/api/v1/profiles/${id}`)
       .then((profile) => setLocked(profile?.status === 'SUBMITTED' || profile?.status === 'APPROVED'))
       .catch(() => undefined)
+    // Согласие «Фото» узнаём вместе со страницей и спрашиваем его до выбора файла. Раньше о нём
+    // говорил только сервер — уже получив файл целиком: несколько мегабайт через мобильный
+    // интернет уходили зря, а фото потом приходилось выбирать и отправлять заново
+    api
+      .get<{ purpose: Purpose }[]>('/api/v1/consents')
+      .then((mine) => setConsent(mine.some((item) => item.purpose === 'PHOTO')))
+      .catch(() => undefined)
   })
 
-  async function upload(event: ChangeEvent<HTMLInputElement>, selfie: boolean) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
+  async function send(file: File, selfie: boolean) {
     setError(undefined)
-    setBusy(true)
+    setUploading(true)
     try {
       await api.upload(`/api/v1/profiles/${id}/photos?selfie=${selfie}`, file)
       await load()
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'consent.photo_required') setNeedConsent(true)
-      else setError(errorText(e))
+      if (e instanceof ApiError && e.code === 'consent.photo_required') {
+        // Согласия всё-таки нет: его отозвали на другом устройстве или мы не смогли о нём узнать.
+        // Файл оставляем у себя и отправим сразу после согласия
+        setConsent(false)
+        setWaiting({ file, selfie })
+      } else {
+        setError(errorText(e))
+      }
     } finally {
-      setBusy(false)
+      setUploading(false)
     }
   }
 
-  async function giveConsent() {
-    try {
-      await api.put('/api/v1/consents/PHOTO')
-      setNeedConsent(false)
-    } catch (e) {
-      setError(errorText(e))
-    }
+  function choose(event: ChangeEvent<HTMLInputElement>, selfie: boolean) {
+    const file = event.target.files?.[0]
+    // Поле очищаем: иначе браузер не сообщит, если человек выберет тот же файл ещё раз
+    event.target.value = ''
+    if (file) void run(() => send(file, selfie))
+  }
+
+  function giveConsent() {
+    void run(async () => {
+      setError(undefined)
+      try {
+        await api.put('/api/v1/consents/PHOTO')
+        setConsent(true)
+        // Фото уже выбрано — отправляем его, не заставляя выбирать заново
+        const chosen = waiting
+        setWaiting(undefined)
+        if (chosen) await send(chosen.file, chosen.selfie)
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   async function remove(photoId: number) {
@@ -83,13 +120,25 @@ export default function Photos() {
     }
   }
 
-  if (!items) return error ? <ErrorText>{error}</ErrorText> : <Loading />
+  // Заголовок страницы виден сразу, а не после загрузки: по нему называется вкладка, и на него
+  // встаёт фокус после перехода (ScrollManager)
+  const head = <PageHead title={t('photos.title')} lead={t('photos.lead')} back={{ to: `/profile/${id}`, label: t('profile.open') }} />
+  if (!items) {
+    return (
+      <>
+        {head}
+        {error ? <ErrorText>{error}</ErrorText> : <Loading />}
+      </>
+    )
+  }
   const photos = items.filter((item) => !item.selfie)
   const selfie = items.find((item) => item.selfie)
+  // Без согласия выбрать файл нельзя: сначала согласие, потом фото
+  const noConsent = consent === false
 
   return (
     <>
-      <PageHead title={t('photos.title')} lead={t('photos.lead')} back={{ to: `/profile/${id}`, label: t('profile.open') }} />
+      {head}
       <div className="stack loose">
         {locked && (
           <p className="callout warn">
@@ -97,14 +146,14 @@ export default function Photos() {
             <span>{t('photos.locked')}</span>
           </p>
         )}
-        {needConsent && (
+        {noConsent && !locked && (
           <div className="consent-prompt">
             <Lock aria-hidden="true" />
             <div>
               <strong>{t('purpose.PHOTO')}</strong>
               <p className="note">{t('photos.consent')}</p>
             </div>
-            <button className="button small" type="button" onClick={() => void giveConsent()}>
+            <button className="button small" type="button" disabled={busy} onClick={giveConsent}>
               {t('profile.giveConsent')}
             </button>
           </div>
@@ -132,8 +181,8 @@ export default function Photos() {
             {!locked && photos.length < MAX_PHOTOS && (
               <label className="photo-add">
                 <ImagePlus aria-hidden="true" />
-                <span>{busy ? t('photos.uploading') : t('photos.add')}</span>
-                <input type="file" name="photo" accept="image/jpeg,image/png" disabled={busy} onChange={(e) => void upload(e, false)} />
+                <span>{uploading ? t('photos.uploading') : t('photos.add')}</span>
+                <input type="file" name="photo" accept="image/jpeg,image/png" disabled={busy || noConsent} onChange={(e) => choose(e, false)} />
               </label>
             )}
           </div>
@@ -157,7 +206,14 @@ export default function Photos() {
               <label className={`button file ${selfie?.present ? '' : 'primary'}`}>
                 <ScanFace />
                 {selfie?.present ? t('photos.selfieReplace') : t('photos.selfieAdd')}
-                <input type="file" name="selfie" accept="image/jpeg,image/png" capture="user" disabled={busy} onChange={(e) => void upload(e, true)} />
+                <input
+                  type="file"
+                  name="selfie"
+                  accept="image/jpeg,image/png"
+                  capture="user"
+                  disabled={busy || noConsent}
+                  onChange={(e) => choose(e, true)}
+                />
               </label>
             </div>
           )}

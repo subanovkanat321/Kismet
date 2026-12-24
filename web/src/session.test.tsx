@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { api } from './api'
 import App from './App'
 import i18n from './i18n'
 
@@ -19,6 +20,7 @@ function offline() {
 const nobody = { id: null, role: null, mustChangePassword: false }
 const participant = { id: 7, role: 'PARTICIPANT', mustChangePassword: false }
 const noConnection = 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.'
+const signInExpired = 'Вход устарел. Войдите снова.'
 type Routes = (url: string, options?: RequestInit) => Promise<Response> | undefined
 
 /** routes отвечает на то, что важно тесту; остальное — пустые списки, как у нового участника. */
@@ -117,10 +119,68 @@ test('вход пропал посреди работы: человек попа
 
   expect(await screen.findByRole('heading', { name: 'Вход' })).toBeTruthy()
   expect(window.location.pathname).toBe('/login')
+  // Человек нажал «Сохранить», а оказался на странице входа — она говорит почему
+  expect(screen.getByRole('status').textContent).toBe(signInExpired)
 
   signIn()
   expect(await screen.findByRole('heading', { level: 1, name: 'Настройки' })).toBeTruthy()
   expect(window.location.pathname).toBe('/settings')
+
+  // Человек снова вошёл — причина забыта: страница входа, открой он её ещё раз, о ней не напомнит
+  act(() => {
+    window.history.pushState({}, '', '/login')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  expect(await screen.findByRole('heading', { name: 'Вход' })).toBeTruthy()
+  expect(screen.queryByText(signInExpired)).toBeNull()
+})
+
+test('человек не входил или вышел сам: страница входа не говорит, что вход устарел', async () => {
+  let signedIn = false
+  server((url) => {
+    if (url === '/api/v1/auth/login') {
+      signedIn = true
+      return respond(200, participant)
+    }
+    if (url === '/api/v1/auth/logout') {
+      signedIn = false
+      return respond(204)
+    }
+    if (url === '/api/v1/auth/me') return respond(200, signedIn ? participant : nobody)
+    return signedIn ? undefined : respond(401, { code: 'auth.required' })
+  })
+  // Кабинет открыли не войдя: сайт сам ведёт на страницу входа, но вход не «устарел» — его не было
+  open('/settings')
+  expect(await screen.findByRole('heading', { name: 'Вход' })).toBeTruthy()
+  expect(screen.queryByText(signInExpired)).toBeNull()
+
+  signIn()
+  fireEvent.click(await screen.findByRole('button', { name: 'Выйти' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Найдите того, с кем совпадает главное' })).toBeTruthy()
+  // Ответ на запрос, отправленный ещё до выхода, пришёл после него: «нужно войти» — уже не новость
+  await act(() => api.get('/api/v1/consents').catch(() => undefined))
+
+  fireEvent.click(within(screen.getByRole('banner')).getAllByRole('link', { name: 'Войти' })[0])
+  expect(await screen.findByRole('heading', { name: 'Вход' })).toBeTruthy()
+  expect(screen.queryByText(signInExpired)).toBeNull()
+})
+
+// Раньше это была голая страница: ни логотипа, ни языка — непонятно, на каком человек сайте
+test('сервер не ответил, кто вошёл: у страницы с ошибкой шапка сайта — логотип ведёт на главную, язык можно сменить', async () => {
+  server((url) => (url === '/api/v1/auth/me' ? offline() : undefined))
+  open('/cabinet')
+  expect((await screen.findByRole('alert')).textContent).toBe(noConnection)
+
+  const header = within(screen.getByRole('banner'))
+  expect(header.getByRole('link', { name: 'Kismet' }).getAttribute('href')).toBe('/')
+  // Разделов кабинета в шапке нет: мы не знаем, кто вошёл и что ему можно
+  expect(header.queryByRole('navigation')).toBeNull()
+
+  fireEvent.click(header.getByRole('button', { name: 'Кыр' }))
+  // Киргизский словарь скачивается отдельно, поэтому текст меняется не в ту же секунду
+  await waitFor(() =>
+    expect(screen.getByRole('alert').textContent).toBe('Сервер менен байланыш жок. Интернетти текшерип, кайра аракет кылыңыз.'),
+  )
 })
 
 // Страница открылась на плохой связи: первый ответ «никто не вошёл» задержался и пришёл уже после входа

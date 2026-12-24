@@ -186,8 +186,8 @@ export interface ConsentText {
   textKy: string
 }
 
-export type ProfileStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'RETURNED'
-export type ProfileAccess = 'OWNER' | 'REPRESENTATIVE_EDIT' | 'REPRESENTATIVE_VIEW'
+type ProfileStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'RETURNED'
+type ProfileAccess = 'OWNER' | 'REPRESENTATIVE_EDIT' | 'REPRESENTATIVE_VIEW'
 
 /** Поля анкеты. Всё необязательно: анкета сохраняется по ходу заполнения. */
 export interface ProfileFields {

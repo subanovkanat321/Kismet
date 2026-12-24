@@ -22,6 +22,7 @@ export const flowKy: FlowMessages = {
     ageOne: '{{age}} жашта',
     ageFew: '{{age}} жашта',
     height: '{{cm}} см',
+    weight: '{{kg}} кг',
     percent: 'Дал келүү {{percent}}%',
     percentNote: 'Пайыз — кепилдик эмес. Ал жоопторуңуз канчалык жакын экенин көрсөтөт, никенин кандай болорун эмес.',
     similar: 'Эмнеде окшошсуздар',

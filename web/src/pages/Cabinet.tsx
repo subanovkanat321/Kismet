@@ -30,7 +30,9 @@ function Hello({ title, lead, children }: { title: string; lead: ReactNode; chil
       <SceneBackdrop wide />
       <header className="hello-head">
         <p className="eyebrow light">{t('cabinet.title')}</p>
-        <h1>{title}</h1>
+        {/* data-title — название страницы для вкладки браузера (см. ScrollManager). Сам заголовок
+            для него не годится: в нём имя человека, а вкладку и историю видно и чужим глазам */}
+        <h1 data-title={t('cabinet.title')}>{title}</h1>
         <p>{lead}</p>
       </header>
       {children}

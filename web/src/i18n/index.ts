@@ -1,7 +1,6 @@
-import i18n from 'i18next'
+import i18n, { type BackendModule } from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import { ky } from './ky'
-import { ru } from './ru'
+import { ru, type Messages } from './ru'
 
 export const languages = ['ru', 'ky'] as const
 export type Language = (typeof languages)[number]
@@ -14,27 +13,105 @@ export const languageNames: Record<Language, string> = {
 const STORAGE_KEY = 'kismet.language'
 
 function savedLanguage(): Language {
-  const saved = localStorage.getItem(STORAGE_KEY)
-  return languages.includes(saved as Language) ? (saved as Language) : 'ru'
+  // В режиме «инкогнито» некоторые браузеры запрещают хранилище — тогда язык по умолчанию
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    return languages.includes(saved as Language) ? (saved as Language) : 'ru'
+  } catch {
+    return 'ru'
+  }
 }
 
-void i18n.use(initReactI18next).init({
-  resources: { ru: { translation: ru }, ky: { translation: ky } },
-  lng: savedLanguage(),
-  // Нет перевода на киргизский — показываем русский текст, а не имя ключа
-  fallbackLng: 'ru',
-  // React сам экранирует текст
-  interpolation: { escapeValue: false },
-})
+/**
+ * Откуда i18next берёт словарь языка, которого у него ещё нет.
+ *
+ * Русский словарь лежит в основном коде сайта: он нужен всем — это и язык по умолчанию, и
+ * запасной текст. Киргизский — отдельный файл: браузер скачивает его, только когда он
+ * понадобился (язык выбран в прошлый раз или человек нажал «Кыр»). Иначе каждый посетитель
+ * качал бы оба словаря, а читал один.
+ *
+ * i18next сам ждёт словарь и только потом меняет язык: пока файл в пути, страница остаётся
+ * на прежнем языке — без пустых мест и имён ключей.
+ */
+const dictionaries: BackendModule = {
+  type: 'backend',
+  // Словарь отдаём обещанием (Promise), а не через функцию обратного вызова
+  callbackApi: false,
+  init() {},
+  read: (language: string) => (language === 'ky' ? import('./ky').then((module) => module.ky) : {}),
+}
+
+/**
+ * Словари готовы. Первая отрисовка ждёт этого (main.tsx): у сайта, открытого на киргизском,
+ * до тех пор ещё нет текстов. Для русского ждать нечего — словарь уже здесь.
+ * Киргизский словарь не скачался (нет связи) — готовность всё равно наступает: тексты будут
+ * русскими (fallbackLng), а выбор языка сохранится до следующего открытия сайта.
+ */
+export const ready: Promise<unknown> = i18n
+  .use(dictionaries)
+  .use(initReactI18next)
+  .init({
+    resources: { ru: { translation: ru } },
+    // Словари в коде есть не для всех языков: остальные i18next просит у dictionaries
+    partialBundledLanguages: true,
+    lng: savedLanguage(),
+    // Нет перевода на киргизский — показываем русский текст, а не имя ключа
+    fallbackLng: 'ru',
+    // React сам экранирует текст
+    interpolation: { escapeValue: false },
+  })
+
+/**
+ * Сменить язык по нажатию кнопки.
+ *
+ * Словаря может ещё не быть: киргизский скачивается при первом выборе, а без связи не скачивается
+ * вовсе. Обычная смена языка (changeLanguage) неудачную загрузку не повторяет — человеку пришлось
+ * бы перезагружать сайт. Поэтому словарь сначала запрашиваем сами (reloadResources пробует
+ * заново при каждом вызове) и язык меняем, только когда он на месте.
+ *
+ * @returns false — словарь не скачался, язык остался прежним
+ */
+export async function switchLanguage(language: Language): Promise<boolean> {
+  if (!i18n.hasResourceBundle(language, 'translation')) {
+    await i18n.reloadResources([language])
+    if (!i18n.hasResourceBundle(language, 'translation')) return false
+  }
+  await i18n.changeLanguage(language)
+  return true
+}
+
+/**
+ * Словарь языка целиком — для ключей с точками внутри (коды ошибок, коды сообщений): t() принял
+ * бы точку за вложенность. Словаря этого языка нет (киргизский не скачался) — отдаём русский,
+ * как это делает и сам i18next.
+ */
+export function messages(language: string): Messages {
+  return (i18n.getResourceBundle(language, 'translation') as Messages | undefined) ?? ru
+}
+
+/**
+ * Заголовок вкладки на выбранном языке: «Правила — Kismet». Без названия страницы (главная и
+ * пока страница загружается) — имя сайта и девиз: «Kismet — Знакомства для брака».
+ * Название страницы подставляет ScrollManager (layout/site.tsx).
+ */
+export function tabTitle(page?: string): string {
+  return page ? `${page} — ${i18n.t('appName')}` : `${i18n.t('appName')} — ${i18n.t('tagline')}`
+}
 
 /** Язык страницы и заголовок вкладки — для программ чтения с экрана, поиска и закладок. */
 function applyLanguage(language: string) {
-  document.documentElement.lang = language
-  document.title = `${i18n.t('appName')} — ${i18n.t('tagline')}`
+  // Язык текста на странице. Он отличается от выбранного, только если словарь выбранного языка
+  // не скачался: тогда текст русский, и странице честнее называться русской
+  document.documentElement.lang = i18n.resolvedLanguage ?? language
+  document.title = tabTitle()
 }
 
 i18n.on('languageChanged', (language) => {
-  localStorage.setItem(STORAGE_KEY, language)
+  try {
+    localStorage.setItem(STORAGE_KEY, language)
+  } catch {
+    // Не сохранилось (хранилище запрещено) — выбор действует до закрытия вкладки
+  }
   applyLanguage(language)
 })
 applyLanguage(i18n.language)

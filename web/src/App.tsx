@@ -10,7 +10,7 @@ import Register from './pages/Register'
 import Reset from './pages/Reset'
 import Rules from './pages/Rules'
 import { SessionProvider } from './session'
-import { ConfirmProvider, Loading } from './ui'
+import { ById, ConfirmProvider, Loading } from './ui'
 
 // Главная и вход грузятся сразу. Кабинет и панель менеджера — отдельными кусками кода,
 // только когда человек туда попал: на телефоне с медленной связью главная открывается быстрее.
@@ -49,9 +49,9 @@ export default function App() {
             <Route element={<AppLayout />}>
               <Route path="/cabinet" element={<Cabinet />} />
               <Route path="/settings" element={<Settings />} />
-              <Route path="/profile/:id" element={<Profile />} />
-              <Route path="/profile/:id/test" element={<Quiz />} />
-              <Route path="/profile/:id/photos" element={<Photos />} />
+              <Route path="/profile/:id" element={<ById page={Profile} />} />
+              <Route path="/profile/:id/test" element={<ById page={Quiz} />} />
+              <Route path="/profile/:id/photos" element={<ById page={Photos} />} />
               <Route path="/candidates" element={<Candidates />} />
               <Route path="/pairs" element={<Pairs />} />
               <Route path="/inbox" element={<Inbox />} />

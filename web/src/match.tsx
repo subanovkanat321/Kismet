@@ -1,28 +1,41 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Flag } from 'lucide-react'
 import { api, type CandidateProfile, type MatchCard, type PairedProfile, type TestView, type Topic } from './api'
 import { AvatarMark } from './brand'
 import { fieldText } from './profileText'
-import { ErrorText, Ring, useAgeText, useErrorText, useOnMount, useProfileTexts } from './ui'
+import { ErrorText, Ring, useAgeText, useErrorText, useProfileTexts } from './ui'
 
 // Общие части экранов «Кандидаты» и «Мои пары»: сведения о человеке, карточка совпадения, жалоба.
 
-/** Тексты вопросов теста по номеру — чтобы назвать тему карточки словами. */
+/**
+ * Тексты вопросов теста по номеру — чтобы назвать тему карточки словами.
+ *
+ * Хук вызывает страница, один раз, и передаёт ответ во все карточки. Раньше его вызывала каждая
+ * карточка: на пять кандидатов уходило пять одинаковых запросов за всем тестом на двух языках —
+ * это самый тяжёлый ответ сервера.
+ * Номер своей анкеты страница узнаёт не сразу, поэтому запрос уходит, когда номер появился.
+ */
 export function useQuestionTexts(profileId: number | undefined) {
   const { i18n } = useTranslation()
   const [texts, setTexts] = useState<Record<number, { ru: string; ky: string }>>({})
 
-  useOnMount(() => {
+  useEffect(() => {
     if (!profileId) return
+    // Страницу могли закрыть раньше, чем пришёл ответ: тогда он уже никому не нужен
+    let wanted = true
     api
       .get<TestView>(`/api/v1/profiles/${profileId}/questions`)
-      .then((view) =>
-        setTexts(Object.fromEntries(view.items.map(({ question }) => [question.id, { ru: question.textRu, ky: question.textKy }]))),
-      )
+      .then((view) => {
+        if (!wanted) return
+        setTexts(Object.fromEntries(view.items.map(({ question }) => [question.id, { ru: question.textRu, ky: question.textKy }])))
+      })
       // Без текстов вопросов карточка покажет названия разделов
       .catch(() => undefined)
-  })
+    return () => {
+      wanted = false
+    }
+  }, [profileId])
 
   return (id: number) => texts[id]?.[i18n.language === 'ky' ? 'ky' : 'ru']
 }
@@ -111,7 +124,7 @@ export function CandidateFacts({ profile, paired }: { profile: CandidateProfile;
   }
   if (paired) {
     if (paired.district) rows.push([t('match.facts.district'), paired.district])
-    if (paired.weightKg) rows.push([t('match.facts.weight'), `${paired.weightKg} кг`])
+    if (paired.weightKg) rows.push([t('match.facts.weight'), t('match.weight', { kg: paired.weightKg })])
     if (paired.school) rows.push([t('match.facts.school'), paired.school])
     if (paired.occupation) rows.push([t('match.facts.occupation'), paired.occupation])
     if (paired.about) rows.push([t('match.facts.about'), paired.about])

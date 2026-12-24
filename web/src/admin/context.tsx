@@ -13,7 +13,7 @@ export interface Work {
   appeals: number
 }
 
-export interface AdminContext {
+interface AdminContext {
   me: AdminMe
   /** Главный менеджер: видит обе стороны пар, ответы о здоровье, обжалования и команду. */
   chief: boolean

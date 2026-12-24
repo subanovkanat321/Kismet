@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
@@ -19,7 +19,7 @@ import {
 import { api, ApiError, onUnauthorized, type AdminMe } from '../api'
 import { LogoMark } from '../brand'
 import { useSession } from '../session'
-import { ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, ThemeSwitch, useBusy, useErrorText } from '../ui'
+import { ById, ErrorText, Field, LanguageSwitch, Loading, OkText, PasswordField, ThemeSwitch, useBusy, useErrorText } from '../ui'
 import { AdminProvider, type Work } from './context'
 import Invites from './Invites'
 import Managers from './Managers'
@@ -27,7 +27,6 @@ import MyPassword from './MyPassword'
 import PairTasks from './PairTasks'
 import { CopyButton } from './parts'
 import PasswordReset from './PasswordReset'
-import { QrCode } from './QrCode'
 import Reports from './Reports'
 import Review from './Review'
 import Reviews from './Reviews'
@@ -35,7 +34,23 @@ import Today from './Today'
 
 // Панель менеджера. Позже переедет на отдельный адрес (admin.…); пока живёт по пути /admin.
 
+// QR-код нужен один раз — когда менеджер включает второй шаг входа. Его код (и библиотека,
+// которая строит QR) грузится отдельным куском и только на этом экране, а не с каждой панелью.
+// Кусок не скачался (нет связи) — на месте кода пусто, а экран работает: ключ под ним можно
+// ввести вручную. Без catch ошибка загрузки уронила бы всю страницу
+const QrCode = lazy<ComponentType<{ text: string; label: string }>>(() => import('./QrCode').catch(() => ({ default: () => null })))
+
+/**
+ * Как давно числа в меню считаются свежими. Старше — панель запрашивает их заново сама,
+ * если она на экране.
+ */
+const WORK_FRESH_MS = 2 * 60 * 1000
+/** Как часто панель проверяет, не устарели ли числа. Сама проверка запросов не делает. */
+const WORK_CHECK_MS = 30 * 1000
+
 const nobody: AdminMe = { id: null, role: null, managesSex: null, totpSetupRequired: false }
+/** Тоже «никто не вошёл», но вход был и пропал посреди работы. Отдельный объект — чтобы отличить. */
+const lostSignIn: AdminMe = { ...nobody }
 
 export default function Admin() {
   const { t } = useTranslation()
@@ -61,8 +76,10 @@ export default function Admin() {
   }, [refresh])
 
   // Сервер ответил «нужно войти» на запрос панели: вход пропал (устарел или закрыт с другого
-  // устройства) — показываем форму входа, а не ошибки в каждом разделе
-  useEffect(() => onUnauthorized(() => setMe(nobody)), [])
+  // устройства) — показываем форму входа, а не ошибки в каждом разделе. Если до этого менеджер
+  // был в панели, форма скажет, почему она появилась (lostSignIn). Того, кто и не входил или
+  // только что вышел сам, оставляем как есть: ему объяснять нечего
+  useEffect(() => onUnauthorized(() => setMe((before) => (before?.role ? lostSignIn : (before ?? nobody)))), [])
 
   if (!me) {
     if (!failure) return <Loading />
@@ -80,6 +97,7 @@ export default function Admin() {
   if (!me.role) {
     return (
       <AdminLogin
+        expired={me === lostSignIn}
         onDone={(signedIn) => {
           setMe(signedIn)
           void session.refresh()
@@ -134,8 +152,12 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
   // Сообщение о неудачном выходе относится к разделу, где нажали «Выйти»: в другом оно уже лишнее
   useEffect(() => setLogoutError(undefined), [pathname])
 
+  // Когда числа в меню запрашивали в последний раз
+  const workAskedAt = useRef(0)
+
   // Числа в меню — подсказка. Если они не загрузились, сам раздел покажет ошибку.
   const refreshWork = useCallback(() => {
+    workAskedAt.current = Date.now()
     void (async () => {
       try {
         const [reviews, claims, calls, reports, appeals] = await Promise.all([
@@ -162,9 +184,25 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
     })()
   }, [chief])
 
+  // Когда числа обновляются: при открытии панели; после действия менеджера (раздел сам зовёт
+  // refreshWork); и сами, если им больше двух минут, а панель на экране — в том числе когда
+  // менеджер вернулся на вкладку. Раньше они запрашивались при каждом переходе между разделами:
+  // пять полных списков ради восьми чисел. А раздел, который после действия обновлял числа и
+  // переходил к списку, запрашивал их два раза подряд
   useEffect(() => {
     refreshWork()
-  }, [refreshWork, pathname])
+    const refreshIfStale = () => {
+      // На скрытой вкладке числа никто не видит: обновим, когда менеджер вернётся
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - workAskedAt.current >= WORK_FRESH_MS) refreshWork()
+    }
+    const timer = window.setInterval(refreshIfStale, WORK_CHECK_MS)
+    document.addEventListener('visibilitychange', refreshIfStale)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshIfStale)
+    }
+  }, [refreshWork])
 
   // На телефоне меню — лента, которая листается вбок: открытый раздел держим на виду
   const nav = useRef<HTMLElement>(null)
@@ -240,7 +278,7 @@ function Shell({ me, onLogout }: { me: AdminMe; onLogout: () => Promise<void> })
           <Routes>
             <Route index element={<Today />} />
             <Route path="reviews" element={<Reviews />} />
-            <Route path="reviews/:id" element={<Review />} />
+            <Route path="reviews/:id" element={<ById page={Review} />} />
             <Route path="pairs" element={<PairTasks />} />
             <Route path="reports" element={<Reports />} />
             <Route path="invites" element={<Invites />} />
@@ -272,7 +310,7 @@ function Gate({ children }: { children: ReactNode }) {
   )
 }
 
-function AdminLogin({ onDone }: { onDone: (me: AdminMe) => void }) {
+function AdminLogin({ expired, onDone }: { expired: boolean; onDone: (me: AdminMe) => void }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const [phone, setPhone] = useState('')
@@ -302,6 +340,11 @@ function AdminLogin({ onDone }: { onDone: (me: AdminMe) => void }) {
         </span>
         <h1>{t('admin.loginTitle')}</h1>
         <p className="note">{t('adm.loginLead')}</p>
+        {expired && (
+          <p className="callout" role="status">
+            {t('login.expired')}
+          </p>
+        )}
         <Field
           label={t('common.phone')}
           type="tel"
@@ -349,6 +392,10 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState<string>()
   const [done, setDone] = useState(false)
+  // Одно «занято» на оба шага. На каждый запрос ключа сервер выдаёт новый ключ и помнит только
+  // последний: после двух нажатий подряд на экране мог остаться первый, и коды из приложения
+  // не подошли бы. А второе «Подтвердить» пришло бы на сервер, когда вход уже закрыт
+  const [busy, run] = useBusy()
 
   async function start() {
     setError(undefined)
@@ -359,15 +406,17 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
     }
   }
 
-  async function confirm(event: FormEvent) {
+  function confirm(event: FormEvent) {
     event.preventDefault()
-    setError(undefined)
-    try {
-      await api.post('/api/admin/v1/auth/totp/confirm', { code })
-      setDone(true)
-    } catch (e) {
-      setError(errorText(e))
-    }
+    void run(async () => {
+      setError(undefined)
+      try {
+        await api.post('/api/admin/v1/auth/totp/confirm', { code })
+        setDone(true)
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   if (done) {
@@ -388,7 +437,7 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
 
   return (
     <Gate>
-      <form className="card stack admin-gate-card" onSubmit={(event) => void confirm(event)}>
+      <form className="card stack admin-gate-card" onSubmit={confirm}>
         <span className="icon-badge deep">
           <Smartphone aria-hidden="true" />
         </span>
@@ -396,14 +445,16 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
         <p className="note">{t('admin.setupLead')}</p>
         <h2 className="step-title">{t('adm.setupStep1')}</h2>
         {!secret && (
-          <button className="button deep" type="button" onClick={() => void start()}>
+          <button className="button deep" type="button" disabled={busy} onClick={() => void run(start)}>
             {t('admin.setupStart')}
           </button>
         )}
         {secret && appLink && (
           <>
             <p className="note">{t('adm.setupScan')}</p>
-            <QrCode text={appLink} label={t('adm.setupQr')} />
+            <Suspense fallback={<Loading />}>
+              <QrCode text={appLink} label={t('adm.setupQr')} />
+            </Suspense>
             <p className="note">{t('adm.setupManual')}</p>
             <p className="secret">
               <span className="visually-hidden">{t('admin.setupKey')}: </span>
@@ -425,7 +476,7 @@ function TotpSetup({ me, onDone }: { me: AdminMe; onDone: () => void }) {
               onChange={(e) => setCode(e.target.value)}
               required
             />
-            <button className="button primary wide" type="submit">
+            <button className="button primary wide" type="submit" disabled={busy}>
               {t('admin.setupConfirm')}
             </button>
           </>

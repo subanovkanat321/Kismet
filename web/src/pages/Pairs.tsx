@@ -2,10 +2,9 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Ban, CircleStop, Flag, HeartCrack, HeartHandshake, Phone, ShieldAlert } from 'lucide-react'
 import { api, type PairStage, type PairView, type ProfileView } from '../api'
-import { CandidateFacts, PersonHead, ReportForm } from '../match'
+import { CandidateFacts, MatchBlock, PersonHead, ReportForm, useQuestionTexts } from '../match'
 import { phoneText } from '../text'
 import { Empty, ErrorText, Loading, OkText, PageHead, useConfirm, useErrorText, useOnMount } from '../ui'
-import { MatchTopics } from './Candidates'
 
 // Сколько шагов пути пройдено на каждой стадии: интерес → звонок менеджера → телефон открыт
 const stepsDone: Record<PairStage, number> = { CALLING: 1, PAUSED: 1, ESCALATED: 1, INTRODUCED: 3, ENGAGED: 3, CLOSED: 0 }
@@ -34,6 +33,8 @@ export default function Pairs() {
   const [reporting, setReporting] = useState<number>()
   const [message, setMessage] = useState<string>()
   const [error, setError] = useState<string>()
+  // Тексты вопросов — один запрос на всю страницу; каждая пара берёт из него свои темы
+  const questionText = useQuestionTexts(myProfile)
 
   const load = useCallback(async () => {
     try {
@@ -156,7 +157,7 @@ export default function Pairs() {
                 </div>
               )}
               {pair.other && <CandidateFacts profile={pair.other.general} paired={pair.other} />}
-              {pair.match && <MatchTopics key={myProfile ?? 0} match={pair.match} myProfile={myProfile} />}
+              {pair.match && <MatchBlock match={pair.match} questionText={questionText} />}
 
               {/* После сватовства анкеты скрыты. Не состоялось — человек сам закрывает пару и возвращается в подбор */}
               {pair.stage === 'ENGAGED' && (

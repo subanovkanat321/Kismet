@@ -15,7 +15,8 @@ export default function Rules() {
     <div className="band">
       <article className="container narrow prose">
         <header className="band-head">
-          <h1>{t('rules.title')}</h1>
+          {/* data-title — название для вкладки браузера: без него вышло бы «Правила Kismet — Kismet» */}
+          <h1 data-title={t('layout.rules')}>{t('rules.title')}</h1>
           <Ornament />
           <p>{t('rules.lead')}</p>
         </header>

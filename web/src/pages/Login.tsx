@@ -21,7 +21,7 @@ export default function Login() {
   const errorText = useErrorText()
   const navigate = useNavigate()
   const location = useLocation()
-  const { refresh } = useSession()
+  const { refresh, expired } = useSession()
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
@@ -44,6 +44,12 @@ export default function Login() {
 
   return (
     <AuthShell title={t('login.title')} lead={t('auth.loginLead')} quote={t('auth.artLogin')}>
+      {/* Человека привёл сюда сам сайт посреди работы — говорим почему (см. expired в session.tsx) */}
+      {expired && (
+        <p className="callout" role="status">
+          {t('login.expired')}
+        </p>
+      )}
       <form onSubmit={submit}>
         <Field
           label={t('common.phone')}

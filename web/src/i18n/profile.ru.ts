@@ -1,8 +1,6 @@
 // Тексты анкеты и теста. Русский — образец, profile.ky.ts повторяет ключи.
 export const profileRu = {
-  title: 'Анкета',
   number: 'Анкета №{{id}}',
-  create: 'Заполнить анкету',
   open: 'Анкета',
   test: 'Тест',
   saved: 'Сохранено',

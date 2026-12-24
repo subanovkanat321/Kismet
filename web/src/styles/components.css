@@ -209,6 +209,20 @@
   outline-offset: 2px;
 }
 
+/* Кнопка выбора файла — это label с невидимым полем внутри, и :disabled на неё саму не действует.
+   Вид «нельзя нажать» берём с выключенного поля */
+.button.file:has(input:disabled) {
+  cursor: default;
+  box-shadow: none;
+  filter: none;
+  opacity: 0.55;
+  transform: none;
+}
+
+.button.file input:disabled {
+  cursor: default;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

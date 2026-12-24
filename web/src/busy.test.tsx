@@ -264,6 +264,47 @@ test('анкета: «Временно скрыть анкету», нажата
   expect(JSON.parse(sent[0][1].body)).toEqual({ hidden: true })
 })
 
+// Согласий на странице анкеты два (религия и здоровье), и дать их можно подряд, не дожидаясь ответа
+test('анкета: согласие уходит одним запросом, а два разных согласия подряд остаются оба', async () => {
+  const profile = {
+    id: 5,
+    status: 'DRAFT',
+    hidden: false,
+    returnReason: null,
+    access: 'OWNER',
+    claimed: true,
+    claimExpiresAt: null,
+    edits: null,
+    fields: { name: 'Айбек' },
+  }
+  const religion = deferred()
+  const health = deferred()
+  server((url, options) => {
+    if (url === '/api/v1/profiles/5') return respond(200, profile)
+    if (url === '/api/v1/consents') return respond(200, [{ purpose: 'PROFILE' }])
+    if (url === '/api/v1/consents/RELIGION' && options?.method === 'PUT') return religion.promise
+    if (url === '/api/v1/consents/HEALTH' && options?.method === 'PUT') return health.promise
+    return undefined
+  })
+  open('/profile/5')
+
+  const [giveReligion, giveHealth] = await screen.findAllByRole('button', { name: 'Согласиться' })
+  fireEvent.click(giveReligion)
+  fireEvent.click(giveReligion)
+  fireEvent.click(giveHealth)
+  await waitFor(() => expect(requestsTo('/api/v1/consents/HEALTH', 'PUT')).toHaveLength(1))
+  expect(requestsTo('/api/v1/consents/RELIGION', 'PUT')).toHaveLength(1)
+
+  await act(async () => {
+    religion.answer(204)
+    health.answer(204)
+  })
+  // Оба поля открылись: ответ на второе согласие не стёр первое
+  expect(await screen.findByLabelText(/Есть ли что-то о здоровье/)).toBeTruthy()
+  expect(screen.getByRole('group', { name: /Каким может быть отношение супруга к религии/ })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Согласиться' })).toBeNull()
+})
+
 const claim = { profileNumber: 12, expiresAt: '2099-01-01T00:00:00Z' }
 
 test('ссылка на анкету: согласие, отправленное дважды, уходит один раз', async () => {

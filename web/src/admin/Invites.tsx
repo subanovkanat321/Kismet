@@ -70,9 +70,9 @@ export default function Invites() {
               {free.map((invite) => (
                 <li key={invite.code}>
                   <code>{invite.code}</code>
-                  <span className="note">
-                    {t('admin.inviteUntil')} {dateText(invite.expiresAt)}
-                  </span>
+                  {/* Дата стоит внутри текста из словаря: по-русски «до 05.01.2027», по-киргизски
+                      слово идёт после даты — «05.01.2027 чейин» */}
+                  <span className="note">{t('admin.inviteUntil', { date: dateText(invite.expiresAt) })}</span>
                   <CopyButton text={invite.code} label={t('adm.invites.copyCode', { code: invite.code })} />
                 </li>
               ))}

@@ -11,6 +11,12 @@ interface Session {
    * Кабинет показывает эту ошибку и кнопку «Повторить», а не отправляет человека на страницу входа.
    */
   error: ApiError | null
+  /**
+   * Вход пропал, пока человек был на сайте: устарел или закрыт с другого устройства. Форма входа
+   * говорит об этом — иначе человек не поймёт, почему его вдруг просят войти ещё раз.
+   * Сбрасывается, когда человек снова вошёл или вышел сам.
+   */
+  expired: boolean
   /** Спросить сервер заново. Ошибку не бросает: она остаётся в поле error. */
   refresh: () => Promise<void>
   /**
@@ -29,13 +35,14 @@ interface Session {
 interface Known {
   me: Me | null
   error: ApiError | null
+  expired: boolean
 }
 
 const SessionContext = createContext<Session | null>(null)
 const anonymous: Me = { id: null, role: null, mustChangePassword: false }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [known, setKnown] = useState<Known>({ me: null, error: null })
+  const [known, setKnown] = useState<Known>({ me: null, error: null, expired: false })
   // Номер последнего вопроса «кто я». Ответы могут прийти не по порядку (страница открывается,
   // а человек уже входит), и поздний ответ на старый вопрос не должен затереть свежий.
   const asked = useRef(0)
@@ -43,17 +50,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const turn = ++asked.current
     // «Повторить» после ошибки: пока ждём ответа, показываем «Загрузка…», а не старую ошибку
-    setKnown((before) => (before.error ? { me: null, error: null } : before))
+    setKnown((before) => (before.error ? { ...before, me: null, error: null } : before))
     try {
       const me = await api.get<Me>('/api/v1/auth/me')
-      if (turn === asked.current) setKnown({ me, error: null })
+      // Человек вошёл — причина «вход пропал» больше не нужна. Пока не вошёл, она остаётся
+      if (turn === asked.current) setKnown((before) => ({ me, error: null, expired: before.expired && !me?.role }))
     } catch (e) {
       if (turn !== asked.current) return
       const error = e instanceof ApiError ? e : new ApiError(0, {})
       // Нет ответа — не значит «не вошёл»: честно говорим «не знаем», и кабинет покажет ошибку
       // с кнопкой «Повторить», а не страницу входа. Прежние сведения не оставляем: спрашиваем мы
       // при загрузке страницы и сразу после входа, а в эти минуты они либо пусты, либо уже устарели.
-      setKnown({ me: null, error })
+      setKnown((before) => ({ ...before, me: null, error }))
     }
   }, [])
 
@@ -64,7 +72,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // кабинет увидит его раньше нового адреса и сам уведёт человека на страницу входа —
     // вместо главной, куда его вели. В одном startTransition обе перемены приходят на экран вместе.
     startTransition(() => {
-      setKnown({ me: anonymous, error: null })
+      setKnown({ me: anonymous, error: null, expired: false })
       leave?.()
     })
   }, [])
@@ -87,7 +95,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () =>
       onUnauthorized(() => {
         asked.current++
-        setKnown({ me: anonymous, error: null })
+        // «Вход пропал» запоминаем, только если знали, что человек вошёл. Ответ «нужно войти»
+        // тому, кто и не входил или только что вышел сам, — не новость, и говорить о нём незачем
+        setKnown((before) => ({ me: anonymous, error: null, expired: before.expired || Boolean(before.me?.role) }))
       }),
     [],
   )

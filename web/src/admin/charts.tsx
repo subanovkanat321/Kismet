@@ -39,7 +39,7 @@ export function StatTile(props: { to?: string; label: string; value: number | un
   )
 }
 
-export interface MeterRow {
+interface MeterRow {
   name: string
   value: number
   limit: number

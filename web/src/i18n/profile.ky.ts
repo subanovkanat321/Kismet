@@ -1,9 +1,7 @@
 import type { ProfileMessages } from './profile.ru'
 
 export const profileKy: ProfileMessages = {
-  title: 'Анкета',
   number: 'Анкета №{{id}}',
-  create: 'Анкетаны толтуруу',
   open: 'Анкета',
   test: 'Тест',
   saved: 'Сакталды',
