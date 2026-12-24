@@ -242,11 +242,19 @@ function PageFailed() {
 
 // На кнопке — короткое название; полное показывается подсказкой
 const shortNames: Record<Language, string> = { ru: 'Рус', ky: 'Кыр' }
+/** Сколько висит записка «язык не загрузился»: она лежит поверх страницы и сама уходит. */
+const LANGUAGE_NOTE_MS = 10_000
 
 export function LanguageSwitch() {
   const { t, i18n } = useTranslation()
-  // Словарь выбранного языка не скачался (нет связи): говорим об этом, пока человек не нажмёт снова
+  // Словарь выбранного языка не скачался (нет связи): говорим об этом, пока человек не нажмёт
+  // снова или пока записка не уйдёт сама
   const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!failed) return
+    const timer = window.setTimeout(() => setFailed(false), LANGUAGE_NOTE_MS)
+    return () => window.clearTimeout(timer)
+  }, [failed])
   // Выбранным показываем язык текста на странице. От запомненного выбора он отличается, только
   // когда словарь не скачался: текст тогда русский, и кнопка «Кыр» не должна выглядеть нажатой
   const shown = i18n.resolvedLanguage ?? i18n.language

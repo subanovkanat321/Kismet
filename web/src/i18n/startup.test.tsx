@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 // Сайт открывают с уже выбранным киргизским языком. Словарь киргизского — отдельный файл, поэтому
@@ -17,6 +17,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.doUnmock('./ky')
   vi.restoreAllMocks()
   fetchMock.mockReset()
@@ -81,6 +82,27 @@ test('киргизский словарь не скачался: выбранн�
   expect(screen.queryByRole('status')).toBeNull()
   expect(i18n.t('login.title')).toBe('Кирүү')
   expect(document.documentElement.lang).toBe('ky')
+})
+
+// Записка лежит поверх страницы. Человек мог решить остаться на русском — тогда она уходит сама
+test('записка «язык не загрузился» сама исчезает через десять секунд', async () => {
+  vi.doMock('./ky', () => {
+    throw new Error('нет связи')
+  })
+  const { ready } = await import('./index')
+  const { LanguageSwitch } = await import('../ui')
+  await ready
+  render(<LanguageSwitch />)
+  // Часы теста — только для таймеров: «прошло десять секунд» без ожидания
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Кыр' }))
+  await vi.waitFor(() => expect(screen.queryByRole('status')).not.toBeNull())
+
+  await act(() => vi.advanceTimersByTimeAsync(9_000))
+  expect(screen.queryByRole('status')).not.toBeNull()
+  await act(() => vi.advanceTimersByTimeAsync(1_500))
+  expect(screen.queryByRole('status')).toBeNull()
 })
 
 // Этот тест — последний в файле: сайт, который он открыл, остаётся на странице
