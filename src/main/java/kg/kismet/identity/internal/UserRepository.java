@@ -17,13 +17,20 @@ import kg.kismet.shared.Sex;
 @Repository
 public class UserRepository {
 
-	public record UserRow(long id, Role role, String phoneSealed, String passwordHash, boolean mustChangePassword,
-			Sex managesSex, String totpSealed, boolean totpConfirmed, boolean active) {
+	/**
+	 * @param emailSealed зашифрованная почта — логин. Пусто у удалённого аккаунта и у аккаунта, созданного
+	 * до входа по почте
+	 * @param phoneSealed зашифрованный телефон. Пусто у менеджера и у удалённого аккаунта
+	 */
+	public record UserRow(long id, Role role, String emailSealed, String phoneSealed, String passwordHash,
+			boolean mustChangePassword, Sex managesSex, boolean active) {
 	}
 
 	private static final String COLUMNS = """
-			id, role, phone_sealed, password_hash, must_change_password, manages_sex, totp_sealed,
-			totp_confirmed, status""";
+			id, role, email_sealed, phone_sealed, password_hash, must_change_password, manages_sex, status""";
+
+	/** Имя ограничения «один адрес почты — один аккаунт» в базе (V19): по нему отличаем занятую почту от занятого телефона. */
+	static final String EMAIL_UNIQUE = "users_email_index_key";
 
 	private final JdbcClient jdbc;
 
@@ -39,23 +46,33 @@ public class UserRepository {
 		return "users.phone";
 	}
 
-	static String totpContext(long userId) {
-		return "users.totp:" + userId;
+	/** То же для почты. */
+	static String emailContext() {
+		return "users.email";
 	}
 
-	long insert(Role role, String phoneSealed, byte[] phoneIndex, String passwordHash, Sex managesSex,
-			OffsetDateTime now) {
+	long insert(Role role, String emailSealed, byte[] emailIndex, String phoneSealed, byte[] phoneIndex,
+			String passwordHash, Sex managesSex, OffsetDateTime now) {
 		return jdbc.sql("""
-				insert into users (role, phone_sealed, phone_index, password_hash, manages_sex, created_at)
-				values (:role, :sealed, :index, :hash, :sex, :now) returning id""")
+				insert into users (role, email_sealed, email_index, phone_sealed, phone_index, password_hash, manages_sex, created_at)
+				values (:role, :email, :emailIndex, :phone, :phoneIndex, :hash, :sex, :now) returning id""")
 			.param("role", role.name())
-			.param("sealed", phoneSealed)
-			.param("index", phoneIndex)
+			.param("email", emailSealed)
+			.param("emailIndex", emailIndex)
+			.param("phone", phoneSealed)
+			.param("phoneIndex", phoneIndex)
 			.param("hash", passwordHash)
 			.param("sex", managesSex == null ? null : managesSex.name())
 			.param("now", now)
 			.query(Long.class)
 			.single();
+	}
+
+	public Optional<UserRow> findByEmailIndex(byte[] emailIndex) {
+		return jdbc.sql("select " + COLUMNS + " from users where email_index = :index")
+			.param("index", emailIndex)
+			.query(UserRepository::row)
+			.optional();
 	}
 
 	public Optional<UserRow> findByPhoneIndex(byte[] phoneIndex) {
@@ -65,14 +82,21 @@ public class UserRepository {
 			.optional();
 	}
 
-	/** Зашифрованный телефон и его отпечаток — как они лежат в базе. */
-	record StoredPhone(String sealed, byte[] index) {
+	/** Зашифрованное значение и его отпечаток — как они лежат в базе. */
+	record Stored(String sealed, byte[] index) {
 	}
 
-	/** Телефон любого живого аккаунта: по нему при старте проверяются ключи шифрования ({@link KeyCheck}). */
-	Optional<StoredPhone> anyStoredPhone() {
-		return jdbc.sql("select phone_sealed, phone_index from users where phone_sealed <> '' order by id limit 1")
-			.query((rs, row) -> new StoredPhone(rs.getString("phone_sealed"), rs.getBytes("phone_index")))
+	/** Почта любого живого аккаунта: по ней при старте проверяются ключи шифрования ({@link KeyCheck}). */
+	Optional<Stored> anyStoredEmail() {
+		return jdbc.sql("select email_sealed, email_index from users where email_sealed is not null order by id limit 1")
+			.query((rs, row) -> new Stored(rs.getString("email_sealed"), rs.getBytes("email_index")))
+			.optional();
+	}
+
+	/** Телефон любого живого аккаунта — на случай базы, где почты ещё ни у кого нет. */
+	Optional<Stored> anyStoredPhone() {
+		return jdbc.sql("select phone_sealed, phone_index from users where phone_sealed is not null order by id limit 1")
+			.query((rs, row) -> new Stored(rs.getString("phone_sealed"), rs.getBytes("phone_index")))
 			.optional();
 	}
 
@@ -93,8 +117,20 @@ public class UserRepository {
 			.list());
 	}
 
-	boolean chiefExists() {
-		return jdbc.sql("select exists(select 1 from users where role = 'CHIEF_MANAGER')").query(Boolean.class).single();
+	/** Главные менеджеры, которые не удалены: обычно один. Первым идёт тот, у кого есть почта. */
+	List<UserRow> findChiefs() {
+		return jdbc.sql("select " + COLUMNS + """
+				 from users where role = 'CHIEF_MANAGER' and status <> 'DELETED'
+				order by email_sealed is null, id""").query(UserRepository::row).list();
+	}
+
+	/** Задать почту аккаунту, у которого её ещё нет (главный менеджер, созданный до входа по почте). */
+	void setEmail(long id, String emailSealed, byte[] emailIndex) {
+		jdbc.sql("update users set email_sealed = :email, email_index = :index where id = :id and email_sealed is null")
+			.param("id", id)
+			.param("email", emailSealed)
+			.param("index", emailIndex)
+			.update();
 	}
 
 	void setPassword(long id, String passwordHash, boolean mustChange) {
@@ -105,20 +141,12 @@ public class UserRepository {
 			.update();
 	}
 
-	void setTotp(long id, String sealed, boolean confirmed) {
-		jdbc.sql("update users set totp_sealed = :sealed, totp_confirmed = :confirmed where id = :id")
-			.param("id", id)
-			.param("sealed", sealed)
-			.param("confirmed", confirmed)
-			.update();
-	}
-
-	/** Стирает телефон и пароль: войти в такой аккаунт нельзя, а номер телефона снова свободен. */
-	void anonymize(long id, byte[] freshIndex) {
+	/** Стирает почту, телефон и пароль: войти в такой аккаунт нельзя, а адрес и номер снова свободны. */
+	void anonymize(long id) {
 		jdbc.sql("""
-				update users set phone_sealed = '', phone_index = :index, password_hash = '', totp_sealed = null,
-				    totp_confirmed = false, status = 'DELETED'
-				where id = :id""").param("id", id).param("index", freshIndex).update();
+				update users set email_sealed = null, email_index = null, phone_sealed = null, phone_index = null,
+				    password_hash = '', status = 'DELETED'
+				where id = :id""").param("id", id).update();
 	}
 
 	/** Когда аккаунт создан. */
@@ -136,9 +164,9 @@ public class UserRepository {
 
 	private static UserRow row(ResultSet rs, int n) throws SQLException {
 		var sex = rs.getString("manages_sex");
-		return new UserRow(rs.getLong("id"), Role.valueOf(rs.getString("role")), rs.getString("phone_sealed"),
-				rs.getString("password_hash"), rs.getBoolean("must_change_password"), sex == null ? null : Sex.valueOf(sex),
-				rs.getString("totp_sealed"), rs.getBoolean("totp_confirmed"), "ACTIVE".equals(rs.getString("status")));
+		return new UserRow(rs.getLong("id"), Role.valueOf(rs.getString("role")), rs.getString("email_sealed"),
+				rs.getString("phone_sealed"), rs.getString("password_hash"), rs.getBoolean("must_change_password"),
+				sex == null ? null : Sex.valueOf(sex), "ACTIVE".equals(rs.getString("status")));
 	}
 
 }

@@ -8,6 +8,8 @@ import java.util.Base64;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import kg.kismet.IntegrationTest;
 import kg.kismet.TestWorld;
@@ -27,6 +29,12 @@ class KeyCheckTests {
 
 	@Autowired
 	DataProtection protection;
+
+	@Autowired
+	JdbcClient jdbc;
+
+	@Autowired
+	TransactionTemplate transactions;
 
 	@Value("${kismet.crypto.data-key}")
 	String dataKey;
@@ -48,7 +56,36 @@ class KeyCheckTests {
 
 		assertThatThrownBy(wrong::afterSingletonsInstantiated).isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("KISMET_DATA_KEY")
+			.hasMessageContaining("почта")
 			.hasMessageNotContaining(OTHER_KEY);
+	}
+
+	/**
+	 * База, созданная до входа по почте: почты нет ни у кого, и ключи сверяются по телефону.
+	 * Изображается внутри транзакции, которая откатывается.
+	 */
+	@Test
+	void databaseWithoutEmailsIsCheckedByPhone() {
+		world.participant();
+
+		transactions.executeWithoutResult(tx -> {
+			try {
+				jdbc.sql("update users set email_sealed = null, email_index = null").update();
+
+				assertThatCode(() -> new KeyCheck(users, protection).afterSingletonsInstantiated()).doesNotThrowAnyException();
+				assertThatThrownBy(new KeyCheck(users, new DataProtection(OTHER_KEY, indexKey))::afterSingletonsInstantiated)
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageContaining("KISMET_DATA_KEY")
+					.hasMessageContaining("телефон");
+				assertThatThrownBy(new KeyCheck(users, new DataProtection(dataKey, OTHER_KEY))::afterSingletonsInstantiated)
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageContaining("KISMET_INDEX_KEY")
+					.hasMessageContaining("телефон");
+			}
+			finally {
+				tx.setRollbackOnly();
+			}
+		});
 	}
 
 	@Test

@@ -17,8 +17,8 @@ import kg.kismet.identity.internal.StaffFixture;
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@Import({ TestcontainersConfiguration.class, TestWorld.class, StaffFixture.class, FailingBackgroundWork.class,
-		PasswordWorkProbe.class })
+@Import({ TestcontainersConfiguration.class, TestWorld.class, StaffFixture.class, TestMailbox.class,
+		FailingBackgroundWork.class, PasswordWorkProbe.class })
 @SpringBootTest
 @AutoConfigureMockMvc
 public @interface IntegrationTest {

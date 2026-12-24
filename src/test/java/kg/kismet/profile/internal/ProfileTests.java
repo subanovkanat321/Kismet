@@ -14,6 +14,7 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import kg.kismet.IntegrationTest;
 import kg.kismet.MutableClock;
 import kg.kismet.TestClient;
+import kg.kismet.TestMailbox;
 import kg.kismet.TestWorld;
 import kg.kismet.profile.ProfileChanged;
 import kg.kismet.shared.Sex;
@@ -54,6 +55,9 @@ class ProfileTests {
 
 	@Autowired
 	ClaimService claims;
+
+	@Autowired
+	TestMailbox mailbox;
 
 	@Autowired
 	MutableClock clock;
@@ -249,8 +253,16 @@ class ProfileTests {
 		var person = world.browser();
 		assertThat(person.get("/api/v1/claims/" + token)).hasStatusOk().bodyJson().extractingPath("$.profileNumber").isEqualTo((int) id);
 		assertThat(person.get("/api/v1/claims/wrong-token")).hasStatus(HttpStatus.NOT_FOUND);
-		assertThat(person.post("/api/v1/claims/" + token + "/accept",
-				"{\"password\":\"my-own-password\",\"adult\":true,\"notMarried\":true,\"consents\":[\"PROFILE\"]}"))
+		// Человек называет почту, которой будет входить, и получает на неё письмо с кодом. Без кода анкету не принять
+		var personEmail = TestClient.newEmail();
+		refused(person.post("/api/v1/claims/" + token + "/accept",
+				TestWorld.claimJson(personEmail, "000000", "my-own-password", "[\"PROFILE\"]")), HttpStatus.UNPROCESSABLE_CONTENT,
+				"email.code_invalid");
+		refused(person.post("/api/v1/claims/wrong-token/code", "{\"email\":\"" + personEmail + "\"}"), HttpStatus.NOT_FOUND,
+				"claim.invalid");
+		refused(person.post("/api/v1/claims/" + token + "/code", "{\"email\":\"" + relative.email() + "\"}"), HttpStatus.CONFLICT,
+				"email.taken");
+		assertThat(world.acceptClaim(person, token, personEmail, "my-own-password", "[\"PROFILE\"]"))
 			.hasStatus(HttpStatus.NO_CONTENT);
 
 		// Человек вошёл и видит анкету как свою, с ответом родственника
@@ -268,8 +280,7 @@ class ProfileTests {
 			.param("id", id)
 			.query(Boolean.class)
 			.single()).isTrue();
-		assertThat(world.browser().post("/api/v1/auth/login",
-				"{\"phone\":\"" + personPhone + "\",\"password\":\"my-own-password\"}"))
+		assertThat(world.browser().post("/api/v1/auth/login", TestWorld.loginJson(personEmail, "my-own-password")))
 			.hasStatusOk();
 	}
 
@@ -298,11 +309,15 @@ class ProfileTests {
 		var token = TestWorld.text(world.chief().browser().post("/api/admin/v1/profiles/" + id + "/claim-link", null), "path")
 			.substring("/claim/".length());
 		var person = world.browser();
-		refused(person.post("/api/v1/claims/" + token + "/accept",
-				"{\"password\":\"my-own-password\",\"adult\":true,\"notMarried\":true,\"consents\":[]}"), HttpStatus.UNPROCESSABLE_CONTENT,
-				"consent.required");
+		var personEmail = TestClient.newEmail();
+		assertThat(person.post("/api/v1/claims/" + token + "/code", "{\"email\":\"" + personEmail + "\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		var emailCode = mailbox.code(personEmail);
+		refused(person.post("/api/v1/claims/" + token + "/accept", TestWorld.claimJson(personEmail, emailCode, "my-own-password", "[]")),
+				HttpStatus.UNPROCESSABLE_CONTENT, "consent.required");
+		// Отказ не погасил ни ссылку, ни код из письма
 		assertThat(person.post("/api/v1/claims/" + token + "/accept",
-				"{\"password\":\"my-own-password\",\"adult\":true,\"notMarried\":true,\"consents\":[\"PROFILE\"]}"))
+				TestWorld.claimJson(personEmail, emailCode, "my-own-password", "[\"PROFILE\"]")))
 			.hasStatus(HttpStatus.NO_CONTENT);
 
 		// Теперь родственник только смотрит
@@ -348,8 +363,7 @@ class ProfileTests {
 
 		var token = TestWorld.text(womenManager.browser().post("/api/admin/v1/profiles/" + woman + "/claim-link", null), "path")
 			.substring("/claim/".length());
-		assertThat(world.browser().post("/api/v1/claims/" + token + "/accept",
-				"{\"password\":\"my-own-password\",\"adult\":true,\"notMarried\":true,\"consents\":[\"PROFILE\"]}"))
+		assertThat(world.acceptClaim(world.browser(), token, TestClient.newEmail(), "my-own-password", "[\"PROFILE\"]"))
 			.hasStatus(HttpStatus.NO_CONTENT);
 
 		assertThat(womenManager.browser().get("/api/admin/v1/claims")).bodyJson()
@@ -407,12 +421,49 @@ class ProfileTests {
 			.isEqualTo(false);
 		// Принять такую анкету нельзя: аккаунт с этим номером уже есть
 		var token = TestWorld.text(knownLink, "path").substring("/claim/".length());
-		assertThat(world.browser().post("/api/v1/claims/" + token + "/accept",
-				"{\"password\":\"correct-horse-1\",\"adult\":true,\"notMarried\":true,\"consents\":[\"PROFILE\"]}"))
+		assertThat(world.acceptClaim(world.browser(), token, TestClient.newEmail(), "correct-horse-1", "[\"PROFILE\"]"))
 			.hasStatus(HttpStatus.CONFLICT)
 			.bodyJson()
 			.extractingPath("$.code")
 			.isEqualTo("phone.taken");
+	}
+
+	/**
+	 * По одной ссылке нельзя разослать письма кому угодно: не больше десяти. Письмо, которое не ушло,
+	 * в счёт не идёт. Новая ссылка от менеджера начинает счёт заново.
+	 */
+	@Test
+	void claimLinkSendsAtMostTenLetters() {
+		var relative = world.representative();
+		long id = TestWorld.number(
+				relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"), "id");
+		var chief = world.chief();
+		var token = TestWorld.text(chief.browser().post("/api/admin/v1/profiles/" + id + "/claim-link", null), "path")
+			.substring("/claim/".length());
+
+		mailbox.broken(true);
+		try {
+			refused(askClaimCode(token, TestClient.newEmail()), HttpStatus.SERVICE_UNAVAILABLE, "mail.unavailable");
+		}
+		finally {
+			mailbox.broken(false);
+		}
+		for (int letter = 1; letter <= ProfileRepository.MAX_CLAIM_CODES; letter++) {
+			assertThat(askClaimCode(token, TestClient.newEmail())).as("письмо № %d", letter).hasStatus(HttpStatus.NO_CONTENT);
+		}
+		var eleventh = TestClient.newEmail();
+		refused(askClaimCode(token, eleventh), HttpStatus.TOO_MANY_REQUESTS, "email.too_many");
+		assertThat(mailbox.count(eleventh)).isZero();
+
+		var fresh = TestWorld.text(chief.browser().post("/api/admin/v1/profiles/" + id + "/claim-link", null), "path")
+			.substring("/claim/".length());
+		refused(askClaimCode(token, eleventh), HttpStatus.NOT_FOUND, "claim.invalid");
+		assertThat(world.acceptClaim(world.browser(), fresh, eleventh, "my-own-password", "[\"PROFILE\"]"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+	}
+
+	private org.springframework.test.web.servlet.assertj.MvcTestResult askClaimCode(String token, String email) {
+		return world.browser().post("/api/v1/claims/" + token + "/code", "{\"email\":\"" + email + "\"}");
 	}
 
 	/** Согласие на анкету можно отозвать (анкета стирается). Новую без него не создать. */

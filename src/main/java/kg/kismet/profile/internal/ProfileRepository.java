@@ -241,10 +241,36 @@ public class ProfileRepository {
 			.optional();
 	}
 
+	/** Новая ссылка: прежняя перестаёт работать, счёт писем с кодом начинается заново. */
 	void setClaimToken(long profileId, byte[] tokenHash) {
-		jdbc.sql("update profiles set claim_token_hash = :hash where id = :id and owner_user_id is null")
+		jdbc.sql("update profiles set claim_token_hash = :hash, claim_codes_sent = 0 where id = :id and owner_user_id is null")
 			.param("id", profileId)
 			.param("hash", tokenHash)
+			.update();
+	}
+
+	/** Сколько раз по одной ссылке можно попросить код на почту. */
+	static final int MAX_CLAIM_CODES = 10;
+
+	/**
+	 * По ссылке просят ещё один код на почту. Счёт и проверка — одной командой: десять запросов сразу
+	 * не отправят двадцать писем.
+	 *
+	 * @return {@code false} — письма по этой ссылке кончились
+	 */
+	boolean countClaimCode(long profileId) {
+		return jdbc.sql("""
+				update profiles set claim_codes_sent = claim_codes_sent + 1
+				where id = :id and owner_user_id is null and claim_codes_sent < :max""")
+			.param("id", profileId)
+			.param("max", MAX_CLAIM_CODES)
+			.update() == 1;
+	}
+
+	/** Письмо не ушло: в счёт оно не идёт. */
+	void uncountClaimCode(long profileId) {
+		jdbc.sql("update profiles set claim_codes_sent = claim_codes_sent - 1 where id = :id and claim_codes_sent > 0")
+			.param("id", profileId)
 			.update();
 	}
 

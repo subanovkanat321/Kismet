@@ -14,11 +14,14 @@ import org.springframework.transaction.annotation.Transactional;
 import kg.kismet.audit.AuditLog;
 import kg.kismet.consent.Purpose;
 import kg.kismet.identity.internal.AccountRemoval;
+import kg.kismet.identity.internal.EmailCodes;
+import kg.kismet.identity.internal.Emails;
 import kg.kismet.identity.internal.RegistrationService;
 import kg.kismet.identity.internal.Sessions;
 import kg.kismet.identity.internal.UserRepository;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.DataProtection;
+import kg.kismet.shared.EmailAddress;
 import kg.kismet.shared.PhoneNumber;
 
 /** То, что другим модулям можно знать об аккаунтах и делать с ними. */
@@ -37,8 +40,11 @@ public class Accounts {
 
 	private final AccountRemoval removal;
 
+	private final EmailCodes codes;
+
 	Accounts(UserRepository users, DataProtection protection, Sessions sessions, AuditLog audit,
-			RegistrationService registration, AccountRemoval removal) {
+			RegistrationService registration, AccountRemoval removal, EmailCodes codes) {
+		this.codes = codes;
 		this.removal = removal;
 		this.registration = registration;
 		this.users = users;
@@ -58,8 +64,8 @@ public class Accounts {
 	 */
 	public Optional<PhoneNumber> phoneOf(long userId) {
 		return users.findById(userId)
-			// У удалённого аккаунта телефона больше нет
-			.filter(user -> !user.phoneSealed().isEmpty())
+			// У удалённого аккаунта и у менеджера телефона нет
+			.filter(user -> user.phoneSealed() != null)
 			.map(user -> new PhoneNumber(protection.open(user.phoneSealed(), UserRepository.phoneContext())));
 	}
 
@@ -78,7 +84,10 @@ public class Accounts {
 	 */
 	@Transactional
 	public boolean eraseAgain(long userId, OffsetDateTime createdAt) {
-		boolean returned = users.findById(userId).filter(user -> !user.phoneSealed().isEmpty()).isPresent()
+		// «Жив» — значит, в строке ещё есть чем войти или куда позвонить
+		boolean returned = users.findById(userId)
+			.filter(user -> user.emailSealed() != null || user.phoneSealed() != null)
+			.isPresent()
 				&& users.createdAt(userId).filter(createdAt::isEqual).isPresent();
 		if (returned) {
 			removal.erase(userId, "account.erased_again");
@@ -90,13 +99,52 @@ public class Accounts {
 		return users.findByPhoneIndex(protection.index(phone.value())).isPresent();
 	}
 
+	/** Почта подтверждена кодом из письма; код ещё не погашен. Что внутри, другим модулям знать не нужно. */
+	public static final class ConfirmedEmail {
+
+		private final EmailAddress email;
+
+		private final EmailCodes.Proof proof;
+
+		private ConfirmedEmail(EmailAddress email, EmailCodes.Proof proof) {
+			this.email = email;
+			this.proof = proof;
+		}
+
+	}
+
+	/**
+	 * Отправить на почту письмо с кодом подтверждения — тем же, что при обычной регистрации.
+	 * Занят ли адрес, здесь не проверяется: вызывающий сам решает, можно ли об этом говорить.
+	 *
+	 * @param language язык письма: {@code ky} или {@code ru}
+	 */
+	public void sendEmailCode(EmailAddress email, String language) {
+		codes.send(EmailCodes.Kind.REGISTRATION, email, language);
+	}
+
+	/**
+	 * Проверить код из письма. Попытка тратится в любом случае (их пять на один код).
+	 *
+	 * @return пусто — код не подошёл
+	 */
+	public Optional<ConfirmedEmail> confirmEmail(EmailAddress email, String code) {
+		return codes.check(EmailCodes.Kind.REGISTRATION, email, code).map(proof -> new ConfirmedEmail(email, proof));
+	}
+
+	public boolean emailRegistered(EmailAddress email) {
+		return users.findByEmailIndex(Emails.index(protection, email)).isPresent();
+	}
+
 	/**
 	 * Аккаунт человека, принявшего анкету от родственника. Кода приглашения не нужно:
-	 * его уже потратил родственник при своей регистрации.
+	 * его уже потратил родственник при своей регистрации. Код из письма гасится здесь же,
+	 * в транзакции вызывающего: не создался аккаунт — код остаётся действующим.
 	 */
 	@Transactional
-	public CurrentUser createParticipant(PhoneNumber phone, String password, Collection<Purpose> consents) {
-		return registration.registerOwner(phone, password, consents);
+	public CurrentUser createParticipant(ConfirmedEmail confirmed, PhoneNumber phone, String password,
+			Collection<Purpose> consents) {
+		return registration.registerOwner(confirmed.email, phone, password, consents, confirmed.proof);
 	}
 
 	/** Открывает вход (сессию) для только что созданного аккаунта. */

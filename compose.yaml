@@ -1,4 +1,4 @@
-# Локальное окружение (профиль Spring local). Spring Boot поднимает контейнер сам
+# Локальное окружение (профиль Spring local). Spring Boot поднимает контейнеры сам
 # при запуске приложения. Пароль только для ноутбука.
 services:
   postgres:
@@ -13,6 +13,14 @@ services:
       - '127.0.0.1:${KISMET_LOCAL_DB_PORT:-5432}:5432'
     volumes:
       - 'pgdata:/var/lib/postgresql'
+
+  # Почта для разработки: принимает письма приложения и никуда их не отправляет.
+  # Письмо с кодом видно в браузере: http://localhost:8025
+  mail:
+    image: 'axllent/mailpit:v1.27'
+    ports:
+      - '127.0.0.1:${KISMET_LOCAL_SMTP_PORT:-1025}:1025'
+      - '127.0.0.1:${KISMET_LOCAL_MAIL_UI_PORT:-8025}:8025'
 
 volumes:
   pgdata:

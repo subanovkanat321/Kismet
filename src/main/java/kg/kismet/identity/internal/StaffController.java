@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import kg.kismet.audit.AuditLog;
 import kg.kismet.shared.CurrentUser;
+import kg.kismet.shared.DataProtection;
 import kg.kismet.shared.Role;
 import kg.kismet.shared.Sex;
 
@@ -46,8 +47,12 @@ class StaffController {
 
 	private final TransactionTemplate transactions;
 
+	private final DataProtection protection;
+
 	StaffController(InviteRepository invites, RegistrationService registration, UserRepository users, AuditLog audit,
-			Clock clock, @Value("${kismet.invites.valid-for}") Duration inviteValidFor, TransactionTemplate transactions) {
+			Clock clock, @Value("${kismet.invites.valid-for}") Duration inviteValidFor, TransactionTemplate transactions,
+			DataProtection protection) {
+		this.protection = protection;
 		this.transactions = transactions;
 		this.invites = invites;
 		this.registration = registration;
@@ -57,14 +62,15 @@ class StaffController {
 		this.inviteValidFor = inviteValidFor;
 	}
 
-	record ManagerRequest(@NotBlank String phone,
+	record ManagerRequest(@NotBlank String email,
 			@NotNull @Size(min = PasswordPolicy.STAFF_MIN_LENGTH, max = 72) String password, @NotNull Sex managesSex) {
 	}
 
 	record Created(long id) {
 	}
 
-	record StaffMember(long id, Role role, Sex managesSex, boolean totpConfirmed, boolean active) {
+	/** @param email почта, с которой менеджер входит. Пусто у аккаунта, созданного до входа по почте */
+	record StaffMember(long id, Role role, Sex managesSex, String email, boolean active) {
 	}
 
 	@PostMapping("/invites")
@@ -89,7 +95,7 @@ class StaffController {
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("hasRole('CHIEF_MANAGER')")
 	Created createManager(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody ManagerRequest body) {
-		return new Created(registration.createStaff(user.id(), Role.MANAGER, body.phone(), body.password(),
+		return new Created(registration.createStaff(user.id(), Role.MANAGER, body.email(), body.password(),
 				body.managesSex()));
 	}
 
@@ -98,7 +104,8 @@ class StaffController {
 	List<StaffMember> managers() {
 		return users.findStaff()
 			.stream()
-			.map(row -> new StaffMember(row.id(), row.role(), row.managesSex(), row.totpConfirmed(), row.active()))
+			.map(row -> new StaffMember(row.id(), row.role(), row.managesSex(),
+					row.emailSealed() == null ? null : Emails.open(protection, row.emailSealed()).value(), row.active()))
 			.toList();
 	}
 

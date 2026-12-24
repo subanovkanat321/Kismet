@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import kg.kismet.audit.AuditLog;
 import kg.kismet.consent.Purpose;
@@ -23,6 +24,7 @@ import kg.kismet.identity.Accounts;
 import kg.kismet.shared.ApiProblem;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.DataProtection;
+import kg.kismet.shared.EmailAddress;
 import kg.kismet.shared.PhoneNumber;
 import kg.kismet.shared.Sex;
 
@@ -32,6 +34,9 @@ import kg.kismet.shared.Sex;
  * Ссылку человеку отправляет менеджер со своего рабочего телефона (WhatsApp) — родственник её
  * не видит. В базе хранится только хеш ссылки: по копии базы принять чужую анкету нельзя.
  * Не принял за 14 дней — анкета удаляется целиком.
+ * <p>
+ * Принимая анкету, человек получает аккаунт: называет свою почту (она станет логином), подтверждает
+ * её кодом из письма и задаёт пароль. Телефон берётся из анкеты — его указал родственник.
  */
 @Service
 class ClaimService {
@@ -50,8 +55,11 @@ class ClaimService {
 
 	private final Clock clock;
 
+	private final TransactionTemplate transactions;
+
 	ClaimService(ProfileRepository repository, ProfileService profiles, Accounts accounts, DataProtection protection,
-			AuditLog audit, Clock clock) {
+			AuditLog audit, Clock clock, TransactionTemplate transactions) {
+		this.transactions = transactions;
 		this.repository = repository;
 		this.profiles = profiles;
 		this.accounts = accounts;
@@ -101,17 +109,57 @@ class ClaimService {
 		return new Info(claim.profileId(), claim.expiresAt());
 	}
 
-	/** Человек принимает анкету: получает свой аккаунт и пароль, анкета становится его. */
-	@Transactional
-	void accept(String token, String password, Collection<Purpose> consents, HttpServletRequest request,
-			HttpServletResponse response) {
+	/**
+	 * Человек по ссылке просит код на почту, которая станет его логином. Намеренно без транзакции:
+	 * письмо уходит прямо здесь, и соединение с базой в это время держать незачем.
+	 * <p>
+	 * Каждая просьба считается ({@link ProfileRepository#MAX_CLAIM_CODES} на одну ссылку) — и та, на
+	 * которую ответ «почта занята»: иначе по одной ссылке можно было бы и рассылать письма кому угодно,
+	 * и проверять, какие адреса зарегистрированы.
+	 *
+	 * @param language язык письма: {@code ky} или {@code ru}
+	 */
+	void sendCode(String token, String rawEmail, String language) {
 		var claim = find(token);
-		var phone = new PhoneNumber(protection.open(claim.ownerPhoneSealed(), ProfileRepository.phoneContext()));
-		var user = accounts.createParticipant(phone, password, consents);
-		if (!repository.claim(claim.profileId(), user.id())) {
-			throw ApiProblem.exception(HttpStatus.CONFLICT, "claim.invalid");
+		var email = parse(rawEmail);
+		if (!repository.countClaimCode(claim.profileId())) {
+			throw ApiProblem.exception(HttpStatus.TOO_MANY_REQUESTS, "email.too_many");
 		}
-		audit.record(user.id(), "claim.accepted", "profile", claim.profileId());
+		if (accounts.emailRegistered(email)) {
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "email.taken");
+		}
+		try {
+			accounts.sendEmailCode(email, language);
+		}
+		catch (RuntimeException e) {
+			// Письмо не ушло (слишком часто или почта не работает) — в счёт оно не идёт
+			repository.uncountClaimCode(claim.profileId());
+			throw e;
+		}
+	}
+
+	/**
+	 * Человек принимает анкету: получает свой аккаунт (почта и пароль), анкета становится его.
+	 * <p>
+	 * Код из письма проверяется до транзакции: проверка тратит попытку в своей, отдельной транзакции,
+	 * и вторая, открытая вокруг, держала бы ради этого лишнее соединение с базой. Аккаунт, анкета и
+	 * запись в журнале — одной транзакцией; вход открывается, только когда она записана.
+	 */
+	void accept(String token, String rawEmail, String emailCode, String password, Collection<Purpose> consents,
+			HttpServletRequest request, HttpServletResponse response) {
+		var claim = find(token);
+		var confirmed = accounts.confirmEmail(parse(rawEmail), emailCode)
+			.orElseThrow(() -> ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "email.code_invalid"));
+		var phone = new PhoneNumber(protection.open(claim.ownerPhoneSealed(), ProfileRepository.phoneContext()));
+		var user = transactions.execute(tx -> {
+			var created = accounts.createParticipant(confirmed, phone, password, consents);
+			// Пока шла проверка, анкету мог принять другой запрос или её срок вышел: тогда всё откатывается
+			if (!repository.claim(claim.profileId(), created.id())) {
+				throw ApiProblem.exception(HttpStatus.CONFLICT, "claim.invalid");
+			}
+			audit.record(created.id(), "claim.accepted", "profile", claim.profileId());
+			return created;
+		});
 		accounts.signIn(user, request, response);
 	}
 
@@ -137,6 +185,11 @@ class ClaimService {
 	 */
 	static boolean canManage(CurrentUser manager, Sex profileSex) {
 		return profileSex == null ? manager.role().isStaff() : manager.manages(profileSex);
+	}
+
+	private static EmailAddress parse(String rawEmail) {
+		return EmailAddress.parse(rawEmail)
+			.orElseThrow(() -> ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "email.invalid"));
 	}
 
 	private ProfileRepository.Claim find(String token) {

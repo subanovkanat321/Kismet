@@ -15,14 +15,14 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
 
 import kg.kismet.shared.DataProtection;
-import kg.kismet.shared.PhoneNumber;
+import kg.kismet.shared.EmailAddress;
 
 /**
  * «Знакомый браузер»: после успешного входа браузер получает cookie-метку, подписанную ключом
  * сервера. У такого браузера свой счётчик неудачных входов.
  * <p>
  * Зачем: общий счётчик на аккаунт позволял постороннему пятью ошибками закрыть вход хозяину.
- * Теперь ошибки посторонних задерживают только незнакомые браузеры; телефон, с которого человек
+ * Теперь ошибки посторонних задерживают только незнакомые браузеры; устройство, с которого человек
  * уже входил, продолжает работать. Адрес (IP) для этого не годится: у мобильного оператора
  * за одним адресом сидят тысячи людей.
  * <p>
@@ -45,14 +45,14 @@ class Devices {
 	}
 
 	/** Ключ счётчика для входа с этого браузера в этот аккаунт: свой у знакомого браузера, общий у остальных. */
-	byte[] throttleKey(HttpServletRequest request, PhoneNumber phone, Long userId) {
-		return userId == null ? stranger(phone)
+	byte[] throttleKey(HttpServletRequest request, EmailAddress email, Long userId) {
+		return userId == null ? stranger(email)
 				: nonce(request, userId).map(nonce -> protection.index("login-device:" + userId + ":" + nonce))
-					.orElseGet(() -> stranger(phone));
+					.orElseGet(() -> stranger(email));
 	}
 
-	private byte[] stranger(PhoneNumber phone) {
-		return protection.index("login:" + phone.value());
+	private byte[] stranger(EmailAddress email) {
+		return protection.index("login:" + email.value());
 	}
 
 	/** Запомнить браузер после успешного входа. Действующую метку не меняем. */

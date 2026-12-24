@@ -178,7 +178,7 @@ class ModerationTests {
 
 		// Аккаунт закрыт: вход прекращён, войти заново нельзя
 		assertThat(woman.browser().get("/api/v1/pairs")).hasStatus(HttpStatus.UNAUTHORIZED);
-		var login = "{\"phone\":\"" + woman.phone() + "\",\"password\":\"" + TestWorld.PASSWORD + "\"}";
+		var login = TestWorld.loginJson(woman.email(), TestWorld.PASSWORD);
 		assertThat(world.browser().post("/api/v1/auth/login", login)).hasStatus(HttpStatus.UNAUTHORIZED);
 		assertThat(pairId).isPositive();
 
@@ -265,7 +265,7 @@ class ModerationTests {
 			assertThat(chief.browser().post("/api/admin/v1/reports/" + id + "/resolve", "{\"justified\":true}"))
 				.hasStatus(HttpStatus.NO_CONTENT);
 		}
-		var login = "{\"phone\":\"" + woman.phone() + "\",\"password\":\"" + TestWorld.PASSWORD + "\"}";
+		var login = TestWorld.loginJson(woman.email(), TestWorld.PASSWORD);
 		assertThat(world.browser().post("/api/v1/auth/login", login)).hasStatus(HttpStatus.UNAUTHORIZED);
 
 		cancel(chief, penaltyOf(first));

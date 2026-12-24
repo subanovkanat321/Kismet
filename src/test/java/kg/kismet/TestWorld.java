@@ -20,13 +20,15 @@ public class TestWorld {
 
 	public static final String PASSWORD = "correct-horse-1";
 
-	/** Человек в тесте: его «браузер», номер аккаунта и телефон. */
-	public record Person(TestClient browser, long userId, String phone) {
+	/** Человек в тесте: его «браузер», номер аккаунта, телефон и почта (она же логин). У менеджера телефона нет. */
+	public record Person(TestClient browser, long userId, String phone, String email) {
 	}
 
 	private final MockMvcTester mvc;
 
 	private final StaffFixture staff;
+
+	private final TestMailbox mailbox;
 
 	private static final java.util.concurrent.atomic.AtomicInteger COUPLES = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -51,8 +53,9 @@ public class TestWorld {
 
 	private final kg.kismet.matching.Matching matching;
 
-	TestWorld(MockMvcTester mvc, StaffFixture staff, java.time.Clock clock, kg.kismet.profile.Profiles profiles,
-			kg.kismet.matching.Matching matching) {
+	TestWorld(MockMvcTester mvc, StaffFixture staff, TestMailbox mailbox, java.time.Clock clock,
+			kg.kismet.profile.Profiles profiles, kg.kismet.matching.Matching matching) {
+		this.mailbox = mailbox;
 		this.clock = clock;
 		this.mvc = mvc;
 		this.staff = staff;
@@ -66,38 +69,73 @@ public class TestWorld {
 
 	/** Менеджер, уже вошедший в панель. {@code sex == null} — главный менеджер. */
 	public Person manager(Sex sex) {
-		var phone = TestClient.newPhone();
-		var created = staff.create(sex == null ? Role.CHIEF_MANAGER : Role.MANAGER, sex, phone, PASSWORD);
+		var email = TestClient.newEmail();
+		var created = staff.create(sex == null ? Role.CHIEF_MANAGER : Role.MANAGER, sex, email, PASSWORD);
 		var browser = browser();
-		assertThat(browser.post("/api/admin/v1/auth/login", """
-				{"phone":"%s","password":"%s","code":"%s"}""".formatted(phone, PASSWORD, staff.totpCode(created))))
-			.hasStatusOk();
-		return new Person(browser, created.id(), phone);
+		assertThat(browser.post("/api/admin/v1/auth/login", loginJson(email, PASSWORD))).hasStatusOk();
+		return new Person(browser, created.id(), null, email);
 	}
 
 	public Person participant() {
-		return register(false, TestClient.newPhone());
+		return register(false, TestClient.newPhone(), TestClient.newEmail());
 	}
 
-	/** Участник с заданным телефоном — проверить, что номер свободен. */
-	public Person participant(String phone) {
-		return register(false, phone);
+	/** Участник с заданными телефоном и почтой — проверить, что они свободны. */
+	public Person participant(String phone, String email) {
+		return register(false, phone, email);
 	}
 
 	public Person representative() {
-		return register(true, TestClient.newPhone());
+		return register(true, TestClient.newPhone(), TestClient.newEmail());
 	}
 
-	private Person register(boolean forRelative, String phone) {
+	/** Новый действующий код приглашения. */
+	public String invite() {
 		if (inviter == null) {
-			inviter = staff.create(Role.MANAGER, Sex.FEMALE, TestClient.newPhone(), PASSWORD);
+			inviter = staff.create(Role.MANAGER, Sex.FEMALE, TestClient.newEmail(), PASSWORD);
 		}
+		return staff.invite(inviter.id());
+	}
+
+	/** Регистрация в два шага, как на сайте: форма → письмо с кодом → та же форма с кодом. */
+	private Person register(boolean forRelative, String phone, String email) {
 		var browser = browser();
-		var result = browser.post("/api/v1/auth/register", """
-				{"inviteCode":"%s","phone":"%s","password":"%s","forRelative":%s,"adult":true,"notMarried":true,"consents":["PROFILE"]}"""
-			.formatted(staff.invite(inviter.id()), phone, PASSWORD, forRelative));
+		var invite = invite();
+		assertThat(browser.post("/api/v1/auth/register/code", registerJson(invite, email, phone, PASSWORD, forRelative, null)))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		var result = browser.post("/api/v1/auth/register",
+				registerJson(invite, email, phone, PASSWORD, forRelative, mailbox.code(email)));
 		assertThat(result).hasStatus(HttpStatus.CREATED);
-		return new Person(browser, number(result, "id"), phone);
+		return new Person(browser, number(result, "id"), phone, email);
+	}
+
+	/** Форма регистрации. {@code emailCode == null} — первый шаг, кода из письма ещё нет. */
+	public static String registerJson(String invite, String email, String phone, String password, boolean forRelative,
+			String emailCode) {
+		return """
+				{"inviteCode":"%s","email":"%s","phone":"%s","password":"%s","forRelative":%s,"adult":true,"notMarried":true,"consents":["PROFILE"]%s}"""
+			.formatted(invite, email, phone, password, forRelative,
+					emailCode == null ? "" : ",\"emailCode\":\"" + emailCode + "\"");
+	}
+
+	public static String loginJson(String email, String password) {
+		return "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password);
+	}
+
+	/**
+	 * Человек по ссылке родственника называет почту, получает письмо с кодом и принимает анкету.
+	 * Возвращает ответ на само принятие: тест решает, чего от него ждать.
+	 */
+	public MvcTestResult acceptClaim(TestClient browser, String token, String email, String password, String consents) {
+		assertThat(browser.post("/api/v1/claims/" + token + "/code", "{\"email\":\"" + email + "\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		return browser.post("/api/v1/claims/" + token + "/accept", claimJson(email, mailbox.code(email), password, consents));
+	}
+
+	public static String claimJson(String email, String emailCode, String password, String consents) {
+		return """
+				{"email":"%s","emailCode":"%s","password":"%s","adult":true,"notMarried":true,"consents":%s}"""
+			.formatted(email, emailCode, password, consents);
 	}
 
 	/** Создаёт человеку пустую анкету и возвращает её номер. */

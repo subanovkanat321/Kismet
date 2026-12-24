@@ -78,13 +78,13 @@ class ErasureJournalTests {
 		jdbc.sql("delete from profiles where id = :id").param("id", id).update();
 	}
 
-	/** Удалённый аккаунт: телефон и пароль не возвращаются вместе с резервной копией. */
+	/** Удалённый аккаунт: почта, телефон и пароль не возвращаются вместе с резервной копией. */
 	@Test
 	void deletedAccountIsErasedAgainAfterRestoreFromBackup() {
 		var person = world.withFilledProfile(Sex.MALE, 2);
-		var before = jdbc.sql("select phone_sealed, phone_index, password_hash from users where id = :id")
+		var before = jdbc.sql("select email_sealed, email_index, phone_sealed, phone_index, password_hash from users where id = :id")
 			.param("id", person.userId())
-			.query((rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2), rs.getString(3) })
+			.query((rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2), rs.getString(3), rs.getBytes(4), rs.getString(5) })
 			.single();
 		assertThat(person.browser().post("/api/v1/auth/account/delete", "{\"password\":\"" + TestWorld.PASSWORD + "\"}"))
 			.hasStatus(HttpStatus.NO_CONTENT);
@@ -92,21 +92,27 @@ class ErasureJournalTests {
 				&& erased.userId() == person.userId());
 		assertThat(replay.replay()).isZero();
 
-		// «Восстановление из копии»: в строке аккаунта снова телефон и пароль
-		jdbc.sql("update users set phone_sealed = :sealed, phone_index = :index, password_hash = :hash, status = 'ACTIVE' where id = :id")
-			.param("sealed", before[0])
-			.param("index", before[1])
-			.param("hash", before[2])
+		// «Восстановление из копии»: в строке аккаунта снова почта, телефон и пароль
+		jdbc.sql("""
+				update users set email_sealed = :email, email_index = :emailIndex, phone_sealed = :phone, phone_index = :phoneIndex,
+				    password_hash = :hash, status = 'ACTIVE'
+				where id = :id""")
+			.param("email", before[0])
+			.param("emailIndex", before[1])
+			.param("phone", before[2])
+			.param("phoneIndex", before[3])
+			.param("hash", before[4])
 			.param("id", person.userId())
 			.update();
 		assertThat(replay.replay()).isEqualTo(1);
 
-		assertThat(jdbc.sql("select phone_sealed || '|' || password_hash || '|' || status from users where id = :id")
-			.param("id", person.userId())
-			.query(String.class)
-			.single()).isEqualTo("||DELETED");
+		assertThat(jdbc.sql("""
+				select coalesce(email_sealed, '') || '|' || coalesce(encode(email_index, 'hex'), '') || '|'
+				    || coalesce(phone_sealed, '') || '|' || coalesce(encode(phone_index, 'hex'), '') || '|'
+				    || password_hash || '|' || status
+				from users where id = :id""").param("id", person.userId()).query(String.class).single()).isEqualTo("|||||DELETED");
 		assertThat(world.browser()
-			.post("/api/v1/auth/login", "{\"phone\":\"" + person.phone() + "\",\"password\":\"" + TestWorld.PASSWORD + "\"}"))
+			.post("/api/v1/auth/login", TestWorld.loginJson(person.email(), TestWorld.PASSWORD)))
 			.hasStatus(HttpStatus.UNAUTHORIZED);
 	}
 

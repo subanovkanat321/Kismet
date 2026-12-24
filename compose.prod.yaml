@@ -83,8 +83,15 @@ services:
       KISMET_INDEX_KEY: ${KISMET_INDEX_KEY:?задайте KISMET_INDEX_KEY в .env (openssl rand -base64 32)}
       # Первый главный менеджер: создаётся при старте, пока главного менеджера нет. После первого
       # входа и смены пароля обе строки из .env убрать
-      KISMET_CHIEF_PHONE: ${KISMET_CHIEF_PHONE:-}
+      KISMET_CHIEF_EMAIL: ${KISMET_CHIEF_EMAIL:-}
       KISMET_CHIEF_PASSWORD: ${KISMET_CHIEF_PASSWORD:-}
+      # Почтовый сервер для писем с кодом (подтверждение почты, смена пароля). Без него приложение
+      # не запустится: зарегистрироваться было бы нельзя
+      KISMET_SMTP_HOST: ${KISMET_SMTP_HOST:?задайте KISMET_SMTP_HOST в .env (адрес почтового сервера)}
+      KISMET_SMTP_PORT: ${KISMET_SMTP_PORT:-587}
+      KISMET_SMTP_USERNAME: ${KISMET_SMTP_USERNAME:-}
+      KISMET_SMTP_PASSWORD: ${KISMET_SMTP_PASSWORD:-}
+      KISMET_MAIL_FROM: ${KISMET_MAIL_FROM:?задайте KISMET_MAIL_FROM в .env (от кого письма)}
       # Журнал удалений — в своём томе, отдельно от базы: восстановление базы из копии его не откатывает
       KISMET_ERASURE_JOURNAL: /app/journal/erasure.log
       # С какого числа одобренных анкет каждого пола открываются кандидаты (ТЗ — 30)

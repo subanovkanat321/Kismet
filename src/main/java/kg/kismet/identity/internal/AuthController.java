@@ -47,12 +47,20 @@ class AuthController {
 		this.passwords = passwords;
 	}
 
-	record RegisterRequest(@NotBlank String inviteCode, @NotBlank String phone,
+	/**
+	 * Форма регистрации. Одна и та же для обоих шагов: сначала с ней просят код на почту, потом
+	 * присылают её же вместе с кодом.
+	 *
+	 * @param emailCode код из письма; на первом шаге его ещё нет
+	 * @param language язык письма с кодом: {@code ky} или {@code ru}
+	 */
+	record RegisterRequest(@NotBlank String inviteCode, @NotBlank String email, @NotBlank String phone,
 			@NotNull @Size(min = 8, max = 72) String password, boolean forRelative,
-			@AssertTrue boolean adult, @AssertTrue boolean notMarried, @NotNull Set<Purpose> consents) {
+			@AssertTrue boolean adult, @AssertTrue boolean notMarried, @NotNull Set<Purpose> consents,
+			String emailCode, String language) {
 	}
 
-	record LoginRequest(@NotBlank String phone, @NotBlank String password) {
+	record LoginRequest(@NotBlank String email, @NotBlank String password) {
 	}
 
 	record PasswordRequest(@NotBlank String currentPassword, @NotNull @Size(min = 8, max = 72) String newPassword) {
@@ -62,18 +70,27 @@ class AuthController {
 	record Me(Long id, Role role, boolean mustChangePassword) {
 	}
 
+	/** Шаг первый: проверить форму и отправить на почту письмо с кодом. Аккаунта ещё нет. */
+	@PostMapping("/register/code")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void sendRegistrationCode(@Valid @RequestBody RegisterRequest body) {
+		registration.sendCode(body.inviteCode(), body.email(), body.phone(), body.password(), body.forRelative(),
+				body.consents(), body.language());
+	}
+
+	/** Шаг второй: та же форма и код из письма. Аккаунт создаётся, и человек сразу вошёл. */
 	@PostMapping("/register")
 	@ResponseStatus(HttpStatus.CREATED)
 	Me register(@Valid @RequestBody RegisterRequest body, HttpServletRequest request, HttpServletResponse response) {
-		var user = registration.register(body.inviteCode(), body.phone(), body.password(), body.forRelative(),
-				body.consents());
+		var user = registration.register(body.inviteCode(), body.email(), body.phone(), body.password(),
+				body.forRelative(), body.consents(), body.emailCode());
 		sessions.open(user, request, response);
 		return new Me(user.id(), user.role(), false);
 	}
 
 	@PostMapping("/login")
 	Me login(@Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
-		var result = logins.login(body.phone(), body.password(), null, false, request);
+		var result = logins.login(body.email(), body.password(), false, request);
 		sessions.open(result.user(), request, response);
 		return new Me(result.user().id(), result.user().role(), result.mustChangePassword());
 	}

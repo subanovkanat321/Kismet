@@ -8,15 +8,15 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import kg.kismet.shared.CurrentUser;
-
+/** Забытый пароль. Оба адреса открыты без входа: человек как раз не может войти. */
 @RestController
+@RequestMapping("/api/v1/auth/reset")
 class PasswordResetController {
 
 	private final PasswordResetService resets;
@@ -28,24 +28,25 @@ class PasswordResetController {
 		this.devices = devices;
 	}
 
-	record IssueRequest(@NotBlank String phone) {
+	/** @param language язык письма: {@code ky} или {@code ru} */
+	record CodeRequest(@NotBlank String email, String language) {
 	}
 
-	record ResetRequest(@NotBlank String phone, @NotBlank String code,
+	record ResetRequest(@NotBlank String email, @NotBlank String code,
 			@NotNull @Size(min = 8, max = 72) String newPassword) {
 	}
 
-	@PostMapping("/api/admin/v1/password-resets")
-	PasswordResetService.Issued issue(@AuthenticationPrincipal CurrentUser manager, @Valid @RequestBody IssueRequest body) {
-		return resets.issue(manager, body.phone());
+	@PostMapping("/code")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void sendCode(@Valid @RequestBody CodeRequest body) {
+		resets.sendCode(body.email(), body.language());
 	}
 
-	/** Открыто без входа: человек как раз не может войти. */
-	@PostMapping("/api/v1/auth/reset")
+	@PostMapping
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void reset(@Valid @RequestBody ResetRequest body, HttpServletRequest request, HttpServletResponse response) {
-		long userId = resets.reset(body.phone(), body.code(), body.newPassword());
-		// Код от менеджера доказал, что это хозяин: его браузер запоминаем, и чужие ошибки пароля ему не мешают
+		long userId = resets.reset(body.email(), body.code(), body.newPassword());
+		// Код из письма доказал, что это хозяин: его браузер запоминаем, и чужие ошибки пароля ему не мешают
 		devices.remember(userId, request, response);
 	}
 

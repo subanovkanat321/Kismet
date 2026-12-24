@@ -3,43 +3,44 @@ package kg.kismet.identity.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
+import kg.kismet.IntegrationTest;
 import kg.kismet.MutableClock;
 import kg.kismet.TestClient;
+import kg.kismet.TestMailbox;
 import kg.kismet.TestWorld;
-import kg.kismet.TestcontainersConfiguration;
 import kg.kismet.identity.Accounts;
 import kg.kismet.shared.DataProtection;
+import kg.kismet.shared.EmailAddress;
 import kg.kismet.shared.Role;
 import kg.kismet.shared.Sex;
 
-/** Регистрация, вход, роли и второй шаг входа менеджера — через API, с настоящей базой. */
-@Import(TestcontainersConfiguration.class)
-@SpringBootTest
-@AutoConfigureMockMvc
+/** Регистрация, вход и роли — через API, с настоящей базой. Логин — почта; телефон остаётся контактом. */
+@IntegrationTest
 class IdentityTests {
 
-	private static final String PASSWORD = "correct-horse-1";
+	private static final String PASSWORD = TestWorld.PASSWORD;
 
 	@Autowired
 	MockMvcTester mvc;
 
 	@Autowired
-	RegistrationService registration;
+	TestWorld world;
 
 	@Autowired
-	InviteRepository invites;
+	TestMailbox mailbox;
+
+	@Autowired
+	StaffFixture staff;
 
 	@Autowired
 	UserRepository users;
@@ -58,12 +59,18 @@ class IdentityTests {
 
 	@Test
 	void registerThenLogoutThenLogin() {
+		var email = TestClient.newEmail();
 		var phone = TestClient.newPhone();
-		var browser = new TestClient(mvc);
+		var invite = world.invite();
+		var browser = world.browser();
 
 		assertThat(browser.get("/api/v1/auth/me")).hasStatusOk().bodyJson().extractingPath("$.role").isNull();
-		assertThat(browser.post("/api/v1/auth/register", registerJson(newInvite(), phone, false)))
-			.hasStatus(HttpStatus.CREATED);
+		// Шаг первый: на почту уходит письмо с кодом. Аккаунта ещё нет, человек не вошёл
+		assertThat(sendCode(browser, invite, email, phone)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(user(email)).isEmpty();
+		assertThat(browser.get("/api/v1/auth/me")).bodyJson().extractingPath("$.role").isNull();
+		// Шаг второй: та же форма и код из письма
+		assertThat(register(browser, invite, email, phone, mailbox.code(email))).hasStatus(HttpStatus.CREATED);
 		assertThat(browser.get("/api/v1/auth/me")).bodyJson().extractingPath("$.role").isEqualTo("PARTICIPANT");
 		// Согласие, отмеченное при регистрации, записано
 		assertThat(browser.get("/api/v1/consents")).bodyJson().extractingPath("$[0].purpose").isEqualTo("PROFILE");
@@ -71,161 +78,169 @@ class IdentityTests {
 		assertThat(browser.post("/api/v1/auth/logout", null)).hasStatus(HttpStatus.NO_CONTENT);
 		assertThat(browser.get("/api/v1/consents")).hasStatus(HttpStatus.UNAUTHORIZED);
 
-		// Номер можно набрать по-местному
-		var local = "0" + phone.substring(4);
-		assertThat(browser.post("/api/v1/auth/login", loginJson(local, PASSWORD))).hasStatusOk();
+		// Почту можно набрать заглавными буквами и с пробелом на конце
+		assertThat(browser.post("/api/v1/auth/login", TestWorld.loginJson(email.toUpperCase() + " ", PASSWORD))).hasStatusOk();
 		assertThat(browser.get("/api/v1/auth/me")).bodyJson().extractingPath("$.role").isEqualTo("PARTICIPANT");
 	}
 
 	@Test
 	void relativeRegistersAsRepresentative() {
-		var browser = new TestClient(mvc);
+		var representative = world.representative();
 
-		assertThat(browser.post("/api/v1/auth/register", registerJson(newInvite(), TestClient.newPhone(), true)))
-			.hasStatus(HttpStatus.CREATED)
-			.bodyJson()
+		assertThat(representative.browser().get("/api/v1/auth/me")).bodyJson()
 			.extractingPath("$.role")
 			.isEqualTo("REPRESENTATIVE");
 	}
 
 	@Test
 	void inviteWorksOnceAndSurvivesFailedRegistration() {
-		var invite = newInvite();
-		var takenPhone = TestClient.newPhone();
-		assertThat(new TestClient(mvc).post("/api/v1/auth/register", registerJson(newInvite(), takenPhone, false)))
-			.hasStatus(HttpStatus.CREATED);
+		var invite = world.invite();
+		var existing = world.participant();
 
-		// Номер занят: регистрация откатилась целиком, код не сгорел
-		assertThat(new TestClient(mvc).post("/api/v1/auth/register", registerJson(invite, takenPhone, false)))
-			.hasStatus(HttpStatus.CONFLICT)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("phone.taken");
-		assertThat(new TestClient(mvc).post("/api/v1/auth/register", registerJson(invite, TestClient.newPhone(), false)))
-			.hasStatus(HttpStatus.CREATED);
-		// Второй раз тот же код не работает; несуществующий и просроченный — тоже
-		for (var code : new String[] { invite, "NOSUCHCD", expiredInvite() }) {
-			var phone = TestClient.newPhone();
-			assertThat(new TestClient(mvc).post("/api/v1/auth/register", registerJson(code, phone, false)))
-				.hasStatus(HttpStatus.CONFLICT)
-				.bodyJson()
-				.extractingPath("$.code")
-				.isEqualTo("invite.invalid");
-			assertThat(users.findByPhoneIndex(protection.index(phone))).isEmpty();
+		// Номер или почта заняты: письмо не уходит, приглашение не сгорает
+		var unlucky = TestClient.newEmail();
+		refused(sendCode(world.browser(), invite, unlucky, existing.phone()), HttpStatus.CONFLICT, "phone.taken");
+		refused(sendCode(world.browser(), invite, existing.email(), TestClient.newPhone()), HttpStatus.CONFLICT, "email.taken");
+		assertThat(mailbox.count(unlucky)).isZero();
+
+		var email = TestClient.newEmail();
+		var phone = TestClient.newPhone();
+		var browser = world.browser();
+		assertThat(sendCode(browser, invite, email, phone)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(register(browser, invite, email, phone, mailbox.code(email))).hasStatus(HttpStatus.CREATED);
+
+		// Второй раз то же приглашение не работает; несуществующее и просроченное — тоже. Письмо не уходит
+		long manager = staff.create(Role.MANAGER, Sex.MALE, TestClient.newEmail(), PASSWORD).id();
+		for (var code : new String[] { invite, "NOSUCHCD", staff.expiredInvite(manager) }) {
+			var fresh = TestClient.newEmail();
+			refused(sendCode(world.browser(), code, fresh, TestClient.newPhone()), HttpStatus.CONFLICT, "invite.invalid");
+			assertThat(mailbox.count(fresh)).isZero();
+			assertThat(user(fresh)).isEmpty();
 		}
 	}
 
+	/**
+	 * Пока человек ждал письмо, его номер занял другой. Отказ не тратит ни приглашение, ни код из
+	 * письма: исправив номер, человек заканчивает регистрацию с тем же кодом.
+	 */
 	@Test
-	void registrationRequiresAdultUnmarriedAndConsent() {
-		var json = registerJson(newInvite(), TestClient.newPhone(), false);
+	void phoneTakenBetweenStepsBurnsNeitherInviteNorCode() {
+		var invite = world.invite();
+		var email = TestClient.newEmail();
+		var phone = TestClient.newPhone();
+		var browser = world.browser();
+		assertThat(sendCode(browser, invite, email, phone)).hasStatus(HttpStatus.NO_CONTENT);
+		var code = mailbox.code(email);
+		world.participant(phone, TestClient.newEmail());
 
-		assertThat(new TestClient(mvc).post("/api/v1/auth/register", json.replace("\"adult\":true", "\"adult\":false")))
-			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
-		assertThat(new TestClient(mvc).post("/api/v1/auth/register", json.replace("[\"PROFILE\"]", "[]")))
-			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("consent.required");
-		assertThat(new TestClient(mvc).post("/api/v1/auth/register", json.replace(PASSWORD, "short")))
-			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+		refused(register(browser, invite, email, phone, code), HttpStatus.CONFLICT, "phone.taken");
+		assertThat(user(email)).isEmpty();
+
+		assertThat(register(browser, invite, email, TestClient.newPhone(), code)).hasStatus(HttpStatus.CREATED);
 	}
 
-	/** В базе нет ни телефона, ни пароля открытым текстом. */
 	@Test
-	void phoneAndPasswordAreNotStoredInClear() {
+	void formIsCheckedBeforeAnyLetterIsSent() {
+		var email = TestClient.newEmail();
 		var phone = TestClient.newPhone();
-		new TestClient(mvc).post("/api/v1/auth/register", registerJson(newInvite(), phone, false));
+		var json = TestWorld.registerJson(world.invite(), email, phone, PASSWORD, false, null);
 
-		var user = users.findByPhoneIndex(protection.index(phone)).orElseThrow();
-		var row = jdbc.sql("select phone_sealed || password_hash || encode(phone_index, 'escape') from users where id = :id")
-			.param("id", user.id())
-			.query(String.class)
-			.single();
-		assertThat(row).doesNotContain(phone.substring(1)).doesNotContain(PASSWORD);
-		assertThat(accounts.phoneOf(user.id()).orElseThrow().value()).isEqualTo(phone);
+		for (var bad : List.of(json.replace("\"adult\":true", "\"adult\":false"),
+				json.replace("\"notMarried\":true", "\"notMarried\":false"), json.replace(PASSWORD, "short"))) {
+			refused(world.browser().post("/api/v1/auth/register/code", bad), HttpStatus.UNPROCESSABLE_CONTENT, "validation.failed");
+		}
+		refused(world.browser().post("/api/v1/auth/register/code", json.replace("[\"PROFILE\"]", "[]")),
+				HttpStatus.UNPROCESSABLE_CONTENT, "consent.required");
+		refused(world.browser().post("/api/v1/auth/register/code", json.replace(phone, "12345")),
+				HttpStatus.UNPROCESSABLE_CONTENT, "phone.invalid");
+		for (var notEmail : List.of("not-an-email", "name@", "@mail.kg", "имя@почта.кг", "a b@mail.kg")) {
+			refused(world.browser().post("/api/v1/auth/register/code", json.replace(email, notEmail)),
+					HttpStatus.UNPROCESSABLE_CONTENT, "email.invalid");
+		}
+		assertThat(mailbox.count(email)).isZero();
+	}
+
+	/** В базе нет ни почты, ни телефона, ни пароля открытым текстом. */
+	@Test
+	void emailPhoneAndPasswordAreNotStoredInClear() {
+		var person = world.participant();
+
+		var row = jdbc.sql("""
+				select email_sealed || phone_sealed || password_hash || encode(email_index, 'escape') || encode(phone_index, 'escape')
+				from users where id = :id""").param("id", person.userId()).query(String.class).single();
+		assertThat(row).doesNotContain(person.email())
+			.doesNotContain(person.email().substring(0, person.email().indexOf('@')))
+			.doesNotContain(person.phone().substring(1))
+			.doesNotContain(PASSWORD);
+		assertThat(accounts.phoneOf(person.userId()).orElseThrow().value()).isEqualTo(person.phone());
+		assertThat(user(person.email()).orElseThrow().id()).isEqualTo(person.userId());
 	}
 
 	/** Перебор пароля: после пяти ошибок — задержка, которая проходит сама. Аккаунт не блокируется навсегда. */
 	@Test
 	void wrongPasswordsCauseGrowingDelay() {
-		var phone = TestClient.newPhone();
-		new TestClient(mvc).post("/api/v1/auth/register", registerJson(newInvite(), phone, false));
-		var attacker = new TestClient(mvc);
+		var person = world.participant();
+		var attacker = world.browser();
 
 		for (int i = 0; i < 5; i++) {
-			assertThat(attacker.post("/api/v1/auth/login", loginJson(phone, "wrong-password")))
-				.hasStatus(HttpStatus.UNAUTHORIZED)
-				.bodyJson()
-				.extractingPath("$.code")
-				.isEqualTo("auth.invalid");
+			refused(attacker.post("/api/v1/auth/login", TestWorld.loginJson(person.email(), "wrong-password")),
+					HttpStatus.UNAUTHORIZED, "auth.invalid");
 		}
 		// Теперь не пускает даже верный пароль
-		assertThat(attacker.post("/api/v1/auth/login", loginJson(phone, PASSWORD))).hasStatus(HttpStatus.TOO_MANY_REQUESTS)
+		assertThat(attacker.post("/api/v1/auth/login", TestWorld.loginJson(person.email(), PASSWORD)))
+			.hasStatus(HttpStatus.TOO_MANY_REQUESTS)
 			.bodyJson()
 			.extractingPath("$.retryAfterSeconds")
 			.isEqualTo(31);
 
 		clock.advance(Duration.ofSeconds(31));
-		assertThat(attacker.post("/api/v1/auth/login", loginJson(phone, PASSWORD))).hasStatusOk();
+		assertThat(attacker.post("/api/v1/auth/login", TestWorld.loginJson(person.email(), PASSWORD))).hasStatusOk();
 	}
 
 	@Test
-	void unknownPhoneLooksLikeWrongPassword() {
-		assertThat(new TestClient(mvc).post("/api/v1/auth/login", loginJson(TestClient.newPhone(), PASSWORD)))
-			.hasStatus(HttpStatus.UNAUTHORIZED)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("auth.invalid");
-		// То, что телефоном не является, — тот же ответ: по нему не понять, что именно не так
-		for (var notPhone : List.of("70012345", "+996", "мой телефон")) {
-			assertThat(new TestClient(mvc).post("/api/v1/auth/login", loginJson(notPhone, PASSWORD)))
-				.hasStatus(HttpStatus.UNAUTHORIZED)
-				.bodyJson()
-				.extractingPath("$.code")
-				.isEqualTo("auth.invalid");
+	void unknownEmailLooksLikeWrongPassword() {
+		var person = world.participant();
+
+		refused(world.browser().post("/api/v1/auth/login", TestWorld.loginJson(TestClient.newEmail(), PASSWORD)),
+				HttpStatus.UNAUTHORIZED, "auth.invalid");
+		// То, что почтой не является, — тот же ответ: по нему не понять, что именно не так.
+		// Телефон больше не логин: войти по нему нельзя, даже зная пароль
+		for (var notEmail : List.of("not-an-email", "name@", person.phone())) {
+			refused(world.browser().post("/api/v1/auth/login", TestWorld.loginJson(notEmail, PASSWORD)),
+					HttpStatus.UNAUTHORIZED, "auth.invalid");
 		}
 	}
 
 	/** «Кто я» в панели: сотрудник видит себя; участник и гость для панели — никто. */
 	@Test
 	void adminMeAnswersOnlyToStaff() {
-		var phone = TestClient.newPhone();
-		long id = registration.createStaff(null, Role.MANAGER, phone, PASSWORD, Sex.FEMALE);
-		var secret = Totp.newSecret();
-		users.setTotp(id, protection.seal(secret, UserRepository.totpContext(id)), true);
-		var manager = new TestClient(mvc);
-		assertThat(manager.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret)))).hasStatusOk();
+		var manager = world.manager(Sex.FEMALE);
 
-		assertThat(TestWorld.body(manager.get("/api/admin/v1/auth/me")))
-			.isEqualTo("{\"id\":" + id + ",\"role\":\"MANAGER\",\"managesSex\":\"FEMALE\",\"totpSetupRequired\":false}");
+		assertThat(TestWorld.body(manager.browser().get("/api/admin/v1/auth/me")))
+			.isEqualTo("{\"id\":" + manager.userId() + ",\"role\":\"MANAGER\",\"managesSex\":\"FEMALE\"}");
 
-		var nobody = "{\"id\":null,\"role\":null,\"managesSex\":null,\"totpSetupRequired\":false}";
-		var participant = new TestClient(mvc);
-		participant.post("/api/v1/auth/register", registerJson(newInvite(), TestClient.newPhone(), false));
-		assertThat(TestWorld.body(participant.get("/api/admin/v1/auth/me"))).isEqualTo(nobody);
-		assertThat(TestWorld.body(new TestClient(mvc).get("/api/admin/v1/auth/me"))).isEqualTo(nobody);
+		var nobody = "{\"id\":null,\"role\":null,\"managesSex\":null}";
+		assertThat(TestWorld.body(world.participant().browser().get("/api/admin/v1/auth/me"))).isEqualTo(nobody);
+		assertThat(TestWorld.body(world.browser().get("/api/admin/v1/auth/me"))).isEqualTo(nobody);
 	}
 
 	@Test
 	void blockedUserLosesSessionAndCannotLogin() {
-		var phone = TestClient.newPhone();
-		var browser = new TestClient(mvc);
-		browser.post("/api/v1/auth/register", registerJson(newInvite(), phone, false));
-		var id = users.findByPhoneIndex(protection.index(phone)).orElseThrow().id();
+		var person = world.participant();
 
-		accounts.block(id, id);
+		accounts.block(person.userId(), person.userId());
 
-		assertThat(browser.get("/api/v1/consents")).hasStatus(HttpStatus.UNAUTHORIZED);
-		assertThat(browser.post("/api/v1/auth/login", loginJson(phone, PASSWORD))).hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(person.browser().get("/api/v1/consents")).hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(person.browser().post("/api/v1/auth/login", TestWorld.loginJson(person.email(), PASSWORD)))
+			.hasStatus(HttpStatus.UNAUTHORIZED);
 	}
 
 	@Test
 	void changingPasswordKeepsThisSessionAndClosesOthers() {
-		var phone = TestClient.newPhone();
-		var phoneBrowser = new TestClient(mvc);
-		phoneBrowser.post("/api/v1/auth/register", registerJson(newInvite(), phone, false));
-		var laptop = new TestClient(mvc);
-		laptop.post("/api/v1/auth/login", loginJson(phone, PASSWORD));
+		var person = world.participant();
+		var phoneBrowser = person.browser();
+		var laptop = world.browser();
+		assertThat(laptop.post("/api/v1/auth/login", TestWorld.loginJson(person.email(), PASSWORD))).hasStatusOk();
 
 		assertThat(laptop.post("/api/v1/auth/password",
 				"{\"currentPassword\":\"nope-nope-1\",\"newPassword\":\"brand-new-pass-2\"}"))
@@ -236,107 +251,82 @@ class IdentityTests {
 
 		assertThat(laptop.get("/api/v1/consents")).hasStatusOk();
 		assertThat(phoneBrowser.get("/api/v1/consents")).hasStatus(HttpStatus.UNAUTHORIZED);
-		assertThat(phoneBrowser.post("/api/v1/auth/login", loginJson(phone, "brand-new-pass-2"))).hasStatusOk();
+		assertThat(phoneBrowser.post("/api/v1/auth/login", TestWorld.loginJson(person.email(), "brand-new-pass-2")))
+			.hasStatusOk();
 		// Смена пароля участника записана в журнал один раз: неудачная попытка следа не оставляет
-		assertThat(jdbc.sql("select count(*) from audit_log where actor_id = :id and action = 'user.password_changed'")
-			.param("id", users.findByPhoneIndex(protection.index(phone)).orElseThrow().id())
-			.query(Long.class)
-			.single()).isEqualTo(1);
+		assertThat(audited(person.userId(), "user.password_changed")).isEqualTo(1);
 	}
 
 	@Test
 	void participantCannotUseManagerPanelAndViceVersa() {
-		var phone = TestClient.newPhone();
-		var participant = new TestClient(mvc);
-		participant.post("/api/v1/auth/register", registerJson(newInvite(), phone, false));
+		var participant = world.participant();
 
-		assertThat(participant.get("/api/admin/v1/invites")).hasStatus(HttpStatus.FORBIDDEN);
+		assertThat(participant.browser().get("/api/admin/v1/invites")).hasStatus(HttpStatus.FORBIDDEN);
 		// Аккаунт участника в панели менеджера «не существует»
-		assertThat(new TestClient(mvc).post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD)))
+		assertThat(world.browser().post("/api/admin/v1/auth/login", TestWorld.loginJson(participant.email(), PASSWORD)))
 			.hasStatus(HttpStatus.UNAUTHORIZED);
 
-		var managerPhone = TestClient.newPhone();
-		registration.createStaff(null, Role.MANAGER, managerPhone, PASSWORD, Sex.FEMALE);
-		assertThat(new TestClient(mvc).post("/api/v1/auth/login", loginJson(managerPhone, PASSWORD)))
+		var managerEmail = TestClient.newEmail();
+		staff.create(Role.MANAGER, Sex.FEMALE, managerEmail, PASSWORD);
+		assertThat(world.browser().post("/api/v1/auth/login", TestWorld.loginJson(managerEmail, PASSWORD)))
 			.hasStatus(HttpStatus.UNAUTHORIZED);
 	}
 
-	/** Менеджер: пароль → настройка кода → вход с кодом. До кода панель закрыта. */
+	/** Вход в панель — почта и пароль, одним шагом. Главный менеджер создаёт код приглашения и менеджера. */
 	@Test
-	void managerMustSetUpSecondStepBeforeUsingPanel() {
-		var phone = TestClient.newPhone();
-		long chiefId = registration.createStaff(null, Role.CHIEF_MANAGER, phone, PASSWORD, null);
-		var browser = new TestClient(mvc);
+	void chiefSignsInWithEmailAndCreatesManager() {
+		var chiefEmail = TestClient.newEmail();
+		long chiefId = staff.create(Role.CHIEF_MANAGER, null, chiefEmail, PASSWORD).id();
+		var browser = world.browser();
 
-		assertThat(browser.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD))).hasStatusOk()
-			.bodyJson()
-			.extractingPath("$.totpSetupRequired")
-			.isEqualTo(true);
-		assertThat(browser.post("/api/admin/v1/invites", null)).hasStatus(HttpStatus.FORBIDDEN);
-
-		var setup = browser.post("/api/admin/v1/auth/totp", null);
-		assertThat(setup).hasStatusOk();
-		var secret = jsonField(setup.getResponse(), "secret");
-		// Ссылка для приложения с кодами: из неё страница рисует QR-код. В подписи номер, а не телефон
-		assertThat(jsonField(setup.getResponse(), "uri"))
-			.isEqualTo("otpauth://totp/Kismet%3Amanager-" + chiefId + "?secret=" + secret + "&issuer=Kismet");
-		assertThat(browser.post("/api/admin/v1/auth/totp/confirm", "{\"code\":\"000000\"}"))
-			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
-		assertThat(browser.post("/api/admin/v1/auth/totp/confirm", "{\"code\":\"" + code(secret) + "\"}"))
-			.hasStatus(HttpStatus.NO_CONTENT);
-		// Неполный вход закрыт
 		assertThat(browser.post("/api/admin/v1/invites", null)).hasStatus(HttpStatus.UNAUTHORIZED);
-
-		// Теперь пароля мало
-		assertThat(browser.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD))).hasStatus(HttpStatus.UNAUTHORIZED)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("auth.totp_required");
-		assertThat(browser.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret)))).hasStatusOk()
+		refused(browser.post("/api/admin/v1/auth/login", TestWorld.loginJson(chiefEmail, "not-his-password")),
+				HttpStatus.UNAUTHORIZED, "auth.invalid");
+		assertThat(browser.post("/api/admin/v1/auth/login", TestWorld.loginJson(chiefEmail, PASSWORD))).hasStatusOk()
 			.bodyJson()
 			.extractingPath("$.role")
 			.isEqualTo("CHIEF_MANAGER");
 
-		// Главный создаёт код приглашения и менеджера
+		// Панель открыта сразу после пароля
 		var invite = browser.post("/api/admin/v1/invites", null);
 		assertThat(invite).hasStatus(HttpStatus.CREATED);
-		assertThat(jsonField(invite.getResponse(), "code")).matches("[A-Z2-9]{8}");
-		var managerPhone = TestClient.newPhone();
-		assertThat(browser.post("/api/admin/v1/managers",
-				"{\"phone\":\"" + managerPhone + "\",\"password\":\"" + PASSWORD + "\",\"managesSex\":\"FEMALE\"}"))
+		assertThat(TestWorld.text(invite, "code")).matches("[A-Z2-9]{8}");
+
+		var managerEmail = TestClient.newEmail();
+		var create = "{\"email\":\"%s\",\"password\":\"%s\",\"managesSex\":\"FEMALE\"}";
+		assertThat(browser.post("/api/admin/v1/managers", create.formatted(managerEmail, PASSWORD)))
 			.hasStatus(HttpStatus.CREATED);
-		assertThat(browser.get("/api/admin/v1/managers")).hasStatusOk();
-		assertThat(jdbc.sql("select count(*) from audit_log where actor_id = :id and action = 'staff.created'")
-			.param("id", chiefId)
-			.query(Long.class)
-			.single()).isEqualTo(1);
+		// Главный видит в списке почту менеджера: по ней менеджер входит. Телефона у менеджера нет
+		assertThat(TestWorld.body(browser.get("/api/admin/v1/managers"))).contains("\"email\":\"" + managerEmail + "\"");
+		assertThat(accounts.phoneOf(user(managerEmail).orElseThrow().id())).isEmpty();
+		refused(browser.post("/api/admin/v1/managers", create.formatted(managerEmail, PASSWORD)), HttpStatus.CONFLICT,
+				"email.taken");
+		refused(browser.post("/api/admin/v1/managers", create.formatted("not-an-email", PASSWORD)),
+				HttpStatus.UNPROCESSABLE_CONTENT, "email.invalid");
+		assertThat(audited(chiefId, "staff.created")).isEqualTo(1);
+
+		assertThat(world.browser().post("/api/admin/v1/auth/login", TestWorld.loginJson(managerEmail, PASSWORD)))
+			.hasStatusOk()
+			.bodyJson()
+			.extractingPath("$.managesSex")
+			.isEqualTo("FEMALE");
 	}
 
 	/** Первый пароль менеджеру задаёт главный. Менеджер заменяет его своим — и главный его больше не знает. */
 	@Test
 	void managerChangesOwnPassword() {
-		var phone = TestClient.newPhone();
-		long id = registration.createStaff(null, Role.MANAGER, phone, PASSWORD, Sex.FEMALE);
-		var secret = Totp.newSecret();
-		users.setTotp(id, protection.seal(secret, UserRepository.totpContext(id)), true);
-		var office = new TestClient(mvc);
-		var home = new TestClient(mvc);
-		assertThat(office.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret)))).hasStatusOk();
-		assertThat(home.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret)))).hasStatusOk();
+		var manager = world.manager(Sex.FEMALE);
+		var office = manager.browser();
+		var home = world.browser();
+		assertThat(home.post("/api/admin/v1/auth/login", TestWorld.loginJson(manager.email(), PASSWORD))).hasStatusOk();
 
-		assertThat(office.post("/api/admin/v1/auth/password",
-				"{\"currentPassword\":\"nope-nope-nope-1\",\"newPassword\":\"my-own-password-2\"}"))
-			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("password.wrong");
+		refused(office.post("/api/admin/v1/auth/password",
+				"{\"currentPassword\":\"nope-nope-nope-1\",\"newPassword\":\"my-own-password-2\"}"),
+				HttpStatus.UNPROCESSABLE_CONTENT, "password.wrong");
 		// Для менеджера пароль длиннее, чем для участника: не короче 10 знаков
-		assertThat(office.post("/api/admin/v1/auth/password",
-				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"short-1\"}"))
-			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("validation.failed");
+		refused(office.post("/api/admin/v1/auth/password",
+				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"short-1\"}"), HttpStatus.UNPROCESSABLE_CONTENT,
+				"validation.failed");
 		assertThat(office.post("/api/admin/v1/auth/password",
 				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"my-own-password-2\"}"))
 			.hasStatus(HttpStatus.NO_CONTENT);
@@ -344,94 +334,63 @@ class IdentityTests {
 		// Вход, с которого меняли, остаётся; остальные закрыты
 		assertThat(office.get("/api/admin/v1/invites")).hasStatusOk();
 		assertThat(home.get("/api/admin/v1/invites")).hasStatus(HttpStatus.UNAUTHORIZED);
-		assertThat(home.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret))))
+		assertThat(home.post("/api/admin/v1/auth/login", TestWorld.loginJson(manager.email(), PASSWORD)))
 			.hasStatus(HttpStatus.UNAUTHORIZED);
-		assertThat(home.post("/api/admin/v1/auth/login", loginJson(phone, "my-own-password-2", code(secret))))
+		assertThat(home.post("/api/admin/v1/auth/login", TestWorld.loginJson(manager.email(), "my-own-password-2")))
 			.hasStatusOk();
-		assertThat(jdbc.sql("select count(*) from audit_log where actor_id = :id and action = 'staff.password_changed'")
-			.param("id", id)
-			.query(Long.class)
-			.single()).isEqualTo(1);
+		assertThat(audited(manager.userId(), "staff.password_changed")).isEqualTo(1);
 	}
 
-	/** Пока второй шаг входа не настроен, сменить пароль нельзя: вход неполный. */
+	/** Пароль менеджера меняет только вошедший менеджер: гостю и участнику этот адрес закрыт. */
 	@Test
-	void passwordChangeNeedsFullStaffLogin() {
-		var phone = TestClient.newPhone();
-		registration.createStaff(null, Role.MANAGER, phone, PASSWORD, Sex.MALE);
-		var browser = new TestClient(mvc);
-		assertThat(browser.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD))).hasStatusOk();
+	void staffPasswordChangeNeedsStaffLogin() {
+		var change = "{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"my-own-password-2\"}";
 
-		assertThat(browser.post("/api/admin/v1/auth/password",
-				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"my-own-password-2\"}"))
-			.hasStatus(HttpStatus.FORBIDDEN);
-		// И участник своим адресом пароль менеджера не меняет — и наоборот
-		assertThat(new TestClient(mvc).post("/api/admin/v1/auth/password",
-				"{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"my-own-password-2\"}"))
-			.hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(world.browser().post("/api/admin/v1/auth/password", change)).hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(world.participant().browser().post("/api/admin/v1/auth/password", change)).hasStatus(HttpStatus.FORBIDDEN);
 	}
 
 	@Test
 	void ordinaryManagerCannotCreateManagers() {
-		var phone = TestClient.newPhone();
-		long id = registration.createStaff(null, Role.MANAGER, phone, PASSWORD, Sex.MALE);
-		var secret = Totp.newSecret();
-		users.setTotp(id, protection.seal(secret, UserRepository.totpContext(id)), true);
-		var browser = new TestClient(mvc);
-		assertThat(browser.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret)))).hasStatusOk();
+		var browser = world.manager(Sex.MALE).browser();
 
 		assertThat(browser.post("/api/admin/v1/invites", null)).hasStatus(HttpStatus.CREATED);
 		assertThat(browser.get("/api/admin/v1/managers")).hasStatus(HttpStatus.FORBIDDEN);
 		assertThat(browser.post("/api/admin/v1/managers",
-				"{\"phone\":\"" + TestClient.newPhone() + "\",\"password\":\"" + PASSWORD + "\",\"managesSex\":\"MALE\"}"))
+				"{\"email\":\"" + TestClient.newEmail() + "\",\"password\":\"" + PASSWORD + "\",\"managesSex\":\"MALE\"}"))
 			.hasStatus(HttpStatus.FORBIDDEN);
 	}
 
 	@Test
 	void writeWithoutCsrfTokenIsRejected() {
-		assertThat(mvc.post().uri("/api/v1/auth/login").contentType("application/json").content(loginJson("0700123456", "x")))
-			.hasStatus(HttpStatus.FORBIDDEN);
+		assertThat(mvc.post()
+			.uri("/api/v1/auth/login")
+			.contentType("application/json")
+			.content(TestWorld.loginJson("someone@mail.kg", "x"))).hasStatus(HttpStatus.FORBIDDEN);
 	}
 
-	private String newInvite() {
-		long creator = registration.createStaff(null, Role.MANAGER, TestClient.newPhone(), PASSWORD, Sex.MALE);
-		var now = OffsetDateTime.now(clock);
-		return invites.create(creator, now, now.plusDays(30));
+	private static MvcTestResult sendCode(TestClient browser, String invite, String email, String phone) {
+		return browser.post("/api/v1/auth/register/code", TestWorld.registerJson(invite, email, phone, PASSWORD, false, null));
 	}
 
-	private String expiredInvite() {
-		long creator = registration.createStaff(null, Role.MANAGER, TestClient.newPhone(), PASSWORD, Sex.MALE);
-		var now = OffsetDateTime.now(clock);
-		return invites.create(creator, now.minusDays(31), now.minusDays(1));
+	private static MvcTestResult register(TestClient browser, String invite, String email, String phone, String emailCode) {
+		return browser.post("/api/v1/auth/register", TestWorld.registerJson(invite, email, phone, PASSWORD, false, emailCode));
 	}
 
-	private String code(String secret) {
-		return Totp.code(secret, clock.instant().getEpochSecond() / 30);
+	private static void refused(MvcTestResult result, HttpStatus status, String code) {
+		assertThat(result).hasStatus(status).bodyJson().extractingPath("$.code").isEqualTo(code);
 	}
 
-	static String registerJson(String invite, String phone, boolean forRelative) {
-		return """
-				{"inviteCode":"%s","phone":"%s","password":"%s","forRelative":%s,"adult":true,"notMarried":true,"consents":["PROFILE"]}"""
-			.formatted(invite, phone, PASSWORD, forRelative);
+	private Optional<UserRepository.UserRow> user(String email) {
+		return users.findByEmailIndex(Emails.index(protection, EmailAddress.parse(email).orElseThrow()));
 	}
 
-	private static String loginJson(String phone, String password) {
-		return "{\"phone\":\"%s\",\"password\":\"%s\"}".formatted(phone, password);
-	}
-
-	private static String loginJson(String phone, String password, String code) {
-		return "{\"phone\":\"%s\",\"password\":\"%s\",\"code\":\"%s\"}".formatted(phone, password, code);
-	}
-
-	private static String jsonField(org.springframework.mock.web.MockHttpServletResponse response, String field) {
-		try {
-			var matcher = java.util.regex.Pattern.compile("\"" + field + "\":\"([^\"]+)\"").matcher(response.getContentAsString());
-			assertThat(matcher.find()).isTrue();
-			return matcher.group(1);
-		}
-		catch (java.io.UnsupportedEncodingException e) {
-			throw new IllegalStateException(e);
-		}
+	private long audited(long actorId, String action) {
+		return jdbc.sql("select count(*) from audit_log where actor_id = :id and action = :action")
+			.param("id", actorId)
+			.param("action", action)
+			.query(Long.class)
+			.single();
 	}
 
 }

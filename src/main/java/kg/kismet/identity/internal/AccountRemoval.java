@@ -1,6 +1,5 @@
 package kg.kismet.identity.internal;
 
-import java.security.SecureRandom;
 import java.util.List;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,7 +8,6 @@ import jakarta.validation.constraints.NotBlank;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,13 +28,11 @@ import kg.kismet.shared.CurrentUser;
 
 /**
  * Удаление аккаунта самим человеком. Отзываются все согласия (по ним стираются анкета, ответы
- * и фото), закрываются входы, из строки аккаунта стираются телефон и пароль. Сама строка
+ * и фото), закрываются входы, из строки аккаунта стираются почта, телефон и пароль. Сама строка
  * остаётся: на её номер ссылаются журнал действий и коды приглашения, а личных данных в ней нет.
  */
 @Service
 public class AccountRemoval {
-
-	private static final SecureRandom RANDOM = new SecureRandom();
 
 	private final UserRepository users;
 
@@ -46,22 +42,19 @@ public class AccountRemoval {
 
 	private final PasswordEncoder encoder;
 
-	private final JdbcClient jdbc;
-
 	private final AuditLog audit;
 
 	private final ApplicationEventPublisher events;
 
 	private final TransactionTemplate transactions;
 
-	AccountRemoval(UserRepository users, Sessions sessions, Consents consents, PasswordEncoder encoder, JdbcClient jdbc,
+	AccountRemoval(UserRepository users, Sessions sessions, Consents consents, PasswordEncoder encoder,
 			AuditLog audit, ApplicationEventPublisher events, TransactionTemplate transactions) {
 		this.transactions = transactions;
 		this.users = users;
 		this.sessions = sessions;
 		this.consents = consents;
 		this.encoder = encoder;
-		this.jdbc = jdbc;
 		this.audit = audit;
 		this.events = events;
 	}
@@ -89,10 +82,7 @@ public class AccountRemoval {
 			consents.withdraw(userId, purpose);
 		}
 		events.publishEvent(new AccountDeleted(userId));
-		jdbc.sql("delete from password_resets where user_id = :user").param("user", userId).update();
-		var freshIndex = new byte[32];
-		RANDOM.nextBytes(freshIndex);
-		users.anonymize(userId, freshIndex);
+		users.anonymize(userId);
 		sessions.closeAll(userId);
 		audit.record(userId, action, "user", userId);
 	}

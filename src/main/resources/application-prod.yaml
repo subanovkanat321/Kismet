@@ -4,6 +4,21 @@ server:
   # Приложение за nginx: доверяем его X-Forwarded-*, иначе Spring видит IP nginx вместо человека
   forward-headers-strategy: native
 
+spring:
+  mail:
+    properties:
+      # Почтовый сервер спрашивает логин и пароль, а соединение с ним шифруется (STARTTLS, порт 587).
+      # Без шифрования письмо с кодом не уйдёт вовсе — открытым текстом мы его не отправляем
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
+
+kismet:
+  mail:
+    # Без почты нельзя ни зарегистрироваться, ни сменить забытый пароль: с пустыми KISMET_SMTP_HOST
+    # или KISMET_MAIL_FROM приложение не запускается и называет настройку
+    required: true
+
 logging:
   structured:
     format:

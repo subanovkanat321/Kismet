@@ -35,17 +35,16 @@ class SecurityConfiguration {
 				.requestMatchers("/error", "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness")
 				.permitAll()
 				// Без входа: регистрация, вход, «кто я», тексты согласий
-				.requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
-						"/api/v1/auth/reset", "/api/admin/v1/auth/login")
+				.requestMatchers(HttpMethod.POST, "/api/v1/auth/register/code", "/api/v1/auth/register",
+						"/api/v1/auth/login", "/api/v1/auth/reset/code", "/api/v1/auth/reset",
+						"/api/admin/v1/auth/login")
 				.permitAll()
 				.requestMatchers(HttpMethod.GET, "/api/v1/auth/me", "/api/admin/v1/auth/me", "/api/v1/consents/texts")
 				.permitAll()
 				// Ссылка человеку, чью анкету начал родственник: входа у него ещё нет, право даёт сама ссылка
-				.requestMatchers("/api/v1/claims/*", "/api/v1/claims/*/accept", "/api/v1/claims/*/decline")
+				.requestMatchers("/api/v1/claims/*", "/api/v1/claims/*/code", "/api/v1/claims/*/accept",
+						"/api/v1/claims/*/decline")
 				.permitAll()
-				// Менеджер с паролем, но без настроенного второго шага — только его настройка
-				.requestMatchers("/api/admin/v1/auth/totp", "/api/admin/v1/auth/totp/confirm")
-				.hasRole("TOTP_SETUP")
 				.requestMatchers("/api/admin/v1/**")
 				.hasAnyRole("MANAGER", "CHIEF_MANAGER")
 				.requestMatchers("/api/v1/**")

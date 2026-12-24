@@ -12,15 +12,15 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 import kg.kismet.IntegrationTest;
 import kg.kismet.MutableClock;
 import kg.kismet.TestClient;
+import kg.kismet.TestMailbox;
 import kg.kismet.TestWorld;
-import kg.kismet.shared.Role;
-import kg.kismet.shared.Sex;
 
-/** Защита входа и регистрации: перебор пароля, перебор номеров, длина пароля. */
+/** Защита входа и регистрации: перебор пароля, перебор адресов и номеров, длина пароля. */
 @IntegrationTest
 class LoginProtectionTests {
 
@@ -28,7 +28,7 @@ class LoginProtectionTests {
 	TestWorld world;
 
 	@Autowired
-	StaffFixture staff;
+	TestMailbox mailbox;
 
 	@Autowired
 	LoginThrottle throttle;
@@ -43,7 +43,7 @@ class LoginProtectionTests {
 	ApplicationContext context;
 
 	/**
-	 * Чужой человек знает телефон и нарочно ошибается в пароле, чтобы хозяина не пускало.
+	 * Чужой человек знает почту и нарочно ошибается в пароле, чтобы хозяина не пускало.
 	 * Хозяин входит из своего браузера (сайт его помнит) — задержка его не касается.
 	 */
 	@Test
@@ -52,20 +52,20 @@ class LoginProtectionTests {
 		assertThat(owner.browser().post("/api/v1/auth/logout", null)).hasStatus(HttpStatus.NO_CONTENT);
 		var stranger = world.browser();
 		for (int i = 0; i < LoginThrottle.FREE_FAILURES; i++) {
-			assertThat(stranger.post("/api/v1/auth/login", login(owner.phone(), "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED);
+			assertThat(stranger.post("/api/v1/auth/login", login(owner.email(), "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED);
 		}
-		assertThat(stranger.post("/api/v1/auth/login", login(owner.phone(), TestWorld.PASSWORD)))
+		assertThat(stranger.post("/api/v1/auth/login", login(owner.email(), TestWorld.PASSWORD)))
 			.hasStatus(HttpStatus.TOO_MANY_REQUESTS);
 
-		assertThat(owner.browser().post("/api/v1/auth/login", login(owner.phone(), TestWorld.PASSWORD))).hasStatusOk();
+		assertThat(owner.browser().post("/api/v1/auth/login", login(owner.email(), TestWorld.PASSWORD))).hasStatusOk();
 
 		// У знакомого браузера свой счётчик: ошибки в нём тоже ограничены
 		assertThat(owner.browser().post("/api/v1/auth/logout", null)).hasStatus(HttpStatus.NO_CONTENT);
 		for (int i = 0; i < LoginThrottle.FREE_FAILURES; i++) {
-			assertThat(owner.browser().post("/api/v1/auth/login", login(owner.phone(), "wrong-password")))
+			assertThat(owner.browser().post("/api/v1/auth/login", login(owner.email(), "wrong-password")))
 				.hasStatus(HttpStatus.UNAUTHORIZED);
 		}
-		assertThat(owner.browser().post("/api/v1/auth/login", login(owner.phone(), TestWorld.PASSWORD)))
+		assertThat(owner.browser().post("/api/v1/auth/login", login(owner.email(), TestWorld.PASSWORD)))
 			.hasStatus(HttpStatus.TOO_MANY_REQUESTS);
 	}
 
@@ -77,26 +77,26 @@ class LoginProtectionTests {
 		assertThat(attacker.browser().post("/api/v1/auth/logout", null)).hasStatus(HttpStatus.NO_CONTENT);
 
 		for (int i = 0; i < LoginThrottle.FREE_FAILURES; i++) {
-			assertThat(attacker.browser().post("/api/v1/auth/login", login(victim.phone(), "wrong-password")))
+			assertThat(attacker.browser().post("/api/v1/auth/login", login(victim.email(), "wrong-password")))
 				.hasStatus(HttpStatus.UNAUTHORIZED);
 		}
 		// Счётчик общий для всех незнакомых браузеров: новый браузер тоже ждёт
-		assertThat(world.browser().post("/api/v1/auth/login", login(victim.phone(), TestWorld.PASSWORD)))
+		assertThat(world.browser().post("/api/v1/auth/login", login(victim.email(), TestWorld.PASSWORD)))
 			.hasStatus(HttpStatus.TOO_MANY_REQUESTS);
 	}
 
-	/** Номер, которого нет, ведёт себя так же, как существующий: по ответам не понять, зарегистрирован ли он. */
+	/** Адрес, которого нет, ведёт себя так же, как существующий: по ответам не понять, зарегистрирован ли он. */
 	@Test
-	void unknownPhoneIsThrottledLikeKnownOne() {
-		var phone = TestClient.newPhone();
+	void unknownEmailIsThrottledLikeKnownOne() {
+		var email = TestClient.newEmail();
 		var browser = world.browser();
 		for (int i = 0; i < LoginThrottle.FREE_FAILURES; i++) {
-			assertThat(browser.post("/api/v1/auth/login", login(phone, "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED)
+			assertThat(browser.post("/api/v1/auth/login", login(email, "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED)
 				.bodyJson()
 				.extractingPath("$.code")
 				.isEqualTo("auth.invalid");
 		}
-		assertThat(browser.post("/api/v1/auth/login", login(phone, "wrong-password"))).hasStatus(HttpStatus.TOO_MANY_REQUESTS)
+		assertThat(browser.post("/api/v1/auth/login", login(email, "wrong-password"))).hasStatus(HttpStatus.TOO_MANY_REQUESTS)
 			.bodyJson()
 			.extractingPath("$.retryAfterSeconds")
 			.isEqualTo(31);
@@ -105,9 +105,9 @@ class LoginProtectionTests {
 	/** Раз в час стираются счётчики, по которым сутки не было ошибок, — и только они. */
 	@Test
 	void hourlyCleanupForgetsOnlyStaleCounters() {
-		assertThat(world.browser().post("/api/v1/auth/login", login(TestClient.newPhone(), "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(world.browser().post("/api/v1/auth/login", login(TestClient.newEmail(), "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED);
 		clock.advance(LoginThrottle.FORGET_AFTER.plusMinutes(1));
-		assertThat(world.browser().post("/api/v1/auth/login", login(TestClient.newPhone(), "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(world.browser().post("/api/v1/auth/login", login(TestClient.newEmail(), "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED);
 		long fresh = jdbc.sql("select count(*) from login_throttle where updated_at >= :since")
 			.param("since", java.time.OffsetDateTime.now(clock).minus(LoginThrottle.FORGET_AFTER))
 			.query(Long.class)
@@ -147,39 +147,36 @@ class LoginProtectionTests {
 	}
 
 	/**
-	 * Сначала проверяется код приглашения: без действующего кода сайт не говорит, занят ли номер.
-	 * С действующим кодом попыток «угадать занятый номер» — пять, потом код перестаёт работать.
+	 * Сначала проверяется код приглашения: без действующего кода сайт не говорит, заняты ли почта и номер.
+	 * С действующим кодом попыток «угадать занятое» — пять на почту и номер вместе, потом код перестаёт работать.
 	 */
 	@Test
-	void takenPhoneIsNotRevealedWithoutValidInviteAndInviteDiesAfterFiveMisses() {
+	void takenEmailAndPhoneAreNotRevealedWithoutValidInviteAndInviteDiesAfterFiveMisses() {
 		var existing = world.participant();
-		var register = """
-				{"inviteCode":"%s","phone":"%s","password":"correct-horse-1","forRelative":false,"adult":true,"notMarried":true,"consents":["PROFILE"]}""";
 
-		assertThat(world.browser().post("/api/v1/auth/register", register.formatted("NOSUCHCD", existing.phone())))
-			.hasStatus(HttpStatus.CONFLICT)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("invite.invalid");
+		for (var known : new String[][] { { existing.email(), TestClient.newPhone() }, { TestClient.newEmail(), existing.phone() } }) {
+			assertThat(askCode("NOSUCHCD", known[0], known[1], TestWorld.PASSWORD)).hasStatus(HttpStatus.CONFLICT)
+				.bodyJson()
+				.extractingPath("$.code")
+				.isEqualTo("invite.invalid");
+		}
 
-		var invite = staff.invite(staff.create(Role.MANAGER, Sex.MALE, TestClient.newPhone(), TestWorld.PASSWORD).id());
+		var invite = world.invite();
 		for (int i = 0; i < InviteRepository.MAX_FAILED; i++) {
-			assertThat(world.browser().post("/api/v1/auth/register", register.formatted(invite, existing.phone())))
+			boolean byEmail = i % 2 == 0;
+			assertThat(askCode(invite, byEmail ? existing.email() : TestClient.newEmail(),
+					byEmail ? TestClient.newPhone() : existing.phone(), TestWorld.PASSWORD))
 				.hasStatus(HttpStatus.CONFLICT)
 				.bodyJson()
 				.extractingPath("$.code")
-				.isEqualTo("phone.taken");
+				.isEqualTo(byEmail ? "email.taken" : "phone.taken");
 		}
-		assertThat(world.browser().post("/api/v1/auth/register", register.formatted(invite, existing.phone())))
-			.hasStatus(HttpStatus.CONFLICT)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("invite.invalid");
-		assertThat(world.browser().post("/api/v1/auth/register", register.formatted(invite, TestClient.newPhone())))
-			.hasStatus(HttpStatus.CONFLICT)
-			.bodyJson()
-			.extractingPath("$.code")
-			.isEqualTo("invite.invalid");
+		for (var email : new String[] { existing.email(), TestClient.newEmail() }) {
+			assertThat(askCode(invite, email, TestClient.newPhone(), TestWorld.PASSWORD)).hasStatus(HttpStatus.CONFLICT)
+				.bodyJson()
+				.extractingPath("$.code")
+				.isEqualTo("invite.invalid");
+		}
 	}
 
 	/**
@@ -188,27 +185,27 @@ class LoginProtectionTests {
 	 */
 	@Test
 	void passwordLongerThan72BytesIsRefusedAndNeverMatches() {
-		var invite = staff.invite(staff.create(Role.MANAGER, Sex.MALE, TestClient.newPhone(), TestWorld.PASSWORD).id());
-		var register = """
-				{"inviteCode":"%s","phone":"%s","password":"%s","forRelative":false,"adult":true,"notMarried":true,"consents":["PROFILE"]}""";
+		var invite = world.invite();
+		var email = TestClient.newEmail();
 		var phone = TestClient.newPhone();
 
 		// 73 латинские буквы — слишком длинно по числу знаков
-		assertThat(world.browser().post("/api/v1/auth/register", register.formatted(invite, phone, "a".repeat(73))))
-			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+		assertThat(askCode(invite, email, phone, "a".repeat(73))).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
 		// 40 русских букв — это 80 байт: по числу знаков проходит, по байтам нет
-		assertThat(world.browser().post("/api/v1/auth/register", register.formatted(invite, phone, "я".repeat(40))))
-			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+		assertThat(askCode(invite, email, phone, "я".repeat(40))).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
 			.bodyJson()
 			.extractingPath("$.code")
 			.isEqualTo("password.too_long");
+		assertThat(mailbox.count(email)).isZero();
 
 		// Ровно 72 знака — можно; тот же пароль с лишним знаком в конце не подходит
 		var longest = "b".repeat(72);
-		assertThat(world.browser().post("/api/v1/auth/register", register.formatted(invite, phone, longest)))
+		assertThat(askCode(invite, email, phone, longest)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(world.browser().post("/api/v1/auth/register",
+				TestWorld.registerJson(invite, email, phone, longest, false, mailbox.code(email))))
 			.hasStatus(HttpStatus.CREATED);
-		assertThat(world.browser().post("/api/v1/auth/login", login(phone, longest + "x"))).hasStatus(HttpStatus.UNAUTHORIZED);
-		assertThat(world.browser().post("/api/v1/auth/login", login(phone, longest))).hasStatusOk();
+		assertThat(world.browser().post("/api/v1/auth/login", login(email, longest + "x"))).hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(world.browser().post("/api/v1/auth/login", login(email, longest))).hasStatusOk();
 	}
 
 	/** Готового пользователя «user» с паролем в журнале (подарок Spring Boot) в приложении нет. */
@@ -217,8 +214,12 @@ class LoginProtectionTests {
 		assertThat(context.getBeansOfType(UserDetailsService.class)).isEmpty();
 	}
 
-	private static String login(String phone, String password) {
-		return "{\"phone\":\"%s\",\"password\":\"%s\"}".formatted(phone, password);
+	private MvcTestResult askCode(String invite, String email, String phone, String password) {
+		return world.browser().post("/api/v1/auth/register/code", TestWorld.registerJson(invite, email, phone, password, false, null));
+	}
+
+	private static String login(String email, String password) {
+		return TestWorld.loginJson(email, password);
 	}
 
 }

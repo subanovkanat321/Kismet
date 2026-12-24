@@ -4,6 +4,9 @@ kismet:
     data-key: dGVzdC1kYXRhLWtleS0zMi1ieXRlcy1sb25nLTAwMDA=
     index-key: dGVzdC1pbmRleC1rZXktMzItYnl0ZXMtbG9uZy0wMDA=
 
+# Писем тесты не отправляют: вместо почтового сервера — ящик в памяти (TestMailbox)
+kismet.mail.from: Kismet <no-reply@kismet.test>
+
 kismet.matching.min-profiles-per-sex: 1
 # Мало, чтобы тесты проходили путь «сохранённые лучшие кончились — считаем заново»
 kismet.matching.kept-per-profile: 6

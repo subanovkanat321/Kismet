@@ -42,7 +42,7 @@ class AccountDeletionTests {
 		// Вход закрыт, войти заново нельзя
 		assertThat(woman.browser().get("/api/v1/profiles")).hasStatus(HttpStatus.UNAUTHORIZED);
 		assertThat(world.browser()
-			.post("/api/v1/auth/login", "{\"phone\":\"" + woman.phone() + "\",\"password\":\"" + TestWorld.PASSWORD + "\"}"))
+			.post("/api/v1/auth/login", TestWorld.loginJson(woman.email(), TestWorld.PASSWORD)))
 			.hasStatus(HttpStatus.UNAUTHORIZED);
 		// Анкета, ответы теста, фото и сообщения стёрты
 		assertThat(count("select count(*) from profiles where id = :id", profileId)).isZero();
@@ -50,17 +50,18 @@ class AccountDeletionTests {
 		assertThat(count("select count(*) from photos where profile_id = :id", profileId)).isZero();
 		assertThat(count("select count(*) from notifications where user_id = :id", woman.userId())).isZero();
 		assertThat(count("select count(*) from consents where user_id = :id and withdrawn_at is null", woman.userId())).isZero();
-		// В строке аккаунта нет ни телефона, ни пароля
-		assertThat(jdbc.sql("select phone_sealed || '|' || password_hash || '|' || status from users where id = :id")
-			.param("id", woman.userId())
-			.query(String.class)
-			.single()).isEqualTo("||DELETED");
+		// В строке аккаунта нет ни почты, ни телефона, ни пароля
+		assertThat(jdbc.sql("""
+				select coalesce(email_sealed, '') || '|' || coalesce(encode(email_index, 'hex'), '') || '|'
+				    || coalesce(phone_sealed, '') || '|' || coalesce(encode(phone_index, 'hex'), '') || '|'
+				    || password_hash || '|' || status
+				from users where id = :id""").param("id", woman.userId()).query(String.class).single()).isEqualTo("|||||DELETED");
 		// У него осталась только закрытая пара, без её имени
 		var pairs = man.browser().get("/api/v1/pairs");
 		assertThat(pairs).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
 		assertThat(TestWorld.body(pairs)).doesNotContain("Айжана");
-		// Номер телефона снова свободен
-		assertThat(world.participant(woman.phone()).userId()).isNotEqualTo(woman.userId());
+		// Почта и номер телефона снова свободны
+		assertThat(world.participant(woman.phone(), woman.email()).userId()).isNotEqualTo(woman.userId());
 	}
 
 	@Test

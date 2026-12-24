@@ -29,13 +29,12 @@ class InviteRepository {
 		return code;
 	}
 
-	/** Сколько раз по одному коду можно попытаться зарегистрировать уже занятый номер. */
+	/** Сколько раз по одному коду можно попытаться зарегистрировать уже занятую почту или номер. */
 	static final int MAX_FAILED = 5;
 
-	/**
-	 * Действует ли код: есть, не использован, не просрочен, не исчерпал попытки. Строка блокируется
-	 * до конца транзакции — вторая регистрация по тому же коду подождёт и увидит его уже занятым.
-	 */
+	/** Сколько писем с кодом подтверждения можно отправить по одному приглашению. */
+	static final int MAX_CODES = 10;
+
 	/** Действует ли код прямо сейчас. Ничего не блокирует: окончательная проверка — {@link #lockUsable}. */
 	boolean usable(String code, OffsetDateTime now) {
 		return jdbc.sql("""
@@ -48,6 +47,10 @@ class InviteRepository {
 			.single();
 	}
 
+	/**
+	 * Действует ли код: есть, не использован, не просрочен, не исчерпал попытки. Строка блокируется
+	 * до конца транзакции — вторая регистрация по тому же коду подождёт и увидит его уже занятым.
+	 */
 	boolean lockUsable(String code, OffsetDateTime now) {
 		return !jdbc.sql("""
 				select code from invites
@@ -68,20 +71,42 @@ class InviteRepository {
 			.update();
 	}
 
-	/** По коду пытались зарегистрировать уже занятый номер. */
+	/** По коду пытались зарегистрировать уже занятую почту или номер. */
 	void countFailure(String code) {
 		jdbc.sql("update invites set failed_attempts = failed_attempts + 1 where code = :code and used_at is null")
 			.param("code", code)
 			.update();
 	}
 
+	/**
+	 * По приглашению уходит ещё одно письмо с кодом. Счёт и проверка — одной командой: десять запросов
+	 * сразу не отправят двадцать писем.
+	 *
+	 * @return {@code false} — письма по этому приглашению кончились
+	 */
+	boolean countCode(String code) {
+		return jdbc.sql("update invites set codes_sent = codes_sent + 1 where code = :code and used_at is null and codes_sent < :max")
+			.param("code", code)
+			.param("max", MAX_CODES)
+			.update() == 1;
+	}
+
+	/** Письмо не ушло: в счёт оно не идёт. */
+	void uncountCode(String code) {
+		jdbc.sql("update invites set codes_sent = codes_sent - 1 where code = :code and codes_sent > 0")
+			.param("code", code)
+			.update();
+	}
+
 	List<Invite> createdBy(long userId) {
-		// Код, исчерпавший попытки, для менеджера — тоже «использован»: человеку нужно выдать новый
+		// Код, исчерпавший попытки или письма, для менеджера — тоже «использован»: человеку нужно выдать новый
 		return jdbc.sql("""
-				select code, created_at, expires_at, used_at is not null or failed_attempts >= :max from invites
-				where created_by = :by order by created_at desc limit 200""")
+				select code, created_at, expires_at,
+				       used_at is not null or failed_attempts >= :max or codes_sent >= :maxCodes
+				from invites where created_by = :by order by created_at desc limit 200""")
 			.param("by", userId)
 			.param("max", MAX_FAILED)
+			.param("maxCodes", MAX_CODES)
 			.query((rs, n) -> new Invite(rs.getString(1), rs.getObject(2, OffsetDateTime.class),
 					rs.getObject(3, OffsetDateTime.class), rs.getBoolean(4)))
 			.list();

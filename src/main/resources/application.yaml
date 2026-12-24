@@ -37,6 +37,20 @@ spring:
       # файл раньше отсекает nginx (deploy/nginx, 12 МБ) — эти числа не должны быть меньше его лимита
       max-file-size: 12MB
       max-request-size: 13MB
+  mail:
+    # Почтовый сервер (SMTP) для писем с кодом: подтверждение почты при регистрации и смена
+    # забытого пароля. Адрес, логин и пароль — только из окружения. Пусто — письма не уходят
+    host: ${KISMET_SMTP_HOST:}
+    port: ${KISMET_SMTP_PORT:587}
+    username: ${KISMET_SMTP_USERNAME:}
+    password: ${KISMET_SMTP_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      # Письмо уходит прямо в запросе человека. Зависший почтовый сервер не должен держать запрос
+      # дольше пяти секунд на каждом шаге: соединение, ответ, отправка
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   session:
     # Сколько живёт вход без действий
     timeout: 14d
@@ -51,14 +65,21 @@ kismet:
   erasure-journal: ${KISMET_ERASURE_JOURNAL:}
   crypto:
     # Ключи только из окружения: 32 случайных байта в base64 (openssl rand -base64 32).
-    # data-key шифрует телефон и чувствительные ответы, index-key — отпечаток телефона для поиска.
+    # data-key шифрует почту, телефон и чувствительные ответы, index-key — отпечатки почты и телефона
+    # для поиска и отпечатки кодов из писем.
     # Пусто — приложение не запустится. Потерян ключ — данные не расшифровать: копию хранить отдельно
     data-key: ${KISMET_DATA_KEY:}
     index-key: ${KISMET_INDEX_KEY:}
   chief:
     # Первый главный менеджер создаётся при старте, если его ещё нет (только из окружения)
-    phone: ${KISMET_CHIEF_PHONE:}
+    email: ${KISMET_CHIEF_EMAIL:}
     password: ${KISMET_CHIEF_PASSWORD:}
+  mail:
+    # От кого письма, например: Kismet <no-reply@example.kg>. Адрес должен принадлежать ящику или
+    # домену, с которого почтовый сервер разрешает отправлять
+    from: ${KISMET_MAIL_FROM:}
+    # true — без настроенной почты приложение не запустится (так на сервере, application-prod.yaml)
+    required: false
   invites:
     valid-for: 30d
   # Сроки и время в панели менеджера — по Бишкеку, хотя сервер живёт в UTC
@@ -70,6 +91,11 @@ management:
     web:
       exposure:
         include: health
+  health:
+    mail:
+      # Почтовый сервер в «здоровье» приложения не входит: если он недоступен, сайт всё равно
+      # работает, не приходят только письма с кодом
+      enabled: false
   endpoint:
     health:
       probes:

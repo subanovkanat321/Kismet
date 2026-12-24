@@ -20,6 +20,8 @@ public class TestClient {
 
 	private static final AtomicLong PHONES = new AtomicLong(700_100_000L);
 
+	private static final AtomicLong EMAILS = new AtomicLong();
+
 	private final MockMvcTester mvc;
 
 	// Потокобезопасная: в тестах на одновременные запросы один «браузер» работает из нескольких потоков
@@ -32,6 +34,11 @@ public class TestClient {
 	/** Новый номер телефона, которого в базе ещё нет. */
 	public static String newPhone() {
 		return "+996" + PHONES.incrementAndGet();
+	}
+
+	/** Новый адрес почты, которого в базе ещё нет. */
+	public static String newEmail() {
+		return "person" + EMAILS.incrementAndGet() + "@kismet.test";
 	}
 
 	public MvcTestResult get(String uri, Object... vars) {

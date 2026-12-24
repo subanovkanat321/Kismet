@@ -1,5 +1,6 @@
 # Профиль local — разработка на ноутбуке. Включается сам при ./mvnw spring-boot:run.
 # База — Postgres 18 из compose.yaml: Spring Boot запускает контейнер при старте приложения.
+# Почта — Mailpit оттуда же: письма никуда не уходят, их видно на http://localhost:8025.
 # Подключиться из DBeaver / IntelliJ: localhost:5432, база kismet, логин и пароль kismet.
 # Начать с чистой базы: docker compose down -v
 
@@ -8,6 +9,9 @@ spring:
     compose:
       # Не останавливать базу вместе с приложением
       lifecycle-management: start-only
+  mail:
+    host: ${KISMET_SMTP_HOST:localhost}
+    port: ${KISMET_SMTP_PORT:1025}
 
 logging:
   level:
@@ -19,6 +23,8 @@ kismet:
     data-key: ${KISMET_DATA_KEY:bG9jYWwtZGV2LWRhdGEta2V5LTMyLWJ5dGVzLWxvbmc=}
     index-key: ${KISMET_INDEX_KEY:bG9jYWwtZGV2LWluZGV4LWtleS0zMi1ieXRlcy1sbmc=}
   chief:
-    # Вход в локальную панель: +996700000001 / local-password
-    phone: ${KISMET_CHIEF_PHONE:+996700000001}
+    # Вход в локальную панель: chief@kismet.local / local-password
+    email: ${KISMET_CHIEF_EMAIL:chief@kismet.local}
     password: ${KISMET_CHIEF_PASSWORD:local-password}
+  mail:
+    from: ${KISMET_MAIL_FROM:Kismet <no-reply@kismet.local>}
