@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import kg.kismet.matching.MatchCard;
 import kg.kismet.matching.MatchCard.Topic;
@@ -26,7 +25,9 @@ import kg.kismet.questionnaire.Section;
  * на выходе — подходит ли пара и на сколько процентов. Ни базы, ни сети, ни времени.
  * <p>
  * Три шага: жёсткий фильтр → процент с двух сторон → красные предупреждения.
- * Изменили правило или вес — увеличьте {@link #VERSION}: проценты пересчитаются.
+ * Изменили правило или вес — увеличьте {@link #VERSION}: номер записывается рядом с каждым
+ * сохранённым процентом, и по нему видно, по каким правилам тот посчитан. Сами проценты обновит
+ * ночной пересчёт: он каждую ночь считает всё заново.
  */
 public final class MatchRules {
 
@@ -60,8 +61,7 @@ public final class MatchRules {
 	public record Side(ProfileDraft profile, int age, Map<Long, Answer> answers) {
 	}
 
-	/** @param forA насколько Б подходит А (0–100); {@code forB} — наоборот */
-	public record Result(int percent, double forA, double forB, MatchCard card) {
+	public record Result(int percent, MatchCard card) {
 	}
 
 	// ───────────── Шаг 1. Жёсткий фильтр ─────────────
@@ -119,7 +119,7 @@ public final class MatchRules {
 		double forA = total(sections(itemsA));
 		double forB = total(sections(itemsB));
 		var flags = redFlags(a, b, itemsA, itemsB);
-		return new Result(combine(forA, forB, flags.size()), forA, forB, card(itemsA, itemsB, flags, forA, forB));
+		return new Result(combine(forA, forB, flags.size()), card(itemsA, itemsB, flags, forA, forB));
 	}
 
 	/** Итог: корень из произведения двух процентов минус 5 за каждое красное предупреждение (не больше трёх). */
@@ -308,10 +308,6 @@ public final class MatchRules {
 		return active.stream()
 			.filter(question -> question.core() || answerCounts.getOrDefault(question.id(), 0) >= minAnswers)
 			.toList();
-	}
-
-	static Set<String> sectionNames() {
-		return WEIGHTS.keySet();
 	}
 
 }

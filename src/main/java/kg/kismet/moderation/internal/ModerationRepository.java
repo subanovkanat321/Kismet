@@ -3,6 +3,7 @@ package kg.kismet.moderation.internal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Repository;
 
 import kg.kismet.moderation.internal.Ladder.Kind;
 import kg.kismet.moderation.internal.Ladder.Reason;
+import kg.kismet.shared.SqlArray;
 
 /**
  * Блокировки, жалобы и меры хранятся по аккаунту (user_id), а не по номеру анкеты: человек может
@@ -167,6 +169,17 @@ class ModerationRepository {
 		return jdbc.sql("select * from penalties where user_id = :user order by id desc").param("user", userId).query(ModerationRepository::penalty).list();
 	}
 
+	/** Меры нескольких людей одним запросом; у каждого человека — от новых к старым. */
+	List<Penalty> findPenaltiesOfUsers(Collection<Long> userIds) {
+		if (userIds.isEmpty()) {
+			return List.of();
+		}
+		return jdbc.sql("select * from penalties where user_id = any(cast(:users as bigint[])) order by id desc")
+			.param("users", SqlArray.of(userIds))
+			.query(ModerationRepository::penalty)
+			.list();
+	}
+
 	List<Penalty> findAppeals() {
 		return jdbc.sql("select * from penalties where appeal_status = 'PENDING' order by appeal_at").query(ModerationRepository::penalty).list();
 	}
@@ -213,10 +226,19 @@ class ModerationRepository {
 			.single();
 	}
 
-	Set<Long> suspendedUsers(OffsetDateTime now) {
+	/** У кого из этих людей сейчас действует ограничение или закрыт аккаунт. */
+	Set<Long> suspendedAmong(Collection<Long> userIds, OffsetDateTime now) {
+		if (userIds.isEmpty()) {
+			return Set.of();
+		}
 		return new HashSet<>(jdbc.sql("""
-				select user_id from penalties where appeal_status is distinct from 'CANCELLED'
-				  and (kind = 'BAN' or (kind = 'RESTRICTION' and until > :now))""").param("now", now).query(Long.class).list());
+				select user_id from penalties
+				where user_id = any(cast(:users as bigint[])) and appeal_status is distinct from 'CANCELLED'
+				  and (kind = 'BAN' or (kind = 'RESTRICTION' and until > :now))""")
+			.param("users", SqlArray.of(userIds))
+			.param("now", now)
+			.query(Long.class)
+			.list());
 	}
 
 	/**

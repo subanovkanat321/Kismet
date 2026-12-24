@@ -112,6 +112,8 @@ public class Matching {
 		var first = new HashSet<Long>();
 		filters.forEach(filter -> first.addAll(filter.prioritizedFor(profileId)));
 		first.removeAll(excluded);
+		// Ответил «интересно», а потом получил ограничение — вне очереди он уже не идёт
+		first.removeAll(withheldAmong(first));
 		var stored = stored(profileId, excluded);
 		var result = new ArrayList<Candidate>();
 		for (long id : first) {
@@ -146,7 +148,20 @@ public class Matching {
 	}
 
 	private List<Candidate> usable(long profileId, Set<Long> excluded) {
-		return scores.listFor(profileId).stream().filter(candidate -> !excluded.contains(candidate.profileId())).toList();
+		var stored = scores.listFor(profileId).stream().filter(candidate -> !excluded.contains(candidate.profileId())).toList();
+		// Список считали ночью, а ограничение человек мог получить днём
+		var withheld = withheldAmong(stored.stream().map(Candidate::profileId).toList());
+		return withheld.isEmpty() ? stored : stored.stream().filter(candidate -> !withheld.contains(candidate.profileId())).toList();
+	}
+
+	/** Кого из этих анкет сейчас никому не предлагают. */
+	private Set<Long> withheldAmong(Collection<Long> profileIds) {
+		if (profileIds.isEmpty()) {
+			return Set.of();
+		}
+		var withheld = new HashSet<Long>();
+		filters.forEach(filter -> withheld.addAll(filter.withheldAmong(profileIds)));
+		return withheld;
 	}
 
 	private Set<Long> excludedFor(long profileId) {
@@ -211,7 +226,7 @@ public class Matching {
 			return;
 		}
 		var run = new Run();
-		compare(profileId, me.get(), run);
+		compare(profileId, me.get(), run, withheldAmong(List.of(profileId)).isEmpty());
 		// В чужие списки анкета попадает, только если проходит в лучшие (ScoreStore#merge)
 		scores.merge(run.rows(), run.startedAt);
 	}
@@ -235,7 +250,7 @@ public class Matching {
 		var run = new Run();
 		// Пары «парень — девушка» считаются со стороны парней: обе строки пары получаются за один проход
 		for (long man : run.visible(Sex.MALE)) {
-			side(man).ifPresent(me -> compare(man, me, run));
+			side(man).ifPresent(me -> compare(man, me, run, !run.withheld(Sex.MALE).contains(man)));
 		}
 		var rows = run.rows();
 		scores.replaceAll(rows, run.startedAt);
@@ -257,14 +272,19 @@ public class Matching {
 	/**
 	 * Сравнить анкету со всеми анкетами другого пола. Результат каждой пары идёт в два списка: её
 	 * собственный и список того, с кем сравнили.
+	 *
+	 * @param offered саму анкету сейчас предлагают другим; нет (у владельца действует мера) — в чужие
+	 * списки она не идёт. Вернётся она туда с ночным пересчётом после конца меры
 	 */
-	private void compare(long profileId, Side me, Run run) {
-		// Тех, кому уже ответили, не храним: иначе они занимали бы места в списке лучших, и после
-		// полусотни ответов новых кандидатов человек бы не увидел
+	private void compare(long profileId, Side me, Run run, boolean offered) {
+		// Тех, кому уже ответили, и тех, кого сейчас никому не предлагают, не храним: иначе они
+		// занимали бы места в списке лучших, и новых кандидатов человек бы не увидел
 		var excluded = excludedFor(profileId);
+		var opposite = me.profile().sex().opposite();
+		excluded.addAll(run.withheld(opposite));
 		var hiddenFrom = new HashSet<Long>();
 		filters.forEach(filter -> hiddenFrom.addAll(filter.hiddenFrom(profileId)));
-		for (long otherId : run.visible(me.profile().sex().opposite())) {
+		for (long otherId : run.visible(opposite)) {
 			var other = run.side(otherId);
 			if (other.isEmpty() || MatchRules.rejected(me, other.get()).isPresent()) {
 				continue;
@@ -274,7 +294,7 @@ public class Matching {
 			if (!excluded.contains(otherId)) {
 				run.offer(new ScoreStore.Row(profileId, otherId, result.percent(), flags));
 			}
-			if (!hiddenFrom.contains(otherId)) {
+			if (offered && !hiddenFrom.contains(otherId)) {
 				run.offer(new ScoreStore.Row(otherId, profileId, result.percent(), flags));
 			}
 		}
@@ -289,6 +309,8 @@ public class Matching {
 
 		private final Map<Sex, List<Long>> visible = new EnumMap<>(Sex.class);
 
+		private final Map<Sex, Set<Long>> withheld = new EnumMap<>(Sex.class);
+
 		private final Map<Long, Optional<Side>> sides = new HashMap<>();
 
 		private final Map<Long, Best> lists = new HashMap<>();
@@ -296,6 +318,11 @@ public class Matching {
 		/** Одобренные и не скрытые анкеты этого пола. */
 		List<Long> visible(Sex sex) {
 			return visible.computeIfAbsent(sex, profiles::approvedVisible);
+		}
+
+		/** Анкеты этого пола, которые сейчас никому не предлагают. Один запрос на весь пересчёт. */
+		Set<Long> withheld(Sex sex) {
+			return withheld.computeIfAbsent(sex, key -> withheldAmong(visible(key)));
 		}
 
 		/** Анкета и ответы того, с кем сравнивают. */

@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.Period;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -236,7 +235,6 @@ class ProfileService {
 		}
 	}
 
-	/** Отправить на проверку может только сам человек: родственник анкету не публикует. */
 	/**
 	 * Чего не хватает, чтобы отправить анкету на проверку: пустые поля, тест, фото, селфи.
 	 * Ничего не меняет — по этому списку кабинет показывает человеку, что делать дальше.
@@ -255,6 +253,7 @@ class ProfileService {
 		return errors;
 	}
 
+	/** Отправить на проверку может только сам человек: родственник анкету не публикует. */
 	@Transactional
 	View submit(CurrentUser user, long profileId) {
 		if (access(user, profileId) != Access.OWNER) {
@@ -347,10 +346,6 @@ class ProfileService {
 		var problem = ApiProblem.of(HttpStatus.UNPROCESSABLE_CONTENT, code);
 		problem.setProperty(ApiProblem.ERRORS, errors);
 		return new org.springframework.web.ErrorResponseException(HttpStatus.UNPROCESSABLE_CONTENT, problem, null);
-	}
-
-	static int age(LocalDate birthDate, LocalDate today) {
-		return Period.between(birthDate, today).getYears();
 	}
 
 }

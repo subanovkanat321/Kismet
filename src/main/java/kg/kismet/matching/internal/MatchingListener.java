@@ -1,6 +1,7 @@
 package kg.kismet.matching.internal;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.context.event.EventListener;
 import org.springframework.modulith.events.ApplicationModuleListener;
@@ -27,6 +28,8 @@ class MatchingListener {
 	private final ScoreStore scores;
 
 	private final MatchingEdits edits;
+
+	private final AtomicBoolean fullRunning = new AtomicBoolean();
 
 	MatchingListener(Matching matching, ScoreStore scores, MatchingEdits edits) {
 		this.edits = edits;
@@ -61,7 +64,7 @@ class MatchingListener {
 	 */
 	@Scheduled(cron = "0 30 3 * * *", zone = "${kismet.time-zone}")
 	void nightly() {
-		matching.recomputeAll();
+		full();
 	}
 
 	/**
@@ -71,7 +74,24 @@ class MatchingListener {
 	@Scheduled(fixedDelay = 3_600_000, initialDelay = 300_000)
 	void catchUp() {
 		if (edits.waitingLongerThan(Duration.ofHours(24))) {
+			full();
+		}
+	}
+
+	/**
+	 * Полный пересчёт — не больше одного за раз. Задачи по расписанию идут в нескольких потоках, и
+	 * ежечасная проверка может сработать, пока идёт ночной пересчёт. Без этой отметки она встала бы
+	 * в очередь за ним и сразу после него пересчитала бы всё второй раз.
+	 */
+	private void full() {
+		if (!fullRunning.compareAndSet(false, true)) {
+			return;
+		}
+		try {
 			matching.recomputeAll();
+		}
+		finally {
+			fullRunning.set(false);
 		}
 	}
 

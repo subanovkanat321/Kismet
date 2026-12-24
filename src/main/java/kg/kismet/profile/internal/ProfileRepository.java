@@ -34,6 +34,7 @@ import kg.kismet.profile.ReligionLevel;
 import kg.kismet.profile.WorkField;
 import kg.kismet.shared.DataProtection;
 import kg.kismet.shared.Sex;
+import kg.kismet.shared.SqlArray;
 
 @Repository
 public class ProfileRepository {
@@ -78,6 +79,16 @@ public class ProfileRepository {
 
 	public Optional<Summary> findSummary(long id) {
 		return jdbc.sql("select " + SUMMARY + " from profiles where id = :id").param("id", id).query(ProfileRepository::summary).optional();
+	}
+
+	/** Сводки сразу нескольких анкет, по номеру анкеты. Один запрос на любой по длине список. */
+	public Map<Long, Summary> findSummaries(Collection<Long> ids) {
+		return jdbc.sql("select " + SUMMARY + " from profiles where id = any(cast(:ids as bigint[]))")
+			.param("ids", SqlArray.of(ids))
+			.query(ProfileRepository::summary)
+			.list()
+			.stream()
+			.collect(Collectors.toMap(Summary::id, summary -> summary));
 	}
 
 	public Optional<Summary> findByOwner(long userId) {

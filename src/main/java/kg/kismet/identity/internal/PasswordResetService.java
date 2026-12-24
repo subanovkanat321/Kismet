@@ -1,6 +1,5 @@
 package kg.kismet.identity.internal;
 
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -36,10 +35,6 @@ class PasswordResetService {
 	static final Duration VALID_FOR = Duration.ofHours(24);
 
 	static final int MAX_ATTEMPTS = 5;
-
-	private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-	private static final SecureRandom RANDOM = new SecureRandom();
 
 	private final JdbcClient jdbc;
 
@@ -92,13 +87,10 @@ class PasswordResetService {
 			.filter(row -> manager.role() == Role.CHIEF_MANAGER
 					|| scopes.stream().anyMatch(scope -> scope.covers(manager, row.id())))
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "user.not_found"));
-		var code = new StringBuilder();
-		for (int i = 0; i < 8; i++) {
-			code.append(ALPHABET.charAt(RANDOM.nextInt(ALPHABET.length())));
-		}
+		var code = Codes.random(8);
 		var expires = OffsetDateTime.now(clock).plus(VALID_FOR);
 		// Хеш считается до транзакции: это десятая доля секунды работы процессора, база в это время не нужна
-		var hash = encoder.encode(code.toString());
+		var hash = encoder.encode(code);
 		transactions.executeWithoutResult(tx -> {
 			jdbc.sql("""
 					insert into password_resets (user_id, code_hash, expires_at) values (:user, :hash, :expires)
@@ -109,7 +101,7 @@ class PasswordResetService {
 				.update();
 			audit.record(manager.id(), "password.reset_issued", "user", user.id());
 		});
-		return new Issued(code.toString(), expires);
+		return new Issued(code, expires);
 	}
 
 	/**

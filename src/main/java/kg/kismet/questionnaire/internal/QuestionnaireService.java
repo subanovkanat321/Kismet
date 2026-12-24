@@ -154,7 +154,6 @@ class QuestionnaireService implements SubmissionRequirement {
 		}
 		repository.saveAnswer(profileId, question, value, importance, OffsetDateTime.now(clock));
 		// Ответ мог скрыть зависимые вопросы (например, 5–7): их прежние ответы больше не нужны
-		answers.put(questionId, new Answer(questionId, value, importance));
 		var hidden = questions.stream()
 			.filter(dependent -> dependent.dependsOn() != null && dependent.dependsOn() == questionId)
 			.filter(dependent -> !dependent.dependsOnValues().contains(value))

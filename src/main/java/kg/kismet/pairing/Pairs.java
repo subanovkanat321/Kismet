@@ -19,10 +19,6 @@ public class Pairs {
 		this.repository = repository;
 	}
 
-	public boolean openBetween(long profileA, long profileB) {
-		return repository.findBetween(profileA, profileB).filter(pair -> pair.stage().open()).isPresent();
-	}
-
 	/**
 	 * Анкета выходит из знакомств (закрытие аккаунта): её живые пары закрываются, ждущие интересы
 	 * снимаются. Второй стороне причина не называется.

@@ -101,12 +101,19 @@ public class MatchingEdits {
 	/**
 	 * Ночной пересчёт прошёл: изменения, начатые не позже его начала, учтены, люди снова видят
 	 * кандидатов. Начатые уже во время пересчёта ждут следующей ночи.
+	 * <p>
+	 * Заодно стираются учтённые дни изменений старше {@link #PERIOD}: лимит считает только дни внутри
+	 * периода, так что эти строки уже ни на что не влияют, а таблица иначе только росла бы.
 	 */
 	@Transactional
 	public void applied(OffsetDateTime recomputeStartedAt) {
+		var now = OffsetDateTime.now(clock);
 		jdbc.sql("update matching_changes set applied_at = :now where applied_at is null and started_at <= :before")
-			.param("now", OffsetDateTime.now(clock))
+			.param("now", now)
 			.param("before", recomputeStartedAt)
+			.update();
+		jdbc.sql("delete from matching_changes where applied_at is not null and started_at <= :old")
+			.param("old", now.minus(PERIOD))
 			.update();
 	}
 

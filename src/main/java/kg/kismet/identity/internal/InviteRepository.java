@@ -1,6 +1,5 @@
 package kg.kismet.identity.internal;
 
-import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -13,11 +12,6 @@ class InviteRepository {
 	record Invite(String code, OffsetDateTime createdAt, OffsetDateTime expiresAt, boolean used) {
 	}
 
-	/** Без похожих знаков (0/O, 1/I/L): код диктуют по телефону. */
-	private static final String ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-
-	private static final SecureRandom RANDOM = new SecureRandom();
-
 	private final JdbcClient jdbc;
 
 	InviteRepository(JdbcClient jdbc) {
@@ -25,17 +19,14 @@ class InviteRepository {
 	}
 
 	String create(long createdBy, OffsetDateTime now, OffsetDateTime expiresAt) {
-		var code = new StringBuilder();
-		for (int i = 0; i < 8; i++) {
-			code.append(ALPHABET.charAt(RANDOM.nextInt(ALPHABET.length())));
-		}
+		var code = Codes.random(8);
 		jdbc.sql("insert into invites (code, created_by, created_at, expires_at) values (:code, :by, :now, :expires)")
-			.param("code", code.toString())
+			.param("code", code)
 			.param("by", createdBy)
 			.param("now", now)
 			.param("expires", expiresAt)
 			.update();
-		return code.toString();
+		return code;
 	}
 
 	/** Сколько раз по одному коду можно попытаться зарегистрировать уже занятый номер. */

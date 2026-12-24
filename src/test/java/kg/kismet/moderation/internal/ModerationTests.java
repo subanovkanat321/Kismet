@@ -16,6 +16,7 @@ import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import kg.kismet.IntegrationTest;
 import kg.kismet.MutableClock;
@@ -46,6 +47,49 @@ class ModerationTests {
 
 	@Autowired
 	TransactionTemplate transactions;
+
+	/**
+	 * Пока действует ограничение, человека не предлагают никому: ни из сохранённого списка, ни вне
+	 * очереди — как ответившего «интересно». Ночной пересчёт убирает его из сохранённых списков, а
+	 * после конца ограничения возвращает.
+	 */
+	@Test
+	void restrictedPersonIsOfferedToNobodyUntilRestrictionEnds() {
+		var people = world.group(1, 2);
+		Person man = people[0];
+		Person reporter = people[1];
+		Person other = people[2];
+		long manId = world.profileOf(man);
+		long otherId = world.profileOf(other);
+		// Второй девушке он ответил «интересно»: ей его показывают вне очереди
+		TestWorld.body(man.browser().post("/api/v1/candidates/" + otherId + "/interest", null));
+		assertThat(TestWorld.body(other.browser().get("/api/v1/candidates"))).contains("\"number\":" + manId + ",");
+
+		long reportId = TestWorld.number(reporter.browser().post("/api/v1/reports", "{\"profileNumber\":" + manId + ",\"reason\":\"PRESSURE\"}"), "id");
+		assertThat(world.manager(Sex.FEMALE).browser().post("/api/admin/v1/reports/" + reportId + "/resolve", "{\"justified\":true}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		// Список считали до ограничения — показ проверяет его заново
+		assertThat(TestWorld.body(other.browser().get("/api/v1/candidates"))).doesNotContain("\"number\":" + manId + ",");
+		// Ночной пересчёт: в сохранённых списках его больше нет
+		matching.recomputeAll();
+		assertThat(storedRows(otherId, manId)).isZero();
+		assertThat(TestWorld.body(other.browser().get("/api/v1/candidates"))).doesNotContain("\"number\":" + manId + ",");
+
+		// Ограничение кончилось: следующей ночью он возвращается
+		clock.advance(Duration.ofDays(3).plusMinutes(1));
+		matching.recomputeAll();
+		assertThat(storedRows(otherId, manId)).isEqualTo(1);
+		assertThat(TestWorld.body(other.browser().get("/api/v1/candidates"))).contains("\"number\":" + manId + ",");
+	}
+
+	private long storedRows(long owner, long candidate) {
+		return jdbc.sql("select count(*) from match_scores where owner_profile_id = :owner and candidate_profile_id = :candidate")
+			.param("owner", owner)
+			.param("candidate", candidate)
+			.query(Long.class)
+			.single();
+	}
 
 	/** «Заблокированный человек исчезает»: пара закрыта, фото закрыты, друг другу их не предлагают. */
 	@Test
@@ -232,6 +276,22 @@ class ModerationTests {
 			.hasStatus(HttpStatus.NO_CONTENT);
 		assertThat(man.browser().get("/api/v1/penalties")).bodyJson().extractingPath("$[0].kind").isEqualTo("RESTRICTION");
 		assertThat(TestWorld.body(man.browser().get("/api/v1/penalties"))).doesNotContain("userId");
+	}
+
+	/** Жаловавшаяся удалила анкету и завела новую: её открытую жалобу по-прежнему видит менеджер девушек, и только он. */
+	@Test
+	void openReportStaysWithManagerOfReporterSexAfterReporterRecreatesProfile() {
+		var couple = world.couple();
+		Person man = couple[0];
+		Person woman = couple[1];
+		long reportId = TestWorld.number(
+				woman.browser().post("/api/v1/reports", "{\"profileNumber\":" + world.profileOf(man) + ",\"reason\":\"FAKE\"}"), "id");
+
+		world.recreateProfile(woman);
+
+		var mine = "$[?(@.report.id==" + reportId + ")]";
+		assertThat(world.manager(Sex.FEMALE).browser().get("/api/admin/v1/reports")).hasStatusOk().bodyJson().extractingPath(mine).asArray().hasSize(1);
+		assertThat(world.manager(Sex.MALE).browser().get("/api/admin/v1/reports")).hasStatusOk().bodyJson().extractingPath(mine).asArray().isEmpty();
 	}
 
 	/** Два нажатия «пожаловаться» в одну секунду дают одну жалобу, а не две и не ошибку сервера. */
@@ -422,7 +482,7 @@ class ModerationTests {
 	}
 
 	@Autowired
-	org.springframework.jdbc.core.simple.JdbcClient jdbc;
+	JdbcClient jdbc;
 
 	private long penaltyOf(long reportId) {
 		return jdbc.sql("select id from penalties where report_id = :id").param("id", reportId).query(Long.class).single();

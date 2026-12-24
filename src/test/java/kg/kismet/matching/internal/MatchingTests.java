@@ -1,17 +1,21 @@
 package kg.kismet.matching.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import kg.kismet.IntegrationTest;
@@ -50,6 +54,9 @@ class MatchingTests {
 
 	@Autowired
 	TransactionTemplate transactions;
+
+	@Autowired
+	JdbcClient jdbc;
 
 	/**
 	 * У каждой анкеты хранятся лучшие кандидаты и только они: не больше предела, и никто из оставшихся
@@ -194,6 +201,70 @@ class MatchingTests {
 		assertThat(man.browser().get("/api/v1/candidates")).bodyJson().extractingPath("$.state").isEqualTo("UPDATING");
 		clock.advance(Duration.ofHours(24).plusMinutes(1));
 		listener.catchUp();
+		assertThat(man.browser().get("/api/v1/candidates")).bodyJson().extractingPath("$.state").isEqualTo("READY");
+	}
+
+	/** Учтённый день изменений старше периода стирается: на лимит он уже не влияет. */
+	@Test
+	void oldEditDaysAreForgotten() {
+		var couple = world.couple();
+		Person man = couple[0];
+		long manId = world.profileOf(man);
+		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":4}")).hasStatus(HttpStatus.NO_CONTENT);
+		matching.recomputeAll();
+		assertThat(editDays(manId)).isEqualTo(1);
+
+		// Ещё внутри периода: день считается в лимите и остаётся
+		clock.advance(MatchingEdits.PERIOD.minusDays(1));
+		matching.recomputeAll();
+		assertThat(editDays(manId)).isEqualTo(1);
+
+		clock.advance(Duration.ofDays(1).plusMinutes(1));
+		matching.recomputeAll();
+		assertThat(editDays(manId)).isZero();
+		assertThat(man.browser().get("/api/v1/profiles/" + manId)).bodyJson().extractingPath("$.edits.left").isEqualTo(MatchingEdits.MAX_PER_PERIOD);
+	}
+
+	private long editDays(long profileId) {
+		return jdbc.sql("select count(*) from matching_changes where profile_id = :profile")
+			.param("profile", profileId)
+			.query(Long.class)
+			.single();
+	}
+
+	/**
+	 * Ежечасная проверка сработала, пока идёт ночной пересчёт: она не встаёт за ним в очередь, чтобы
+	 * сразу после него пересчитать всё второй раз, а просто пропускает этот раз.
+	 */
+	@Test
+	void hourlyCheckDoesNotQueueBehindRunningFullRecompute() throws Exception {
+		var couple = world.couple();
+		Person man = couple[0];
+		long manId = world.profileOf(man);
+		// Изменение ждёт пересчёта дольше суток — ежечасная проверка захочет запустить пересчёт
+		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":4}")).hasStatus(HttpStatus.NO_CONTENT);
+		clock.advance(Duration.ofHours(25));
+
+		var pool = Executors.newFixedThreadPool(2);
+		try {
+			var nightly = new AtomicReference<Future<?>>();
+			transactions.executeWithoutResult(tx -> {
+				// Держим блокировку пересчётов: ночной пересчёт начался и ждёт её, то есть «идёт»
+				locks.acquire("matching:recompute");
+				nightly.set(pool.submit(listener::nightly));
+				assertThatThrownBy(() -> nightly.get().get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+
+				var hourly = pool.submit(listener::catchUp);
+
+				// Проверка вернулась сразу, хотя блокировка всё ещё занята: в очередь она не встала
+				assertThatCode(() -> hourly.get(5, TimeUnit.SECONDS)).doesNotThrowAnyException();
+			});
+			nightly.get().get(30, TimeUnit.SECONDS);
+		}
+		finally {
+			pool.shutdownNow();
+		}
+		// Ночной пересчёт дошёл до конца: изменение учтено
 		assertThat(man.browser().get("/api/v1/candidates")).bodyJson().extractingPath("$.state").isEqualTo("READY");
 	}
 

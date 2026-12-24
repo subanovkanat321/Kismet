@@ -117,6 +117,11 @@ public class Profiles {
 		return profiles.findSummary(profileId);
 	}
 
+	/** Сводки нескольких анкет сразу, по номеру анкеты (удалённых в ответе нет). Один запрос на весь список. */
+	public Map<Long, Summary> summaries(Collection<Long> profileIds) {
+		return profileIds.isEmpty() ? Map.of() : profiles.findSummaries(profileIds);
+	}
+
 	public Optional<Summary> ofOwner(long userId) {
 		return profiles.findByOwner(userId);
 	}

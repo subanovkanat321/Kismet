@@ -3,10 +3,14 @@ package kg.kismet.moderation.internal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.HashSet;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
@@ -156,28 +160,63 @@ class ModerationService implements CandidateFilter {
 
 	// ───────────── Менеджер ─────────────
 
-	/** Открытые жалобы: менеджер видит жалобы от людей своего пола, главный — все. */
+	/**
+	 * Открытые жалобы: менеджер видит жалобы от людей своего пола, главный — все.
+	 * <p>
+	 * Панель запрашивает этот список при каждом переходе между разделами, поэтому запросов здесь
+	 * постоянное число, а не «несколько на каждую жалобу»: пол жаловавшихся и прежние меры читаются
+	 * сразу для всего списка, и меры — только для жалоб, которые этот менеджер увидит.
+	 */
 	List<ReportView> openReports(CurrentUser manager) {
 		var now = OffsetDateTime.now(clock);
-		return repository.findOpenReports()
-			.stream()
-			.map(report -> view(report, now))
-			.filter(view -> manager.manages(view.reporterSex()))
+		var open = repository.findOpenReports();
+		var sexes = reporterSexes(open);
+		var mine = open.stream().filter(report -> manager.manages(sexes.get(report.id()))).toList();
+		var targets = mine.stream().map(Report::targetUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+		var penalties = repository.findPenaltiesOfUsers(targets).stream().collect(Collectors.groupingBy(Penalty::userId));
+		return mine.stream()
+			.map(report -> view(report, sexes.get(report.id()), penalties.getOrDefault(report.targetUserId(), List.of()), now))
 			.toList();
 	}
 
-	private ReportView view(Report report, OffsetDateTime now) {
-		var target = report.targetUserId();
-		var proposed = target == null ? null : Ladder.next(report.reason(), repository.countPenalties(target, report.reason()));
-		var earlier = target == null ? List.<EarlierPenalty>of()
-				: repository.findPenaltiesOfUser(target)
-					.stream()
-					.map(penalty -> new EarlierPenalty(penalty.id(), penalty.kind(), penalty.reason(), penalty.createdAt(),
-							penalty.until(), penalty.appealStatus()))
-					.toList();
+	/** @param penalties все меры того, на кого жалуются, от новых к старым */
+	private static ReportView view(Report report, Sex reporterSex, List<Penalty> penalties, OffsetDateTime now) {
+		// Ступень лестницы — по числу прежних мер за то же; отменённые по обжалованию не считаются
+		long same = penalties.stream()
+			.filter(penalty -> report.reason().name().equals(penalty.reason()) && !"CANCELLED".equals(penalty.appealStatus()))
+			.count();
+		var proposed = report.targetUserId() == null ? null : Ladder.next(report.reason(), (int) same);
+		var earlier = penalties.stream()
+			.map(penalty -> new EarlierPenalty(penalty.id(), penalty.kind(), penalty.reason(), penalty.createdAt(), penalty.until(),
+					penalty.appealStatus()))
+			.toList();
 		var item = new ReportItem(report.id(), report.reporterProfileId(), report.targetProfileId(), report.reason(),
 				report.text(), report.createdAt(), report.dueAt());
-		return new ReportView(item, reporterSex(report), now.isAfter(report.dueAt()), proposed, earlier);
+		return new ReportView(item, reporterSex, now.isAfter(report.dueAt()), proposed, earlier);
+	}
+
+	/**
+	 * Пол жаловавшихся, по номеру жалобы (пусто — человека уже нет): то же правило, что в
+	 * {@link #reporterSex}, но для всего списка сразу.
+	 */
+	private Map<Long, Sex> reporterSexes(List<Report> reports) {
+		var byProfile = profiles.summaries(reports.stream().map(Report::reporterProfileId).collect(Collectors.toSet()));
+		// Анкеты из жалобы уже нет — берём нынешнюю анкету того же человека
+		var orphans = reports.stream()
+			.filter(report -> !byProfile.containsKey(report.reporterProfileId()) && report.reporterUserId() != null)
+			.map(Report::reporterUserId)
+			.collect(Collectors.toSet());
+		var current = profiles.numbersByOwner(orphans);
+		var byCurrent = profiles.summaries(current.values());
+		var sexes = new HashMap<Long, Sex>();
+		for (var report : reports) {
+			var summary = byProfile.get(report.reporterProfileId());
+			if (summary == null && report.reporterUserId() != null) {
+				summary = byCurrent.get(current.get(report.reporterUserId()));
+			}
+			sexes.put(report.id(), summary == null ? null : summary.sex());
+		}
+		return sexes;
 	}
 
 	/** Пол того, кто жаловался: по анкете из жалобы, а если её уже нет — по нынешней анкете человека. */
@@ -287,12 +326,22 @@ class ModerationService implements CandidateFilter {
 
 	// ───────────── Правила для подбора ─────────────
 
-	/** Не предлагать тех, с кем есть блокировка в любую сторону, и тех, у кого действует мера. */
+	/** Не предлагать тех, с кем есть блокировка в любую сторону. */
 	@Override
 	public Set<Long> excludedFor(long profileId) {
-		var users = new HashSet<>(repository.suspendedUsers(OffsetDateTime.now(clock)));
-		users.addAll(blockedWith(profileId));
-		return profiles.ofOwners(users);
+		return profiles.ofOwners(blockedWith(profileId));
+	}
+
+	/** Тех, у кого действует ограничение или закрыт аккаунт, не предлагают никому. */
+	@Override
+	public Set<Long> withheldAmong(Collection<Long> profileIds) {
+		var summaries = profiles.summaries(profileIds).values();
+		var owners = summaries.stream().map(Profiles.Summary::ownerUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+		var suspended = repository.suspendedAmong(owners, OffsetDateTime.now(clock));
+		return summaries.stream()
+			.filter(summary -> suspended.contains(summary.ownerUserId()))
+			.map(Profiles.Summary::id)
+			.collect(Collectors.toSet());
 	}
 
 	/** Блокировка действует в обе стороны: заблокированным эту анкету тоже не предлагают. */

@@ -30,16 +30,34 @@ public class TestWorld {
 
 	private static final java.util.concurrent.atomic.AtomicInteger COUPLES = new java.util.concurrent.atomic.AtomicInteger();
 
+	/**
+	 * Возрасты групп. Обычные анкеты тестов ищут супруга 20–35 лет, поэтому с группами они не
+	 * пересекаются; а группы между собой — потому что каждая ищет ровно свой возраст.
+	 */
+	private static final int FIRST_GROUP_AGE = 37;
+
+	private static final int LAST_GROUP_AGE = 80;
+
+	/** Анкеты группы, которая заняла возраст в прошлый раз: возрастов 44, а групп в тестах больше. */
+	private final java.util.Map<Integer, java.util.List<Long>> groupsByAge = new java.util.HashMap<>();
+
 	private StaffFixture.Staff inviter;
 
 	private Person chief;
 
 	private final java.time.Clock clock;
 
-	TestWorld(MockMvcTester mvc, StaffFixture staff, java.time.Clock clock) {
+	private final kg.kismet.profile.Profiles profiles;
+
+	private final kg.kismet.matching.Matching matching;
+
+	TestWorld(MockMvcTester mvc, StaffFixture staff, java.time.Clock clock, kg.kismet.profile.Profiles profiles,
+			kg.kismet.matching.Matching matching) {
 		this.clock = clock;
 		this.mvc = mvc;
 		this.staff = staff;
+		this.profiles = profiles;
+		this.matching = matching;
 	}
 
 	public TestClient browser() {
@@ -137,7 +155,10 @@ public class TestWorld {
 	 * видит девушек — всех, если их не больше пяти, иначе пятерых.
 	 */
 	public Person[] group(int men, int[] answers) {
-		int age = 36 + COUPLES.incrementAndGet();
+		int age = FIRST_GROUP_AGE + COUPLES.getAndIncrement() % (LAST_GROUP_AGE - FIRST_GROUP_AGE + 1);
+		// Возрасты идут по кругу. Группу давно завершённого теста, занимавшую этот возраст, убираем
+		// из подбора: иначе новой группе «подошли» бы и её люди
+		retire(groupsByAge.remove(age));
 		// День рождения считаем от «сегодня» теста: часы в тестах переводят вперёд, а возраст должен совпасть
 		var birthDate = java.time.LocalDate.now(clock).minusYears(age).minusDays(40);
 		var people = new Person[answers.length];
@@ -155,7 +176,19 @@ public class TestWorld {
 				}
 			}
 		});
+		groupsByAge.put(age, java.util.Arrays.stream(people).map(this::profileOf).toList());
 		return people;
+	}
+
+	/** Скрыть анкеты из подбора и стереть их из чужих списков кандидатов. Удалённым анкетам это не вредит. */
+	private void retire(java.util.List<Long> profileIds) {
+		if (profileIds == null) {
+			return;
+		}
+		for (long profileId : profileIds) {
+			profiles.setHidden(profileId, true);
+			matching.recompute(profileId);
+		}
 	}
 
 	/**

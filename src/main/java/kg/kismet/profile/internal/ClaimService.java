@@ -103,7 +103,7 @@ class ClaimService {
 
 	/** Человек принимает анкету: получает свой аккаунт и пароль, анкета становится его. */
 	@Transactional
-	CurrentUser accept(String token, String password, Collection<Purpose> consents, HttpServletRequest request,
+	void accept(String token, String password, Collection<Purpose> consents, HttpServletRequest request,
 			HttpServletResponse response) {
 		var claim = find(token);
 		var phone = new PhoneNumber(protection.open(claim.ownerPhoneSealed(), ProfileRepository.phoneContext()));
@@ -113,7 +113,6 @@ class ClaimService {
 		}
 		audit.record(user.id(), "claim.accepted", "profile", claim.profileId());
 		accounts.signIn(user, request, response);
-		return user;
 	}
 
 	/** Человек отказывается: анкета удаляется сразу. */

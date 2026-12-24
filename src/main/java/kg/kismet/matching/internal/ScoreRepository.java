@@ -4,11 +4,12 @@ import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+
+import kg.kismet.shared.SqlArray;
 
 @Repository
 class ScoreRepository {
@@ -94,9 +95,9 @@ class ScoreRepository {
 		}
 	}
 
-	/** Массив чисел в записи PostgreSQL: {@code {1,2,3}}. */
+	/** Один столбец пачки строк — массивом. */
 	private static String array(List<ScoreStore.Row> rows, Function<ScoreStore.Row, Number> column) {
-		return rows.stream().map(row -> column.apply(row).toString()).collect(Collectors.joining(",", "{", "}"));
+		return SqlArray.of(rows.stream().map(column).toList());
 	}
 
 	/** У этих анкет остаётся не больше {@link #kept} лучших кандидатов. */
@@ -108,7 +109,7 @@ class ScoreRepository {
 				    from match_scores where owner_profile_id = any(cast(:owners as bigint[]))) ranked
 				where ranked.place > :kept and m.owner_profile_id = ranked.owner_profile_id
 				  and m.candidate_profile_id = ranked.candidate_profile_id""")
-			.param("owners", owners.stream().distinct().map(String::valueOf).collect(Collectors.joining(",", "{", "}")))
+			.param("owners", SqlArray.of(owners.stream().distinct().toList()))
 			.param("kept", kept)
 			.update();
 	}
