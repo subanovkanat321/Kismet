@@ -70,7 +70,8 @@ class AdminAuthController {
 	record CodeRequest(@NotBlank String code) {
 	}
 
-	record PasswordRequest(@NotBlank String currentPassword, @NotNull @Size(min = 10, max = 72) String newPassword) {
+	record PasswordRequest(@NotBlank String currentPassword,
+			@NotNull @Size(min = PasswordPolicy.STAFF_MIN_LENGTH, max = 72) String newPassword) {
 	}
 
 	/** @param totpSetupRequired вход неполный: сначала нужно настроить приложение с кодами */

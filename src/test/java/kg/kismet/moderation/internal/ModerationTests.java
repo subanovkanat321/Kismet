@@ -186,9 +186,19 @@ class ModerationTests {
 		long penaltyId = penaltyOf(reportId);
 		// …и только менеджер, который ведёт анкеты этого пола: чужая мера для него «не существует»
 		assertThat(world.manager(Sex.MALE).browser().post("/api/admin/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Это ошибка\"}"))
-			.hasStatus(HttpStatus.NOT_FOUND);
-		assertThat(world.manager(Sex.FEMALE).browser().post("/api/admin/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Это ошибка\"}"))
+			.hasStatus(HttpStatus.NOT_FOUND)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("penalty.not_found");
+		var womenManager = world.manager(Sex.FEMALE);
+		assertThat(womenManager.browser().post("/api/admin/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Это ошибка\"}"))
 			.hasStatus(HttpStatus.NO_CONTENT);
+		// Обжалование одно: второй раз его не записать и не переписать
+		assertThat(womenManager.browser().post("/api/admin/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Другой текст\"}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("appeal.not_possible");
 		assertThat(world.chief().browser().get("/api/admin/v1/appeals")).bodyJson()
 			.extractingPath("$[?(@.id==" + penaltyId + ")].kind")
 			.asArray()
@@ -197,6 +207,44 @@ class ModerationTests {
 			.hasStatus(HttpStatus.NO_CONTENT);
 
 		assertThat(world.browser().post("/api/v1/auth/login", login)).hasStatusOk();
+		// Решение окончательное: второй раз — тем более в другую сторону — его не принять
+		assertThat(world.chief().browser().post("/api/admin/v1/penalties/" + penaltyId + "/decision", "{\"cancel\":false}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("appeal.not_possible");
+		assertThat(world.browser().post("/api/v1/auth/login", login)).hasStatusOk();
+		assertThat(world.chief().browser().post("/api/admin/v1/penalties/999999999/decision", "{\"cancel\":true}"))
+			.hasStatus(HttpStatus.NOT_FOUND)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("penalty.not_found");
+	}
+
+	/**
+	 * Человек обжаловал меру и удалил анкету. Текст обжалования главному менеджеру ещё нужен, чтобы
+	 * решить; как только решение принято, текст стирается: анкеты уже нет, хранить его незачем.
+	 */
+	@Test
+	void pendingAppealOutlivesProfileOnlyUntilItIsDecided() {
+		var people = world.group(1, 1);
+		Person man = people[0];
+		long penaltyId = penaltyFor(people[1], world.profileOf(man), "OTHER", world.manager(Sex.FEMALE));
+		assertThat(man.browser().post("/api/v1/penalties/" + penaltyId + "/appeal", "{\"text\":\"Я ничего такого не писал\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(man.browser().delete("/api/v1/profiles/" + world.profileOf(man))).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(appealText(penaltyId)).isEqualTo("Я ничего такого не писал");
+		assertThat(world.chief().browser().post("/api/admin/v1/penalties/" + penaltyId + "/decision", "{\"cancel\":false}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(appealText(penaltyId)).isNull();
+		assertThat(jdbc.sql("select appeal_status from penalties where id = :id").param("id", penaltyId).query(String.class).single())
+			.isEqualTo("UPHELD");
+	}
+
+	private String appealText(long penaltyId) {
+		return jdbc.sql("select appeal_text from penalties where id = :id").param("id", penaltyId).query(String.class).optional().orElse(null);
 	}
 
 	/**
@@ -276,6 +324,42 @@ class ModerationTests {
 			.hasStatus(HttpStatus.NO_CONTENT);
 		assertThat(man.browser().get("/api/v1/penalties")).bodyJson().extractingPath("$[0].kind").isEqualTo("RESTRICTION");
 		assertThat(TestWorld.body(man.browser().get("/api/v1/penalties"))).doesNotContain("userId");
+	}
+
+	/** Обжаловать меру можно один раз и только в течение семи дней. */
+	@Test
+	void appealIsPossibleOnceAndOnlyWithinSevenDays() {
+		var people = world.group(1, 2);
+		Person man = people[0];
+		long manId = world.profileOf(man);
+		var womenManager = world.manager(Sex.FEMALE);
+		long first = penaltyFor(people[1], manId, "CONTACT", womenManager);
+		// Обе меры — предупреждения: вход остаётся открытым, обжалует сам человек
+		long second = penaltyFor(people[2], manId, "OTHER", womenManager);
+
+		assertThat(man.browser().post("/api/v1/penalties/" + first + "/appeal", "{\"text\":\"Телефона там не было\"}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(man.browser().post("/api/v1/penalties/" + first + "/appeal", "{\"text\":\"И ещё раз\"}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("appeal.not_possible");
+
+		clock.advance(ModerationService.APPEAL_PERIOD.plusMinutes(1));
+		assertThat(man.browser().post("/api/v1/penalties/" + second + "/appeal", "{\"text\":\"Поздно спохватился\"}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("appeal.not_possible");
+	}
+
+	/** Жалоба от {@code reporter} признана верной; возвращает номер меры, которую получил владелец анкеты. */
+	private long penaltyFor(Person reporter, long targetProfileId, String reason, Person manager) {
+		long reportId = TestWorld.number(
+				reporter.browser().post("/api/v1/reports", "{\"profileNumber\":" + targetProfileId + ",\"reason\":\"" + reason + "\"}"), "id");
+		assertThat(manager.browser().post("/api/admin/v1/reports/" + reportId + "/resolve", "{\"justified\":true}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+		return penaltyOf(reportId);
 	}
 
 	/** Жаловавшаяся удалила анкету и завела новую: её открытую жалобу по-прежнему видит менеджер девушек, и только он. */

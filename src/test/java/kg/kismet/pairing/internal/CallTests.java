@@ -51,7 +51,10 @@ class CallTests {
 			.query(Long.class)
 			.single()).isEqualTo(1);
 		// Главный видит обе стороны и обязан назвать, какую открывает
-		assertThat(world.chief().browser().get("/api/admin/v1/pairs/" + pairId)).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+		assertThat(world.chief().browser().get("/api/admin/v1/pairs/" + pairId)).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("pair.side_required");
 		assertThat(world.chief().browser().get("/api/admin/v1/pairs")).bodyJson()
 			.extractingPath("$[?(@.pairId==" + pairId + ")].side")
 			.asArray()
@@ -60,6 +63,72 @@ class CallTests {
 		assertThat(couple[0].browser().get("/api/admin/v1/pairs")).hasStatus(HttpStatus.FORBIDDEN);
 		assertThat(couple[0].browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\"}"))
 			.hasStatus(HttpStatus.FORBIDDEN);
+	}
+
+	/**
+	 * Главный менеджер открывает дело любой стороны, назвав её. У менеджера, чья сторона уже ответила
+	 * «да», дела по паре нет, пока не ответит вторая сторона, и второй раз ответ не записывается.
+	 */
+	@Test
+	void chiefOpensEitherSideAndAnsweredSideHasNothingToDo() {
+		var couple = world.couple();
+		long pairId = world.pair(couple[0], couple[1]);
+		var chief = world.chief();
+		var menManager = world.manager(Sex.MALE);
+		var calls = "/api/admin/v1/pairs/" + pairId + "/calls";
+
+		assertThat(chief.browser().get("/api/admin/v1/pairs/" + pairId + "?side=MALE")).hasStatusOk().bodyJson()
+			.extractingPath("$.phone")
+			.isEqualTo(couple[0].phone());
+		assertThat(chief.browser().get("/api/admin/v1/pairs/" + pairId + "?side=FEMALE")).hasStatusOk().bodyJson()
+			.extractingPath("$.phone")
+			.isEqualTo(couple[1].phone());
+
+		assertThat(menManager.browser().post(calls, "{\"outcome\":\"YES\"}")).hasStatus(HttpStatus.NO_CONTENT);
+		refused(menManager.browser().get("/api/admin/v1/pairs/" + pairId), HttpStatus.CONFLICT, "pair.nothing_to_do");
+		refused(menManager.browser().post(calls, "{\"outcome\":\"NO\"}"), HttpStatus.CONFLICT, "pair.already_answered");
+		// Девушка ещё не ответила: пара по-прежнему ждёт звонка, телефон никому не передан
+		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CALLING");
+		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].phone").isNull();
+
+		refused(menManager.browser().get("/api/admin/v1/pairs/999999999"), HttpStatus.NOT_FOUND, "pair.not_found");
+		refused(menManager.browser().post("/api/admin/v1/pairs/999999999/calls", "{\"outcome\":\"YES\"}"), HttpStatus.NOT_FOUND,
+				"pair.not_found");
+	}
+
+	/**
+	 * Через неделю после знакомства пара говорит, что рассталась. Записывает это менеджер девушки
+	 * (эти звонки ведёт он один); пара закрывается, и второй раз её не закрыть.
+	 */
+	@Test
+	void followupThatPairHasEndedClosesIt() {
+		var couple = world.couple();
+		long pairId = world.pair(couple[0], couple[1]);
+		var womenManager = world.manager(Sex.FEMALE);
+		var menManager = world.manager(Sex.MALE);
+		womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\"}");
+		menManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\"}");
+		assertThat(couple[0].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("INTRODUCED");
+		var url = "/api/admin/v1/pairs/" + pairId + "/followup";
+		var ended = "{\"outcome\":\"ENDED\"}";
+
+		refused(menManager.browser().post(url, ended), HttpStatus.FORBIDDEN, "access.denied");
+		assertThat(couple[0].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("INTRODUCED");
+
+		// О расставании люди сообщают, когда оно случилось: срока звонка ждать не нужно
+		assertThat(womenManager.browser().post(url, ended)).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(couple[0].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
+		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].phone").isNull();
+		refused(womenManager.browser().post(url, ended), HttpStatus.NOT_FOUND, "pair.not_found");
+		assertThat(jdbc.sql("select count(*) from pair_events where pair_id = :id and type = 'FOLLOWUP_ENDED'")
+			.param("id", pairId)
+			.query(Long.class)
+			.single()).isEqualTo(1);
+	}
+
+	private static void refused(org.springframework.test.web.servlet.assertj.MvcTestResult result, HttpStatus status, String code) {
+		assertThat(result).hasStatus(status).bodyJson().extractingPath("$.code").isEqualTo(code);
 	}
 
 	@Test
@@ -104,7 +173,10 @@ class CallTests {
 		}
 		assertThat(couple[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("PAUSED");
 		assertThat(TestWorld.body(couple[1].browser().get("/api/v1/notifications"))).contains("pair.paused");
-		assertThat(manager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", noAnswer)).hasStatus(HttpStatus.CONFLICT);
+		assertThat(manager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", noAnswer)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("pair.not_calling");
 
 		clock.advance(Duration.ofDays(6));
 		pairing.sweep();
@@ -294,8 +366,8 @@ class CallTests {
 			.hasStatus(HttpStatus.NO_CONTENT);
 
 		assertThat(couple[0].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].phone").isNull();
-		assertThat(womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\"}"))
-			.hasStatus(HttpStatus.CONFLICT);
+		refused(womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/calls", "{\"outcome\":\"YES\"}"), HttpStatus.CONFLICT,
+				"pair.not_calling");
 		assertThat(womenManager.browser().post("/api/admin/v1/pairs/" + pairId + "/resolve", "{\"resume\":true}"))
 			.hasStatus(HttpStatus.FORBIDDEN);
 		assertThat(world.chief().browser().get("/api/admin/v1/pairs")).bodyJson()

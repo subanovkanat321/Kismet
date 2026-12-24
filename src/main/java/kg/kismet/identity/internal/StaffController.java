@@ -57,8 +57,8 @@ class StaffController {
 		this.inviteValidFor = inviteValidFor;
 	}
 
-	record ManagerRequest(@NotBlank String phone, @NotNull @Size(min = 10, max = 72) String password,
-			@NotNull Sex managesSex) {
+	record ManagerRequest(@NotBlank String phone,
+			@NotNull @Size(min = PasswordPolicy.STAFF_MIN_LENGTH, max = 72) String password, @NotNull Sex managesSex) {
 	}
 
 	record Created(long id) {

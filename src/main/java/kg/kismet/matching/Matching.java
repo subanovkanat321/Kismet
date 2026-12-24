@@ -28,6 +28,7 @@ import kg.kismet.matching.internal.MatchRules;
 import kg.kismet.matching.internal.MatchRules.Side;
 import kg.kismet.matching.internal.ScoreStore;
 import kg.kismet.profile.MatchingEdits;
+import kg.kismet.profile.MatchingInputs;
 import kg.kismet.profile.ProfileDraft;
 import kg.kismet.profile.ProfileStatus;
 import kg.kismet.profile.Profiles;
@@ -172,21 +173,17 @@ public class Matching {
 
 	/**
 	 * Карточка совпадения двух анкет по их текущим ответам; пусто — пара не проходит жёсткий фильтр.
-	 * Для самого сервиса и менеджера. Участнику карточку отдаёт {@link #visibleCard}.
+	 * Для самого сервиса и менеджера. Участнику карточки отдаёт {@link #visibleCards}.
 	 */
 	public Optional<MatchCard> card(long profileA, long profileB) {
 		return Optional.ofNullable(cards(profileA, List.of(profileB)).get(profileB));
 	}
 
-	/** Карточка для показа участнику — владельцу анкеты {@code viewerProfileId}. */
-	public Optional<MatchCard> visibleCard(long viewerProfileId, long otherProfileId) {
-		return Optional.ofNullable(visibleCards(viewerProfileId, List.of(otherProfileId)).get(otherProfileId));
-	}
-
 	/**
-	 * Карточки для показа участнику. Пусто, если его анкета не одобрена или он меняет ответы и ночной
-	 * пересчёт ещё не прошёл: карточка считается из текущих ответов, и без этого запрета черновик
-	 * (где изменения не ограничены) или открытая пара давали бы тот же способ вычислить чужие ответы.
+	 * Карточки для показа участнику — владельцу анкеты {@code viewerProfileId}. Пусто, если его анкета
+	 * не одобрена или он меняет ответы и ночной пересчёт ещё не прошёл: карточка считается из текущих
+	 * ответов, и без этого запрета черновик (где изменения не ограничены) или открытая пара давали бы
+	 * тот же способ вычислить чужие ответы.
 	 */
 	public Map<Long, MatchCard> visibleCards(long viewerProfileId, Collection<Long> others) {
 		boolean approved = profiles.summary(viewerProfileId)
@@ -373,20 +370,13 @@ public class Matching {
 			.isPresent();
 	}
 
+	/** Пусто, если в анкете нет чего-то нужного подбору (например, стёрто по отзыву согласия). */
 	private Optional<Side> side(long profileId) {
 		return profiles.draft(profileId)
-			.filter(Matching::complete)
-			.map(draft -> new Side(draft, Period.between(draft.birthDate(), LocalDate.now(clock)).getYears(),
+			.map(ProfileDraft::matchingInputs)
+			.filter(MatchingInputs::complete)
+			.map(inputs -> new Side(inputs, Period.between(inputs.birthDate(), LocalDate.now(clock)).getYears(),
 					questionnaire.answers(profileId)));
-	}
-
-	/** Одобренная анкета заполнена полностью; проверка — на случай стёртых по отзыву согласия данных. */
-	private static boolean complete(ProfileDraft draft) {
-		return draft.sex() != null && draft.birthDate() != null && draft.partnerAgeFrom() != null
-				&& draft.partnerAgeTo() != null && draft.partnerMarital() != null && draft.partnerWithChildren() != null
-				&& draft.partnerReligionLevels() != null && draft.languages() != null && draft.topValues() != null
-				&& draft.readyToMarry() != null && draft.futureLiving() != null && draft.maritalStatus() != null
-				&& draft.children() != null && draft.ownMeans() != null && draft.partnerMeans() != null;
 	}
 
 	private List<Question> countedQuestions() {

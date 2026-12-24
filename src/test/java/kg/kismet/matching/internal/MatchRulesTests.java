@@ -214,6 +214,63 @@ class MatchRulesTests {
 		assertThat(MatchRules.score(he, she, List.of()).card().redFlags()).containsExactly(new Topic("REQUIREMENTS", null, "MEANS"));
 	}
 
+	/** «1–2» и «5 и больше» — предупреждение; соседние ответы и «пока не знаю» — нет. */
+	@Test
+	void veryDifferentNumberOfChildrenRaisesRedFlag() {
+		var one = Drafts.side(Drafts.person(Sex.MALE), Drafts.answers(8, 1));
+
+		assertThat(MatchRules.score(one, womanWanting(3), List.of()).card().redFlags()).containsExactly(new Topic("FAMILY", 8L, null));
+		assertThat(MatchRules.score(one, womanWanting(2), List.of()).card().redFlags()).isEmpty();
+		assertThat(MatchRules.score(one, womanWanting(4), List.of()).card().redFlags()).isEmpty();
+	}
+
+	private static MatchRules.Side womanWanting(int children) {
+		return Drafts.side(Drafts.person(Sex.FEMALE), Drafts.answers(8, children));
+	}
+
+	/** Где жить: одно и то же — 100; один из двоих готов жить где угодно — 75; разные места — 25. */
+	@Test
+	void livingPlaceIsSameFlexibleOrDifferent() {
+		assertThat(living(FutureLiving.CITY, FutureLiving.CITY)).isEqualTo(100);
+		assertThat(living(FutureLiving.FLEXIBLE, FutureLiving.VILLAGE)).isEqualTo(75);
+		assertThat(living(FutureLiving.CITY, FutureLiving.FLEXIBLE)).isEqualTo(75);
+		assertThat(living(FutureLiving.CITY, FutureLiving.VILLAGE)).isEqualTo(25);
+	}
+
+	private static double living(FutureLiving his, FutureLiving hers) {
+		return requirement(man(Map.of("futureLiving", his)), woman(Map.of("futureLiving", hers)), "LIVING");
+	}
+
+	/** Достаток: чего человек ждёт и что есть у другого. Ноль даёт красное предупреждение (тест ниже). */
+	@Test
+	void meansAreScoredAgainstWhatIsExpected() {
+		assertThat(means(PartnerMeans.NOT_IMPORTANT, OwnMeans.STUDYING_OR_NOT_WORKING)).isEqualTo(100);
+
+		assertThat(means(PartnerMeans.STABLE_INCOME, OwnMeans.HOME_AND_INCOME)).isEqualTo(100);
+		assertThat(means(PartnerMeans.STABLE_INCOME, OwnMeans.INCOME_NO_HOME)).isEqualTo(100);
+		assertThat(means(PartnerMeans.STABLE_INCOME, OwnMeans.UNSTABLE_INCOME)).isEqualTo(50);
+		assertThat(means(PartnerMeans.STABLE_INCOME, OwnMeans.STUDYING_OR_NOT_WORKING)).isZero();
+
+		assertThat(means(PartnerMeans.HOME_AND_INCOME, OwnMeans.HOME_AND_INCOME)).isEqualTo(100);
+		assertThat(means(PartnerMeans.HOME_AND_INCOME, OwnMeans.INCOME_NO_HOME)).isEqualTo(50);
+		assertThat(means(PartnerMeans.HOME_AND_INCOME, OwnMeans.UNSTABLE_INCOME)).isZero();
+		assertThat(means(PartnerMeans.HOME_AND_INCOME, OwnMeans.STUDYING_OR_NOT_WORKING)).isZero();
+	}
+
+	private static double means(PartnerMeans sheWants, OwnMeans heHas) {
+		return requirement(woman(Map.of("partnerMeans", sheWants)), man(Map.of("ownMeans", heHas)), "MEANS");
+	}
+
+	/** Оценка одного требования {@code me} к {@code other}. */
+	private static double requirement(MatchRules.Side me, MatchRules.Side other, String name) {
+		return MatchRules.items(me, other, List.of())
+			.stream()
+			.filter(item -> name.equals(item.topic().item()))
+			.findFirst()
+			.orElseThrow()
+			.score();
+	}
+
 	/** Карточка называет тему религии целиком, без номера вопроса: по ней нельзя узнать чужой ответ. */
 	@Test
 	void religionAppearsOnCardOnlyAsWholeSection() {

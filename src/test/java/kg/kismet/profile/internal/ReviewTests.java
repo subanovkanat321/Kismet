@@ -67,8 +67,17 @@ class ReviewTests {
 		var returned = assertThat(person.browser().get("/api/v1/profiles/" + id)).bodyJson();
 		returned.extractingPath("$.status").isEqualTo("RETURNED");
 		returned.extractingPath("$.returnReason").isEqualTo("Фото не подходит");
-		// вернуть или одобрить второй раз нельзя
-		assertThat(manager.browser().post("/api/admin/v1/reviews/" + id + "/approve", null)).hasStatus(HttpStatus.CONFLICT);
+		// вернуть или одобрить второй раз нельзя: анкета уже не на проверке
+		assertThat(manager.browser().post("/api/admin/v1/reviews/" + id + "/approve", null)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("review.not_pending");
+		assertThat(manager.browser().post("/api/admin/v1/reviews/" + id + "/return", "{\"reason\":\"И ещё кое-что\"}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("review.not_pending");
+		assertThat(person.browser().get("/api/v1/profiles/" + id)).bodyJson().extractingPath("$.returnReason").isEqualTo("Фото не подходит");
 
 		assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk();
 		assertThat(manager.browser().post("/api/admin/v1/reviews/" + id + "/approve", null)).hasStatus(HttpStatus.NO_CONTENT);

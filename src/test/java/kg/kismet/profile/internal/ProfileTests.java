@@ -200,7 +200,7 @@ class ProfileTests {
 		test.extractingPath("$.ownerOnlyHidden").isEqualTo(true);
 		test.extractingPath("$.items[*].question.section").asArray().containsOnly("FAMILY", "LIVING", "DAILY");
 		assertThat(relative.browser().put("/api/v1/profiles/" + id + "/answers/10", "{\"value\":2,\"importance\":1}"))
-			.hasStatus(HttpStatus.NO_CONTENT);
+			.hasStatusOk();
 		assertThat(relative.browser().put("/api/v1/profiles/" + id + "/answers/20", "{\"value\":2}"))
 			.hasStatus(HttpStatus.NOT_FOUND);
 		// Опубликовать анкету родственник не может
@@ -239,6 +239,92 @@ class ProfileTests {
 		assertThat(world.browser().post("/api/v1/auth/login",
 				"{\"phone\":\"" + personPhone + "\",\"password\":\"my-own-password\"}"))
 			.hasStatusOk();
+	}
+
+	/**
+	 * Чего родственнику нельзя никогда: завести «свою» анкету, загрузить фото, скрыть анкету.
+	 * А когда человек анкету принял — ещё и отвечать на тест и удалять её.
+	 */
+	@Test
+	void relativeNeverActsAsOwner() {
+		var relative = world.representative();
+		// «Своей» анкеты у родственника нет: нужен телефон человека. А участник не заводит анкету «за другого»
+		refused(relative.browser().post("/api/v1/profiles", null), HttpStatus.UNPROCESSABLE_CONTENT, "profile.owner_phone_required");
+		refused(world.participant().browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"),
+				HttpStatus.FORBIDDEN, "access.denied");
+		long id = TestWorld.number(
+				relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"), "id");
+
+		// Фото — это лицо и согласие самого человека; скрывать анкету тоже решает он
+		relative.browser().put("/api/v1/consents/PHOTO", null);
+		refused(relative.browser().upload("/api/v1/profiles/" + id + "/photos", TestWorld.picture(300, 200)), HttpStatus.FORBIDDEN,
+				"access.denied");
+		refused(relative.browser().put("/api/v1/profiles/" + id + "/hidden", "{\"hidden\":true}"), HttpStatus.FORBIDDEN, "access.denied");
+		assertThat(jdbc.sql("select count(*) from photos where profile_id = :id").param("id", id).query(Long.class).single()).isZero();
+
+		// Человек принимает анкету. Без согласия на обработку данных аккаунт не создаётся, ссылка остаётся рабочей
+		var token = TestWorld.text(world.chief().browser().post("/api/admin/v1/profiles/" + id + "/claim-link", null), "path")
+			.substring("/claim/".length());
+		var person = world.browser();
+		refused(person.post("/api/v1/claims/" + token + "/accept",
+				"{\"password\":\"my-own-password\",\"adult\":true,\"notMarried\":true,\"consents\":[]}"), HttpStatus.UNPROCESSABLE_CONTENT,
+				"consent.required");
+		assertThat(person.post("/api/v1/claims/" + token + "/accept",
+				"{\"password\":\"my-own-password\",\"adult\":true,\"notMarried\":true,\"consents\":[\"PROFILE\"]}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		// Теперь родственник только смотрит
+		refused(relative.browser().put("/api/v1/profiles/" + id + "/answers/10", "{\"value\":2,\"importance\":1}"), HttpStatus.FORBIDDEN,
+				"access.denied");
+		refused(relative.browser().delete("/api/v1/profiles/" + id), HttpStatus.FORBIDDEN, "access.denied");
+		assertThat(person.get("/api/v1/profiles/" + id)).hasStatusOk().bodyJson().extractingPath("$.access").isEqualTo("OWNER");
+		assertThat(person.get("/api/v1/profiles/" + id + "/questions")).bodyJson().extractingPath("$.answered").isEqualTo(0);
+	}
+
+	private static void refused(org.springframework.test.web.servlet.assertj.MvcTestResult result, HttpStatus status, String code) {
+		assertThat(result).hasStatus(status).bodyJson().extractingPath("$.code").isEqualTo(code);
+	}
+
+	/**
+	 * Очередь менеджера «ждут согласия человека»: анкеты, начатые родственниками. Менеджер видит анкеты
+	 * своего пола и те, где пол ещё не указан; принятая человеком анкета из очереди уходит.
+	 */
+	@Test
+	void managerSeesProfilesAwaitingConsentOnlyOfOwnSide() {
+		var relative = world.representative();
+		long woman = TestWorld.number(
+				relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"), "id");
+		assertThat(relative.browser().put("/api/v1/profiles/" + woman, "{\"name\":\"Нурайым\",\"sex\":\"FEMALE\"}")).hasStatusOk();
+		long unknown = TestWorld.number(
+				relative.browser().post("/api/v1/profiles", "{\"ownerPhone\":\"" + TestClient.newPhone() + "\"}"), "id");
+		var womenManager = world.manager(Sex.FEMALE);
+
+		assertThat(womenManager.browser().get("/api/admin/v1/claims")).hasStatusOk().bodyJson()
+			.extractingPath("$[*].id")
+			.asArray()
+			.contains((int) woman, (int) unknown);
+		assertThat(world.manager(Sex.MALE).browser().get("/api/admin/v1/claims")).bodyJson()
+			.extractingPath("$[*].id")
+			.asArray()
+			.contains((int) unknown)
+			.doesNotContain((int) woman);
+		// В очереди только номер, пол и срок: ни имени, ни телефона
+		var row = womenManager.browser().get("/api/admin/v1/claims");
+		assertThat(row).bodyJson().extractingPath("$[?(@.id==" + woman + ")].sex").asArray().containsExactly("FEMALE");
+		assertThat(TestWorld.body(row)).doesNotContain("Нурайым", "phone");
+		assertThat(relative.browser().get("/api/admin/v1/claims")).hasStatus(HttpStatus.FORBIDDEN);
+
+		var token = TestWorld.text(womenManager.browser().post("/api/admin/v1/profiles/" + woman + "/claim-link", null), "path")
+			.substring("/claim/".length());
+		assertThat(world.browser().post("/api/v1/claims/" + token + "/accept",
+				"{\"password\":\"my-own-password\",\"adult\":true,\"notMarried\":true,\"consents\":[\"PROFILE\"]}"))
+			.hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(womenManager.browser().get("/api/admin/v1/claims")).bodyJson()
+			.extractingPath("$[*].id")
+			.asArray()
+			.contains((int) unknown)
+			.doesNotContain((int) woman);
 	}
 
 	@Test

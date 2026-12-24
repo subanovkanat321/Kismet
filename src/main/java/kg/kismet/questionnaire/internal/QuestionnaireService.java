@@ -2,6 +2,7 @@ package kg.kismet.questionnaire.internal;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -57,8 +58,31 @@ class QuestionnaireService implements SubmissionRequirement {
 		this.clock = clock;
 	}
 
+	/**
+	 * Вопрос, каким его видит отвечающий: текст и варианты. Того, как ответ считается в подборе
+	 * (нейтральный вариант, «умение», порядок, зависимости), здесь нет — человеку это знать незачем.
+	 */
+	record Asked(long id, Section section, Question.Kind kind, String textRu, String textKy, boolean asksImportance,
+			List<Question.Option> options) {
+
+		static Asked of(Question question) {
+			return new Asked(question.id(), question.section(), question.kind(), question.textRu(), question.textKy(),
+					question.asksImportance(), question.options());
+		}
+
+	}
+
 	/** Вопрос вместе с ответом человека (если уже отвечал). */
-	record Item(Question question, Answer answer) {
+	record Item(Asked question, Answer answer) {
+	}
+
+	/**
+	 * Итог сохранения ответа: странице хватает этого, чтобы не загружать тест заново.
+	 *
+	 * @param listChanged ответ открыл или скрыл зависимые вопросы — список нужно взять заново
+	 * @param edits как в {@link Test}
+	 */
+	record Saved(int total, int answered, boolean listChanged, MatchingEdits.State edits) {
 	}
 
 	/**
@@ -111,7 +135,7 @@ class QuestionnaireService implements SubmissionRequirement {
 		boolean owner = access == Access.OWNER;
 		boolean religion = owner && consents.has(user.id(), Purpose.RELIGION);
 		var items = visible(repository.findQuestions(true), answers, owner, religion).stream()
-			.map(question -> new Item(question, answers.get(question.id())))
+			.map(question -> new Item(Asked.of(question), answers.get(question.id())))
 			.toList();
 		int answered = (int) items.stream().filter(item -> item.answer() != null).count();
 		boolean approved = profiles.summary(profileId).filter(summary -> summary.status() == ProfileStatus.APPROVED).isPresent();
@@ -120,7 +144,7 @@ class QuestionnaireService implements SubmissionRequirement {
 	}
 
 	@Transactional
-	void answer(CurrentUser user, long profileId, long questionId, int value, Integer importance) {
+	Saved answer(CurrentUser user, long profileId, long questionId, int value, Integer importance) {
 		var access = access(user, profileId);
 		if (!access.canEdit()) {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
@@ -130,9 +154,11 @@ class QuestionnaireService implements SubmissionRequirement {
 			throw ApiProblem.exception(HttpStatus.CONFLICT, "profile.under_review");
 		}
 		boolean owner = access == Access.OWNER;
+		boolean religion = owner && consents.has(user.id(), Purpose.RELIGION);
 		var questions = repository.findQuestions(true);
 		var answers = repository.findAnswers(profileId);
-		var question = visible(questions, answers, owner, owner && consents.has(user.id(), Purpose.RELIGION)).stream()
+		var shown = visible(questions, answers, owner, religion);
+		var question = shown.stream()
 			.filter(candidate -> candidate.id() == questionId)
 			.findFirst()
 			.orElseThrow(() -> ApiProblem.exception(HttpStatus.NOT_FOUND, "question.not_found"));
@@ -144,9 +170,10 @@ class QuestionnaireService implements SubmissionRequirement {
 			throw ApiProblem.exception(HttpStatus.UNPROCESSABLE_CONTENT, "answer.importance_invalid");
 		}
 		boolean approved = summary.status() == ProfileStatus.APPROVED;
-		if (approved && new Answer(questionId, value, importance).equals(answers.get(questionId))) {
+		var given = new Answer(questionId, value, importance);
+		if (approved && given.equals(answers.get(questionId))) {
 			// Тот же ответ: ничего не меняется, попытка не тратится
-			return;
+			return saved(shown, shown, answers, owner ? edits.state(profileId) : null);
 		}
 		if (approved) {
 			// После одобрения ответы влияют на подбор: число изменений ограничено (см. MatchingEdits)
@@ -163,6 +190,21 @@ class QuestionnaireService implements SubmissionRequirement {
 		if (approved) {
 			events.publishEvent(new AnswersChanged(profileId));
 		}
+		var now = new HashMap<>(answers);
+		now.put(questionId, given);
+		hidden.forEach(now::remove);
+		return saved(shown, visible(questions, now, owner, religion), now,
+				owner && approved ? edits.state(profileId) : null);
+	}
+
+	private static Saved saved(List<Question> before, List<Question> after, Map<Long, Answer> answers,
+			MatchingEdits.State edits) {
+		int answered = (int) after.stream().filter(question -> answers.containsKey(question.id())).count();
+		return new Saved(after.size(), answered, !ids(before).equals(ids(after)), edits);
+	}
+
+	private static List<Long> ids(List<Question> questions) {
+		return questions.stream().map(Question::id).toList();
 	}
 
 	/** Анкету нельзя отправить на проверку, пока человек не ответил на все свои вопросы. */

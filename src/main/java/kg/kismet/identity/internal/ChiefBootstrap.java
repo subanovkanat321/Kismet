@@ -7,12 +7,17 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
+import kg.kismet.shared.PhoneNumber;
 import kg.kismet.shared.Role;
 
 /**
  * Первый главный менеджер. Создать его через панель некому, поэтому он создаётся при запуске
  * из переменных окружения — один раз, пока главного менеджера нет. Второй шаг входа он
  * настраивает сам при первом входе.
+ * <p>
+ * Телефон и пароль проверяются так же, как у менеджера, которого создают в панели. Если они не
+ * подходят, программа не запускается и называет настройку — но не её значение: сообщение попадает
+ * в журнал запуска.
  */
 @Component
 class ChiefBootstrap implements ApplicationRunner {
@@ -39,6 +44,14 @@ class ChiefBootstrap implements ApplicationRunner {
 	public void run(ApplicationArguments args) {
 		if (phone.isBlank() || password.isBlank() || users.chiefExists()) {
 			return;
+		}
+		if (PhoneNumber.parse(phone).isEmpty()) {
+			throw new IllegalStateException("KISMET_CHIEF_PHONE: это не номер телефона; пример: +996700123456");
+		}
+		if (password.length() < PasswordPolicy.STAFF_MIN_LENGTH || !PasswordPolicy.fits(password)) {
+			throw new IllegalStateException(
+					"KISMET_CHIEF_PASSWORD: пароль должен быть не короче %d знаков и не длиннее %d байт"
+						.formatted(PasswordPolicy.STAFF_MIN_LENGTH, PasswordPolicy.MAX_BYTES));
 		}
 		long id = registration.createStaff(null, Role.CHIEF_MANAGER, phone, password, null);
 		log.info("Создан главный менеджер, аккаунт {}", id);

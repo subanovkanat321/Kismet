@@ -13,7 +13,7 @@ import kg.kismet.profile.Children;
 import kg.kismet.profile.FutureLiving;
 import kg.kismet.profile.OwnMeans;
 import kg.kismet.profile.PartnerMeans;
-import kg.kismet.profile.ProfileDraft;
+import kg.kismet.profile.MatchingInputs;
 import kg.kismet.profile.ReadyToMarry;
 import kg.kismet.profile.ReligionLevel;
 import kg.kismet.questionnaire.Answer;
@@ -57,8 +57,11 @@ public final class MatchRules {
 	private MatchRules() {
 	}
 
-	/** Одна сторона пары. */
-	public record Side(ProfileDraft profile, int age, Map<Long, Answer> answers) {
+	/**
+	 * Одна сторона пары. Из анкеты сюда попадает только {@link MatchingInputs}: правило не может
+	 * опереться на поле, изменение которого не считается «изменением для подбора».
+	 */
+	public record Side(MatchingInputs profile, int age, Map<Long, Answer> answers) {
 	}
 
 	public record Result(int percent, MatchCard card) {

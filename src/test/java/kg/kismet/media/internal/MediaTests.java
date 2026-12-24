@@ -239,6 +239,57 @@ class MediaTests {
 		assertThat(person.browser().get(url)).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(4);
 	}
 
+	/** Своё фото в черновике человек удаляет сам: файл стирается, а не прячется. */
+	@Test
+	void ownerDeletesOwnPhotoWhileProfileIsDraft() {
+		var person = world.withFilledProfile(Sex.FEMALE, 2);
+		long id = world.profileOf(person);
+		long photo = TestWorld.number(person.browser().get("/api/v1/profiles/" + id + "/photos"), "id");
+		assertThat(photoCount(id)).isEqualTo(1);
+
+		assertThat(person.browser().delete("/api/v1/photos/" + photo)).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(jdbc.sql("select count(*) from photos where id = :id").param("id", photo).query(Long.class).single()).isZero();
+		assertThat(person.browser().get("/api/v1/photos/" + photo)).hasStatus(HttpStatus.NOT_FOUND);
+		// Второй раз удалять нечего
+		assertThat(person.browser().delete("/api/v1/photos/" + photo)).hasStatus(HttpStatus.NOT_FOUND);
+		// Селфи осталось, но без обычного фото анкету на проверку не отправить
+		assertThat(stored(id, "SELFIE")).isEqualTo(1);
+		assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("profile.incomplete");
+	}
+
+	/**
+	 * Все места на обработку заняты дольше, чем сервер готов ждать. Человек получает понятный отказ
+	 * «попробуйте позже», а не ошибку 500 и не бесконечное ожидание. Тест длится эти самые секунды.
+	 */
+	@Test
+	void uploadIsRefusedPolitelyWhenServerStaysBusyWithOtherPhotos() throws Exception {
+		var person = world.participant();
+		long id = world.newProfile(person);
+		person.browser().put("/api/v1/consents/PHOTO", null);
+		var url = "/api/v1/profiles/" + id + "/photos";
+		assertThat(ImageProcessor.UPLOADS.tryAcquire(ImageProcessor.UPLOAD_SLOTS, 5, TimeUnit.SECONDS)).isTrue();
+		long started = System.nanoTime();
+		try {
+			assertThat(person.browser().upload(url, TestWorld.picture(300, 200))).hasStatus(HttpStatus.SERVICE_UNAVAILABLE)
+				.bodyJson()
+				.extractingPath("$.code")
+				.isEqualTo("photo.busy");
+		}
+		finally {
+			ImageProcessor.UPLOADS.release(ImageProcessor.UPLOAD_SLOTS);
+		}
+		assertThat(Duration.ofNanos(System.nanoTime() - started)).isBetween(Duration.ofSeconds(ImageProcessor.WAIT_SECONDS),
+				Duration.ofSeconds(ImageProcessor.WAIT_SECONDS + 5));
+		assertThat(photoCount(id)).isZero();
+
+		// Место освободилось — та же загрузка проходит
+		assertThat(person.browser().upload(url, TestWorld.picture(300, 200))).hasStatus(HttpStatus.CREATED);
+	}
+
 	@Test
 	void ownerSeesOwnPhotosStrangerSeesNothing() {
 		var owner = world.withFilledProfile(Sex.FEMALE, 2);

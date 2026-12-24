@@ -44,7 +44,8 @@ final class ImageProcessor {
 
 	static final Semaphore VIEWS = new Semaphore(VIEW_SLOTS, true);
 
-	private static final long WAIT_SECONDS = 10;
+	/** Сколько загрузка или показ ждут свободного места, прежде чем человеку ответят «попробуйте позже». */
+	static final long WAIT_SECONDS = 10;
 
 	/** Сервер сейчас обрабатывает другие фото, место не освободилось за {@link #WAIT_SECONDS} секунд. */
 	static final class Busy extends RuntimeException {

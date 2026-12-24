@@ -17,6 +17,11 @@ public record ProfileDraft(String name, Sex sex, LocalDate birthDate, Integer he
 		Boolean partnerWithChildren, Set<ReligionLevel> partnerReligionLevels, Set<Region> partnerRegions, String about,
 		String healthNote) {
 
+	/** То из анкеты, на что смотрит подбор. */
+	public MatchingInputs matchingInputs() {
+		return MatchingInputs.of(this);
+	}
+
 	public static ProfileDraft empty() {
 		return new ProfileDraft(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
 				null, null, null, null, null, null, null, null, null, null, null, null, null);

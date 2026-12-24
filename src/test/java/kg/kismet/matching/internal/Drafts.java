@@ -60,7 +60,7 @@ final class Drafts {
 				(PartnerMeans) f.get("partnerMeans"), (Integer) f.get("partnerAgeFrom"), (Integer) f.get("partnerAgeTo"),
 				(Set<MaritalStatus>) f.get("partnerMarital"), (Boolean) f.get("partnerWithChildren"),
 				(Set<ReligionLevel>) f.get("partnerReligionLevels"), (Set<Region>) f.get("partnerRegions"), "о себе", null);
-		return new Side(draft, (Integer) f.get("age"), answers);
+		return new Side(draft.matchingInputs(), (Integer) f.get("age"), answers);
 	}
 
 	/** Ответы: номер вопроса → значение; важность не указана. */

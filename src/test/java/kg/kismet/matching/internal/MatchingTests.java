@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import kg.kismet.IntegrationTest;
@@ -134,6 +135,38 @@ class MatchingTests {
 	}
 
 	/**
+	 * Пока одобренных анкет каждого пола меньше порога, кандидатов не видит никто. Человеку показывают,
+	 * сколько анкет уже есть, а ответить кому-то «вслепую», по номеру анкеты, нельзя.
+	 */
+	@Test
+	void nobodySeesCandidatesUntilEnoughProfilesOfEachSex() {
+		var couple = world.couple();
+		Person man = couple[0];
+		long womanId = world.profileOf(couple[1]);
+		// Порог задаётся настройкой при запуске (в тестах он мал). Поднимаем его только на время этого теста
+		var usual = ReflectionTestUtils.getField(matching, "minProfilesPerSex");
+		ReflectionTestUtils.setField(matching, "minProfilesPerSex", 1_000_000);
+		try {
+			var waiting = man.browser().get("/api/v1/candidates");
+			assertThat(waiting).hasStatusOk().bodyJson().extractingPath("$.state").isEqualTo("WAITING");
+			assertThat(waiting).bodyJson().extractingPath("$.candidates.length()").isEqualTo(0);
+			assertThat(waiting).bodyJson().extractingPath("$.gate.open").isEqualTo(false);
+			assertThat(waiting).bodyJson().extractingPath("$.gate.needed").isEqualTo(1_000_000);
+			assertThat(TestWorld.number(waiting, "men")).isPositive();
+			assertThat(TestWorld.number(waiting, "women")).isPositive();
+			assertThat(man.browser().post("/api/v1/candidates/" + womanId + "/interest", null)).hasStatus(HttpStatus.NOT_FOUND)
+				.bodyJson()
+				.extractingPath("$.code")
+				.isEqualTo("candidate.not_found");
+		}
+		finally {
+			ReflectionTestUtils.setField(matching, "minProfilesPerSex", usual);
+		}
+
+		assertThat(TestWorld.body(man.browser().get("/api/v1/candidates"))).contains("\"number\":" + womanId + ",");
+	}
+
+	/**
 	 * Процент считается из ответов двоих. Меняя свои ответы по одному и глядя на процент, можно было
 	 * вычислить чужие. Теперь после изменения кандидаты скрыты до ночного пересчёта, а таких «дней
 	 * изменений» — пять за 30 дней.
@@ -148,16 +181,25 @@ class MatchingTests {
 		assertThat(man.browser().get(questions)).bodyJson().extractingPath("$.edits.left").isEqualTo(MatchingEdits.MAX_PER_PERIOD);
 
 		// Тот же ответ ещё раз — это не изменение
-		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":2}")).hasStatus(HttpStatus.NO_CONTENT);
+		var same = man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":2}");
+		assertThat(same).hasStatusOk().bodyJson().extractingPath("$.edits.left").isEqualTo(MatchingEdits.MAX_PER_PERIOD);
+		assertThat(same).bodyJson().extractingPath("$.edits.pending").isEqualTo(false);
 		assertThat(man.browser().get("/api/v1/candidates")).bodyJson().extractingPath("$.state").isEqualTo("READY");
 		// Поле анкеты, которое на подбор не влияет, — тоже
 		var fields = fieldsOf(man, manId);
 		assertThat(man.browser().put("/api/v1/profiles/" + manId, fields.replace("люблю горы", "люблю озёра"))).hasStatusOk();
 		assertThat(man.browser().get("/api/v1/candidates")).bodyJson().extractingPath("$.state").isEqualTo("READY");
 
-		// Другой ответ: кандидаты скрыты до ночи, попытка потрачена одна — сколько бы он ни менял сегодня
-		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":4}")).hasStatus(HttpStatus.NO_CONTENT);
-		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/23", "{\"value\":4}")).hasStatus(HttpStatus.NO_CONTENT);
+		// Другой ответ: кандидаты скрыты до ночи, попытка потрачена одна — сколько бы он ни менял сегодня.
+		// Страница узнаёт об этом из ответа на само сохранение
+		var changed = man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":4}");
+		assertThat(changed).hasStatusOk().bodyJson().extractingPath("$.edits.pending").isEqualTo(true);
+		assertThat(changed).bodyJson().extractingPath("$.edits.left").isEqualTo(MatchingEdits.MAX_PER_PERIOD - 1);
+		assertThat(changed).bodyJson().extractingPath("$.listChanged").isEqualTo(false);
+		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/23", "{\"value\":4}")).hasStatusOk()
+			.bodyJson()
+			.extractingPath("$.edits.left")
+			.isEqualTo(MatchingEdits.MAX_PER_PERIOD - 1);
 		var hiddenList = man.browser().get("/api/v1/candidates");
 		assertThat(hiddenList).bodyJson().extractingPath("$.state").isEqualTo("UPDATING");
 		assertThat(hiddenList).bodyJson().extractingPath("$.candidates.length()").isEqualTo(0);
@@ -175,7 +217,7 @@ class MatchingTests {
 		for (int day = 2; day <= MatchingEdits.MAX_PER_PERIOD; day++) {
 			clock.advance(Duration.ofDays(1));
 			assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":" + (day % 2 == 0 ? 3 : 4) + "}"))
-				.hasStatus(HttpStatus.NO_CONTENT);
+				.hasStatusOk();
 			matching.recomputeAll();
 		}
 		clock.advance(Duration.ofDays(1));
@@ -194,7 +236,7 @@ class MatchingTests {
 
 		// Через 30 дней после первого дня изменений попытка возвращается
 		clock.advance(MatchingEdits.PERIOD.minusDays(MatchingEdits.MAX_PER_PERIOD).plusMinutes(1));
-		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":5}")).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":5}")).hasStatusOk();
 
 		// Ночной пересчёт пропущен (сервер не работал): через сутки ожидания его запускает ежечасная проверка
 		listener.catchUp();
@@ -210,7 +252,7 @@ class MatchingTests {
 		var couple = world.couple();
 		Person man = couple[0];
 		long manId = world.profileOf(man);
-		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":4}")).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":4}")).hasStatusOk();
 		matching.recomputeAll();
 		assertThat(editDays(manId)).isEqualTo(1);
 
@@ -242,7 +284,7 @@ class MatchingTests {
 		Person man = couple[0];
 		long manId = world.profileOf(man);
 		// Изменение ждёт пересчёта дольше суток — ежечасная проверка захочет запустить пересчёт
-		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":4}")).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(man.browser().put("/api/v1/profiles/" + manId + "/answers/22", "{\"value\":4}")).hasStatusOk();
 		clock.advance(Duration.ofHours(25));
 
 		var pool = Executors.newFixedThreadPool(2);

@@ -208,24 +208,12 @@ class ProfileService {
 		return view(user, profileId);
 	}
 
-	/** Изменилось ли то, от чего зависят жёсткий фильтр и процент (см. MatchRules в модуле matching). */
+	/**
+	 * Изменилось ли то, от чего зависят жёсткий фильтр и процент. Список таких полей один —
+	 * {@link kg.kismet.profile.MatchingInputs}: правила подбора других полей анкеты не видят.
+	 */
 	static boolean affectsMatching(ProfileDraft was, ProfileDraft now) {
-		return !(Objects.equals(was.region(), now.region()) && Objects.equals(was.languages(), now.languages())
-				&& Objects.equals(was.maritalStatus(), now.maritalStatus()) && Objects.equals(was.children(), now.children())
-				&& Objects.equals(was.readyToMarry(), now.readyToMarry())
-				&& Objects.equals(was.futureLiving(), now.futureLiving()) && Objects.equals(was.topValues(), now.topValues())
-				&& Objects.equals(was.ownMeans(), now.ownMeans()) && Objects.equals(was.partnerMeans(), now.partnerMeans())
-				&& Objects.equals(was.partnerAgeFrom(), now.partnerAgeFrom())
-				&& Objects.equals(was.partnerAgeTo(), now.partnerAgeTo())
-				&& Objects.equals(was.partnerMarital(), now.partnerMarital())
-				&& Objects.equals(was.partnerWithChildren(), now.partnerWithChildren())
-				&& Objects.equals(was.partnerReligionLevels(), now.partnerReligionLevels())
-				&& Objects.equals(regions(was), regions(now)));
-	}
-
-	/** «Любой регион» хранится и пустым списком, и отсутствием списка — это одно и то же. */
-	private static java.util.Set<kg.kismet.profile.Region> regions(ProfileDraft draft) {
-		return draft.partnerRegions() == null ? java.util.Set.of() : draft.partnerRegions();
+		return !was.matchingInputs().equals(now.matchingInputs());
 	}
 
 	/** Согласие на анкету можно отозвать (анкета при этом стирается); без него новую не создать. */

@@ -16,6 +16,9 @@ final class PasswordPolicy {
 
 	static final int MAX_BYTES = 72;
 
+	/** Самый короткий пароль сотрудника (у участника — 8 знаков). */
+	static final int STAFF_MIN_LENGTH = 10;
+
 	private PasswordPolicy() {
 	}
 

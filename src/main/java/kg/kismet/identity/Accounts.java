@@ -20,7 +20,6 @@ import kg.kismet.identity.internal.UserRepository;
 import kg.kismet.shared.CurrentUser;
 import kg.kismet.shared.DataProtection;
 import kg.kismet.shared.PhoneNumber;
-import kg.kismet.shared.Role;
 
 /** То, что другим модулям можно знать об аккаунтах и делать с ними. */
 @Service
@@ -46,10 +45,6 @@ public class Accounts {
 		this.protection = protection;
 		this.sessions = sessions;
 		this.audit = audit;
-	}
-
-	public Optional<Role> roleOf(long userId) {
-		return users.findById(userId).map(UserRepository.UserRow::role);
 	}
 
 	/** Кто из этих людей — сотрудник сервиса (менеджер или главный менеджер). Один запрос на весь список. */

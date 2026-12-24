@@ -30,6 +30,9 @@ class NotifyController {
 	record Item(long id, String code, Long subject, OffsetDateTime createdAt, boolean read) {
 	}
 
+	record Unread(int unread) {
+	}
+
 	record Inbox(int unread, List<Item> items) {
 	}
 
@@ -55,11 +58,20 @@ class NotifyController {
 			.query((rs, n) -> new Item(rs.getLong(1), rs.getString(2), (Long) rs.getObject(3),
 					rs.getObject(4, OffsetDateTime.class), rs.getBoolean(5)))
 			.list();
-		int unread = jdbc.sql("select count(*) from notifications where user_id = :user and read_at is null")
+		return new Inbox(unreadOf(user), items);
+	}
+
+	/** Только число непрочитанных: значок в меню спрашивает его часто, и весь список ему не нужен. */
+	@GetMapping("/api/v1/notifications/unread")
+	Unread unread(@AuthenticationPrincipal CurrentUser user) {
+		return new Unread(unreadOf(user));
+	}
+
+	private int unreadOf(CurrentUser user) {
+		return jdbc.sql("select count(*) from notifications where user_id = :user and read_at is null")
 			.param("user", user.id())
 			.query(Integer.class)
 			.single();
-		return new Inbox(unread, items);
 	}
 
 	@PostMapping("/api/v1/notifications/read")

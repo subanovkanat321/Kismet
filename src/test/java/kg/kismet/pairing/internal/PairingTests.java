@@ -327,7 +327,7 @@ class PairingTests {
 		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].match.percent").asNumber().isNotNull();
 
 		assertThat(man.browser().put("/api/v1/profiles/" + world.profileOf(man) + "/answers/22", "{\"value\":5}"))
-			.hasStatus(HttpStatus.NO_CONTENT);
+			.hasStatusOk();
 
 		var his = man.browser().get("/api/v1/pairs");
 		assertThat(his).bodyJson().extractingPath("$[0].match").isNull();

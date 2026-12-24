@@ -102,6 +102,28 @@ class LoginProtectionTests {
 			.isEqualTo(31);
 	}
 
+	/** Раз в час стираются счётчики, по которым сутки не было ошибок, — и только они. */
+	@Test
+	void hourlyCleanupForgetsOnlyStaleCounters() {
+		assertThat(world.browser().post("/api/v1/auth/login", login(TestClient.newPhone(), "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED);
+		clock.advance(LoginThrottle.FORGET_AFTER.plusMinutes(1));
+		assertThat(world.browser().post("/api/v1/auth/login", login(TestClient.newPhone(), "wrong-password"))).hasStatus(HttpStatus.UNAUTHORIZED);
+		long fresh = jdbc.sql("select count(*) from login_throttle where updated_at >= :since")
+			.param("since", java.time.OffsetDateTime.now(clock).minus(LoginThrottle.FORGET_AFTER))
+			.query(Long.class)
+			.single();
+		assertThat(fresh).isPositive();
+		assertThat(counters()).isGreaterThan(fresh);
+
+		throttle.forget();
+
+		assertThat(counters()).isEqualTo(fresh);
+	}
+
+	private long counters() {
+		return jdbc.sql("select count(*) from login_throttle").query(Long.class).single();
+	}
+
 	/** Задержка растёт, но не бесконечно: после тысячи ошибок сервер по-прежнему отвечает «подождите 15 минут». */
 	@Test
 	void delayGrowsButIsCapped() {

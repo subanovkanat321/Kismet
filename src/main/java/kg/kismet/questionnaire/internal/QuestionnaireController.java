@@ -60,12 +60,14 @@ class QuestionnaireController {
 		return service.test(user, profileId);
 	}
 
-	/** Ответ сохраняется сразу, по одному: человек может закрыть страницу и продолжить позже. */
+	/**
+	 * Ответ сохраняется сразу, по одному: человек может закрыть страницу и продолжить позже.
+	 * В ответе — новые счётчики, чтобы странице не приходилось после каждого вопроса загружать тест заново.
+	 */
 	@PutMapping("/api/v1/profiles/{profileId}/answers/{questionId}")
-	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void answer(@AuthenticationPrincipal CurrentUser user, @PathVariable long profileId, @PathVariable long questionId,
-			@Valid @RequestBody AnswerRequest body) {
-		service.answer(user, profileId, questionId, body.value(), body.importance());
+	QuestionnaireService.Saved answer(@AuthenticationPrincipal CurrentUser user, @PathVariable long profileId,
+			@PathVariable long questionId, @Valid @RequestBody AnswerRequest body) {
+		return service.answer(user, profileId, questionId, body.value(), body.importance());
 	}
 
 	/**

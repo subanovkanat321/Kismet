@@ -291,7 +291,7 @@ public class TestWorld {
 				var json = "{\"value\":%d%s}".formatted(Math.min(answer, matcher.group(2).equals("SCALE5") ? 5 : 3),
 						matcher.group(3).equals("true") ? ",\"importance\":1" : "");
 				assertThat(person.browser().put("/api/v1/profiles/" + profileId + "/answers/" + matcher.group(1), json))
-					.hasStatus(HttpStatus.NO_CONTENT);
+					.hasStatusOk();
 				answeredSomething = true;
 			}
 			if (!answeredSomething) {

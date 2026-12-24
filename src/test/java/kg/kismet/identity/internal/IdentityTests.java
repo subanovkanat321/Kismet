@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 import kg.kismet.MutableClock;
 import kg.kismet.TestClient;
+import kg.kismet.TestWorld;
 import kg.kismet.TestcontainersConfiguration;
 import kg.kismet.identity.Accounts;
 import kg.kismet.shared.DataProtection;
@@ -174,6 +176,34 @@ class IdentityTests {
 			.bodyJson()
 			.extractingPath("$.code")
 			.isEqualTo("auth.invalid");
+		// То, что телефоном не является, — тот же ответ: по нему не понять, что именно не так
+		for (var notPhone : List.of("70012345", "+996", "мой телефон")) {
+			assertThat(new TestClient(mvc).post("/api/v1/auth/login", loginJson(notPhone, PASSWORD)))
+				.hasStatus(HttpStatus.UNAUTHORIZED)
+				.bodyJson()
+				.extractingPath("$.code")
+				.isEqualTo("auth.invalid");
+		}
+	}
+
+	/** «Кто я» в панели: сотрудник видит себя; участник и гость для панели — никто. */
+	@Test
+	void adminMeAnswersOnlyToStaff() {
+		var phone = TestClient.newPhone();
+		long id = registration.createStaff(null, Role.MANAGER, phone, PASSWORD, Sex.FEMALE);
+		var secret = Totp.newSecret();
+		users.setTotp(id, protection.seal(secret, UserRepository.totpContext(id)), true);
+		var manager = new TestClient(mvc);
+		assertThat(manager.post("/api/admin/v1/auth/login", loginJson(phone, PASSWORD, code(secret)))).hasStatusOk();
+
+		assertThat(TestWorld.body(manager.get("/api/admin/v1/auth/me")))
+			.isEqualTo("{\"id\":" + id + ",\"role\":\"MANAGER\",\"managesSex\":\"FEMALE\",\"totpSetupRequired\":false}");
+
+		var nobody = "{\"id\":null,\"role\":null,\"managesSex\":null,\"totpSetupRequired\":false}";
+		var participant = new TestClient(mvc);
+		participant.post("/api/v1/auth/register", registerJson(newInvite(), TestClient.newPhone(), false));
+		assertThat(TestWorld.body(participant.get("/api/admin/v1/auth/me"))).isEqualTo(nobody);
+		assertThat(TestWorld.body(new TestClient(mvc).get("/api/admin/v1/auth/me"))).isEqualTo(nobody);
 	}
 
 	@Test
