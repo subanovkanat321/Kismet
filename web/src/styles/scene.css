@@ -120,3 +120,17 @@
     transform: perspective(40rem) rotateY(26deg) rotateX(8deg);
   }
 }
+
+/* Кольца и круг вокруг них движутся всегда, и при «меньше движения» (решение владельца): общее
+   правило в base.css здесь отменяется */
+@media (prefers-reduced-motion: reduce) {
+  .backdrop::after {
+    animation-duration: 64s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .rings-flat {
+    animation-duration: 9s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

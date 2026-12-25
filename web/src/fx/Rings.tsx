@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
 import { useTheme } from '../theme'
-import { prefersCalm } from './motion'
 import { FLY, PARADE, pitchAt, pose, SETTLED_AT, yawAt } from './ringsPose'
 
 /*
@@ -240,13 +239,6 @@ const SLOW_FRAME_S = 0.04
 const SLOW_FRAMES = 10
 /** Ниже этой доли чёткость не опускаем: кольца стали бы мутными. */
 const MIN_QUALITY = 0.5
-/** Столько «непригодных» кадров подряд уже на самой низкой чёткости — и анимация останавливается. */
-const GIVE_UP_FRAMES = 30
-/**
- * Кадр дольше этого (меньше 11 в секунду) — непригодный. Порог мягче, чем у «медленного»: телефон
- * в режиме энергосбережения рисует 15–30 кадров в секунду, и это всё ещё движение, а не повод замереть.
- */
-const STUCK_FRAME_S = 0.09
 /** Первые доли секунды кадры не считаем: страница ещё загружается, и тормозит не видеокарта. */
 const WARM_UP_S = 0.6
 /** За сколько секунд металл перекрашивается при смене оформления и сколько длится оборот в её честь. */
@@ -305,24 +297,18 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     lift: at('uLift'),
   }
 
-  const calm = prefersCalm()
-  const mouse = stage && !calm && matchMedia('(hover: hover) and (pointer: fine)').matches
+  // Кольца движутся всегда: и при «меньше движения», и на медленном телефоне (решение владельца).
+  // Медленному снижаем только чёткость
+  const mouse = stage && matchMedia('(hover: hover) and (pointer: fine)').matches
   // На телефоне чёткость ниже: экран мельче, а считать приходится на слабой видеокарте
   const sharpness = matchMedia('(pointer: coarse)').matches ? 1.5 : 2
   // Доля от этой чёткости: падает, если видеокарта не успевает
   let quality = 1
   let slowFrames = 0
-  let stuckFrames = 0
   // Сколько секунд кольца уже рисуются
   let ran = 0
-  // Неподвижный показ: один кадр со сцепленными кольцами, перерисовка только по делу (сменили
-  // оформление, изменился размер окна). Так рисуем тем, кто просил «меньше движения», — и там, где
-  // видеокарта анимацию не тянет
-  let still = calm
-
-  // Выход играем на сцене, один раз, и только если человек не просил «меньше движения».
-  // Иначе кольца сразу стоят сцепленными под «парадным» углом
-  const entrance = stage && !calm && !entranceSeen
+  // Выход играем на сцене, один раз. Иначе кольца сразу стоят сцепленными под «парадным» углом
+  const entrance = stage && !entranceSeen
   let clock = entrance ? 0 : SETTLED_AT
   let turned = entrance ? 0 : PARADE
 
@@ -348,25 +334,16 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     const seconds = now / 1000
     const step = last ? Math.min(0.1, seconds - last) : 0
     last = seconds
-    if (!still) {
-      clock += step
-      ran += step
-      if (clock > FLY) turned += step
-      if (entrance && clock > 0.3) entranceSeen = true
-      slowFrames = ran > WARM_UP_S && step > SLOW_FRAME_S ? slowFrames + 1 : 0
-      if (quality > MIN_QUALITY) {
-        // Несколько медленных кадров подряд — рисуем мельче: плавность важнее чёткости
-        if (slowFrames >= SLOW_FRAMES) {
-          quality -= 0.25
-          slowFrames = 0
-        }
-      } else if ((stuckFrames = step > STUCK_FRAME_S ? stuckFrames + 1 : 0) >= GIVE_UP_FRAMES) {
-        // Мельче уже некуда, а видеокарта всё равно не успевает: слабый телефон или WebGL без
-        // ускорения. Дёргающаяся картинка хуже неподвижной, и телефон она греет зря. Кольца встают
-        // сцепленными и дальше не движутся
-        still = true
-        clock = SETTLED_AT
-        turned = PARADE
+    clock += step
+    ran += step
+    if (clock > FLY) turned += step
+    if (entrance && clock > 0.3) entranceSeen = true
+    slowFrames = ran > WARM_UP_S && step > SLOW_FRAME_S ? slowFrames + 1 : 0
+    if (quality > MIN_QUALITY) {
+      // Несколько медленных кадров подряд — рисуем мельче: плавность важнее чёткости
+      if (slowFrames >= SLOW_FRAMES) {
+        quality -= 0.25
+        slowFrames = 0
       }
     }
 
@@ -380,16 +357,15 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     }
 
     if (recolorAt >= 0) {
-      const part = still ? 1 : clamp((seconds - recolorAt) / RECOLOR_S, 0, 1)
+      const part = clamp((seconds - recolorAt) / RECOLOR_S, 0, 1)
       shown = from.map((start, i) => start.map((value, c) => value + (to[i][c] - value) * part) as Color)
       if (part === 1) recolorAt = -1
     }
     // Оборот в честь нового оформления: полный круг, так что в конце пара стоит там же.
-    // В неподвижном показе оборота нет
     let kick = 0
     if (kickAt >= 0) {
       const part = (seconds - kickAt) / KICK_S
-      if (part < 1 && !still) kick = 2 * Math.PI * easeOut(part)
+      if (part < 1) kick = 2 * Math.PI * easeOut(part)
       else kickAt = -1
     }
     // Наклон догоняет указатель плавно; скорость считается от времени, а не от числа кадров
@@ -398,7 +374,7 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
 
     const now_ = pose(clock)
     // На сцене пара ещё и поворачивается вместе с прокруткой страницы: на телефоне это заметно под пальцем
-    const moving = stage && !still
+    const moving = stage
     const yaw = yawAt(now_, turned) + kick + (moving ? lean.x * 0.5 + window.scrollY * 0.004 : 0)
     const pitch = clamp(pitchAt(turned) + (moving ? lean.y * 0.25 : 0), 0.2, 0.9)
 
@@ -418,7 +394,7 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     gl.uniform1f(uniform.fade, now_.fade)
     gl.uniform1f(uniform.lift, stage ? 0.1 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    if (!still && visible && !document.hidden) frame = requestAnimationFrame(draw)
+    if (visible && !document.hidden) frame = requestAnimationFrame(draw)
   }
 
   // Рисуем, только пока кольца видны: за экраном и в свёрнутой вкладке видеокарта отдыхает
@@ -426,7 +402,6 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     if (frame || stopped) return
     last = 0
     slowFrames = 0
-    stuckFrames = 0
     frame = requestAnimationFrame(draw)
   }
   const onMove = (event: PointerEvent) => {

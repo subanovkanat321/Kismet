@@ -1,7 +1,6 @@
 import { StrictMode } from 'react'
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { pose, SETTLED_AT } from './ringsPose'
 
 // Кольца рисует видеокарта, а в тестовой среде её нет. Здесь вместо неё заглушка, которая
 // записывает, что у неё просили. Проверяется не картинка (её смотрят в браузере), а «жизнь» сцены:
@@ -243,67 +242,21 @@ test('кольца не запустились, а потом сцену зап�
   expect(view.wrap.querySelectorAll('canvas')).toHaveLength(1)
 })
 
-test('видеокарта не успевает: сначала падает чёткость, потом анимация останавливается, кольца стоят сцепленными', () => {
-  // Цвет металла кольца берут из оформления страницы: в розовом он другой
-  vi.spyOn(window, 'getComputedStyle').mockImplementation(
-    () => ({ getPropertyValue: (name: string) => (document.documentElement.dataset.theme === 'rose' && name === '--scene-metal' ? '0.9 0.5 0.6' : '') }) as CSSStyleDeclaration,
-  )
-  // Под каким углом кольца стоят у того, кто просил меньше движения: под ним они смотрятся лучше всего
-  calm = true
-  const quiet = show()
-  frame()
-  const parade = sent('uRot')
-  quiet.unmount()
-  calm = false
-  card.calls = []
-  card.lost = 0
-
+test('видеокарта не успевает: падает только чёткость, анимация не останавливается', () => {
   const { canvas } = show()
   Watcher.last?.show(true)
   // Загрузка страницы: первые доли секунды медленные кадры не в счёт
   for (let i = 0; i < 12; i++) frame(50)
   expect(canvas.width).toBe(400)
 
-  for (let i = 0; i < 10; i++) frame(50)
-  frame(50)
+  for (let i = 0; i < 11; i++) frame(50)
   expect(canvas.width).toBe(300)
   for (let i = 0; i < 10; i++) frame(50)
   expect(canvas.width).toBe(200)
 
-  // Мельче уже некуда. 20 кадров в секунду (телефон в энергосбережении) — всё ещё движение: не замираем
-  for (let i = 0; i < 100; i++) expect(frame(50)).toBe(true)
-  // А меньше 11 кадров в секунду три секунды подряд — это уже не анимация, и её больше нет
-  let more = 0
-  while (more < 200 && frame(100)) more += 1
-  expect(more).toBeGreaterThanOrEqual(30)
-  expect(more).toBeLessThan(40)
-  expect(pending).toBeUndefined()
+  // Мельче некуда, кадры ещё медленнее — кольца всё равно движутся
+  for (let i = 0; i < 200; i++) expect(frame(100)).toBe(true)
   expect(canvas.width).toBe(200)
-  // Последний кадр — кольца на своих местах, вспышки нет: как у тех, кто просил меньше движения
-  const rest = pose(SETTLED_AT)
-  expect(sent('uCenterA')).toEqual(rest.centerA)
-  expect(sent('uCenterB')).toEqual(rest.centerB)
-  expect(sent('uFade')).toBe(1)
-  // И под тем же углом: не под тем, на котором их застала остановка
-  expect(sent('uRot')).toEqual(parade)
-
-  // Оформление сменили, страницу прокрутили: кольца перекрашиваются одним кадром и не поворачиваются
-  vi.spyOn(window, 'scrollY', 'get').mockReturnValue(400)
-  const before = drawn()
-  act(() => setTheme('rose'))
-  expect(frame()).toBe(true)
-  expect(drawn()).toBe(before + 1)
-  // Новый цвет — сразу, без плавного перехода: перехода без анимации не бывает
-  expect(sent('uMetalA')).toEqual([0.9, 0.5, 0.6])
-  expect(sent('uRot')).toEqual(parade)
-  expect(frame()).toBe(false)
-
-  // Через полсекунды изменился размер окна: кадр перерисован, кольца стоят под тем же углом
-  clock += 500
-  act(() => void window.dispatchEvent(new Event('resize')))
-  expect(frame()).toBe(true)
-  expect(sent('uRot')).toEqual(parade)
-  expect(frame()).toBe(false)
 })
 
 test('пока кольца движутся, смена оформления — плавная и с оборотом', () => {
@@ -346,15 +299,11 @@ test('отдельные медленные кадры чёткость не с�
   expect(canvas.width).toBe(400)
 })
 
-test('человек просил меньше движения: один неподвижный кадр со сцепленными кольцами', () => {
+test('человек просил меньше движения: кольца всё равно движутся', () => {
   calm = true
   show()
   Watcher.last?.show(true)
-
-  expect(frame()).toBe(true)
-  expect(frame()).toBe(false)
-  expect(sent('uCenterA')).toEqual(pose(SETTLED_AT).centerA)
-  expect(sent('uFlash')).toBeLessThan(0.03)
+  for (let i = 0; i < 5; i++) expect(frame()).toBe(true)
 })
 
 test('шейдеру не хватает точности чисел: вместо холста рисунок, холст возвращён', () => {
