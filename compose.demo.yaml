@@ -1,0 +1,72 @@
+# Демонстрация на своём компьютере одной командой: база, приложение, сайт, почта-ловушка и вымышленные люди.
+#
+#   docker compose -f compose.demo.yaml up --build
+#
+# Сайт — http://localhost:8080, с телефона в той же Wi-Fi — http://<адрес-компьютера>:8080.
+# Только для показа в домашней сети: пароли известны всем, HTTPS нет. Настоящих людей сюда не вносить.
+# Начать заново: docker compose -f compose.demo.yaml down -v
+name: kismet-demo
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: kismet
+      POSTGRES_USER: kismet
+      POSTGRES_PASSWORD: kismet
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kismet -d kismet']
+      interval: 3s
+      retries: 40
+
+  mail:
+    image: axllent/mailpit:v1.27
+    ports:
+      - '${DEMO_MAIL_PORT:-8025}:8025'
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_DOCKER_COMPOSE_ENABLED: 'false'
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/kismet
+      SPRING_DATASOURCE_USERNAME: kismet
+      SPRING_DATASOURCE_PASSWORD: kismet
+      KISMET_SMTP_HOST: mail
+      KISMET_SMTP_PORT: '1025'
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'false'
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'false'
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: 'false'
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      # Ссылка в письме «В кабинете есть новости»: задайте http://<адрес-компьютера>:8080, чтобы открывалась с телефона
+      KISMET_SITE_URL: ${DEMO_SITE_URL:-http://localhost:8080}
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/demo/Dockerfile
+    depends_on:
+      - app
+    ports:
+      - '${DEMO_PORT:-8080}:80'
+
+  # Один раз заполняет сайт вымышленными людьми и завершается
+  demo-data:
+    image: node:22-slim
+    depends_on:
+      - web
+      - mail
+    volumes:
+      - ./deploy/demo/seed.mjs:/demo/seed.mjs:ro
+    command: ['node', '/demo/seed.mjs']
+    environment:
+      DEMO_PORT: ${DEMO_PORT:-8080}
+      DEMO_MAIL_PORT: ${DEMO_MAIL_PORT:-8025}
+
+volumes:
+  pgdata:
