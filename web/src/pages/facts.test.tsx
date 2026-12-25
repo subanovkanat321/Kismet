@@ -39,6 +39,13 @@ const interestDays = fromServer('PairingService.java', /INTEREST_LIFETIME = Dura
 const decisionDays = fromServer('PairingService.java', /DECISION_PERIOD = Duration\.ofDays\((\d+)\)/)
 const helpHours = fromServer('PairRepository.java', /HELP_PERIOD = java\.time\.Duration\.ofHours\((\d+)\)/)
 const helpCalls = fromServer('HelpService.java', /MAX_ATTEMPTS = (\d+)/)
+const newsMinutes = fromServer('application.yaml', /news-mail:[\s\S]*?\n {4}after: (\d+)m\n/)
+const newsHours = fromServer('application.yaml', /news-mail:[\s\S]*?\n {4}every: (\d+)h\n/)
+const phoneFixes = fromServer('PhoneChange.java', /MAX_CHANGES = (\d+)/)
+const returnReasonMax = fromServer('ReviewController.java', /record ReturnRequest\(@NotBlank @Size\(max = (\d+)\) String reason\)/)
+
+/** Исходник экрана проверки анкеты: длина причины возврата в нём должна быть той же, что на сервере. */
+const reviewScreen = Object.values(import.meta.glob<string>('../admin/Review.tsx', { query: '?raw', import: 'default', eager: true }))[0]
 
 test('сроки на странице «Ваши данные» — те, по которым сервер на самом деле стирает', () => {
   for (const [texts, days, minutes] of [
@@ -114,10 +121,12 @@ test('числа первого экрана главной — как на се
   }
 })
 
-test('«Ваши данные» обещают запись в журнале ровно там, где сервер её делает: телефон в анкете и в паре — да, в заявке — нет', () => {
-  // Менеджер открыл дело по просьбе о помощи и получил ссылку согласия для анкеты от родственника — запись есть
+test('«Ваши данные» обещают запись в журнале ровно там, где сервер её делает: телефон в анкете, при проверке и в паре — да, в заявке — нет', () => {
+  // Менеджер открыл дело по просьбе о помощи, получил ссылку согласия для анкеты от родственника
+  // или открыл номер, чтобы позвонить при проверке анкеты, — запись есть
   expect(serverFile('HelpService.java')).toContain('audit.record(manager.id(), "phone.viewed_by_manager"')
   expect(serverFile('ClaimService.java')).toContain('audit.record(manager.id(), "claim.link_issued"')
+  expect(serverFile('ReviewService.java')).toContain('audit.record(manager.id(), "phone.viewed_by_manager"')
   // Очередь заявок на приглашение показывает телефон сразу, без записи о просмотре. Появится запись —
   // текст можно будет упростить до «каждое открытие»; пока её нет, обещать её нельзя
   const queue = /List<Item> queue\(CurrentUser manager\) \{([\s\S]*?)\n\t\}\n/.exec(serverFile('InviteRequestService.java'))
@@ -125,9 +134,61 @@ test('«Ваши данные» обещают запись в журнале р
   expect(queue![1]).toContain('phoneSealed')
   expect(queue![1]).not.toContain('audit.record')
 
-  expect(ru.privacy.see.manager.what).toContain('В двух последних случаях каждое открытие номера записывается в журнал.')
+  expect(ru.privacy.see.manager.what).toContain('Во всех случаях, кроме заявки, каждое открытие номера записывается в журнал.')
   expect(ru.privacy.see.manager.what).not.toContain('Каждое открытие записывается')
-  expect(ky.privacy.see.manager.what).toContain('Акыркы эки учурда номердин ар бир ачылышы журналга жазылат.')
+  expect(ky.privacy.see.manager.what).toContain('Өтүнмөдөн башка бардык учурда номердин ар бир ачылышы журналга жазылат.')
+})
+
+test('письмо «В кабинете есть новости»: сроки на сайте — как в настройках сервера, а раздел настроек назван так же, как в письме', () => {
+  // «За полчаса» и «в сутки» написаны словами: изменится число в настройках — слова нужно переписать
+  expect([newsMinutes, newsHours]).toEqual([30, 24])
+  expect(ru.settings.lettersLead).toContain('за полчаса')
+  expect(ru.settings.lettersLead).toContain('не больше одного в сутки')
+  expect(ky.settings.lettersLead).toContain('жарым сааттын ичинде')
+  expect(ky.settings.lettersLead).toContain('суткасына бирден ашык кат келбейт')
+  // Письмо говорит, где его отключить. Страница и раздел на сайте должны называться теми же словами.
+  // Сверяем всю фразу письма: те же слова есть и в комментарии к коду, а он человеку не приходит
+  const letter = serverFile('NewsLetters.java')
+  expect(letter).toContain(`Отключить такие письма можно на сайте: «${ru.layout.settings}» → «${ru.settings.lettersTitle}».`)
+  expect(letter).toContain(`Мындай каттарды сайттан өчүрсө болот: «${ky.layout.settings}» → «${ky.settings.lettersTitle}».`)
+})
+
+test('телефон: число попыток исправить номер на сайте — как в коде сервера', () => {
+  // «Пяти раз» написано словом: изменится число в коде — слово нужно переписать
+  expect(phoneFixes).toBe(5)
+  expect(ru.errors['phone.changes_spent']).toContain('не больше пяти раз')
+  expect(ky.errors['phone.changes_spent']).toContain('беш жолудан ашык')
+  // То же число форма называет заранее, а раздел — когда попытки кончились
+  expect(ru.settings.phoneFixesLeft).toContain('не больше пяти раз')
+  expect(ky.settings.phoneFixesLeft).toContain('беш жолудан ашык')
+  expect(ru.settings.phoneFixesSpent).toContain('их было пять')
+  expect(ky.settings.phoneFixesSpent).toContain('бешөө')
+})
+
+test('звонок менеджера: сайт не обещает, что звонок будет один', () => {
+  // Не дозвонились — анкета возвращается, и после новой отправки менеджер звонит снова
+  const promises = (texts: typeof ru) => [texts.register.phoneHint, texts.landing.steps[2].text, texts.privacy.ask[2], texts.help.people[4].a]
+  for (const text of promises(ru)) {
+    expect(text).toMatch(/звонит|позвонит/)
+    expect(text).not.toContain('один раз')
+  }
+  for (const text of promises(ky)) {
+    expect(text).toContain('чалат')
+    expect(text).not.toContain('бир жолу')
+  }
+})
+
+test('страница нового пароля не говорит, что номер не увидит никто: при проверке анкеты его видит менеджер', () => {
+  expect(ru.auth.artReset).toBe('Другие участники не увидят ваш номер, пока вы сами не скажете «да».')
+  expect(ru.auth.artReset).not.toContain('никто')
+  expect(ky.auth.artReset).toContain('башка катышуучулар')
+  expect(ky.auth.artReset).not.toContain('эч ким')
+  // Что менеджер номер видит, сказано там, где сайт рассказывает о данных
+  expect(ru.privacy.ask[2]).toContain('Менеджер звонит по нему, когда проверяет анкету')
+})
+
+test('проверка анкеты: длина причины возврата на экране менеджера — как на сервере', () => {
+  expect(/const REASON_MAX = (\d+)\n/.exec(reviewScreen)?.[1]).toBe(String(returnReasonMax))
 })
 
 // ── Сами страницы ────────────────────────────────────────────────────────────

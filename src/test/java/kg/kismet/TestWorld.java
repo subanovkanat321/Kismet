@@ -271,8 +271,32 @@ public class TestWorld {
 	private Person approve(Person person) {
 		long id = profileOf(person);
 		assertThat(person.browser().post("/api/v1/profiles/" + id + "/submit", null)).hasStatusOk();
-		assertThat(chief().browser().post("/api/admin/v1/reviews/" + id + "/approve", null)).hasStatus(HttpStatus.NO_CONTENT);
+		approveByPhone(chief().browser(), id);
 		return person;
+	}
+
+	/**
+	 * Менеджер открыл номер, «дозвонился» по нему и одобрил анкету — теми же запросами, что и
+	 * панель. Без отметки о звонке анкету не одобрить; у человека, чей номер уже подтверждён,
+	 * отметка ничего не меняет.
+	 */
+	public void approveByPhone(TestClient manager, long profileId) {
+		confirmPhone(manager, profileId);
+		assertThat(manager.post("/api/admin/v1/reviews/" + profileId + "/approve", null)).hasStatus(HttpStatus.NO_CONTENT);
+	}
+
+	/** Менеджер открыл номер анкеты на проверке и отметил, что дозвонился по нему. */
+	public void confirmPhone(TestClient manager, long profileId) {
+		var shown = manager.get("/api/admin/v1/reviews/" + profileId + "/phone");
+		assertThat(shown).hasStatusOk();
+		String phone = com.jayway.jsonpath.JsonPath.read(body(shown), "$.phone");
+		assertThat(manager.post("/api/admin/v1/reviews/" + profileId + "/phone/confirm", called(phone)))
+			.hasStatus(HttpStatus.NO_CONTENT);
+	}
+
+	/** Тело запроса «номер подтверждён»: номер, по которому менеджер звонил. */
+	public static String called(String phone) {
+		return "{\"phone\":\"" + phone + "\"}";
 	}
 
 	/** Анкета человека заданного возраста, которому подходит только ровесник. */
@@ -291,11 +315,7 @@ public class TestWorld {
 	/** Участник с одобренной анкетой: участвует в подборе. */
 	public Person approved(Sex sex, int answer) {
 		var person = submitted(sex, answer);
-		if (chief == null) {
-			chief = manager(null);
-		}
-		assertThat(chief.browser().post("/api/admin/v1/reviews/" + profileOf(person) + "/approve", null))
-			.hasStatus(HttpStatus.NO_CONTENT);
+		approveByPhone(chief().browser(), profileOf(person));
 		return person;
 	}
 

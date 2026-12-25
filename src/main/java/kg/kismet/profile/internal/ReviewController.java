@@ -31,6 +31,10 @@ class ReviewController {
 	record ReturnRequest(@NotBlank @Size(max = 500) String reason) {
 	}
 
+	/** @param phone номер, который менеджер видел на экране и по которому звонил */
+	record CalledPhone(@NotBlank @Size(max = 40) String phone) {
+	}
+
 	@GetMapping
 	List<ReviewService.Item> queue(@AuthenticationPrincipal CurrentUser manager) {
 		return reviews.queue(manager);
@@ -44,6 +48,19 @@ class ReviewController {
 	@GetMapping("/{profileId}/health")
 	ReviewService.Health health(@AuthenticationPrincipal CurrentUser manager, @PathVariable long profileId) {
 		return reviews.health(manager, profileId);
+	}
+
+	/** Показать номер для звонка. Запрос читает, но оставляет запись в журнале — как и ответ о здоровье. */
+	@GetMapping("/{profileId}/phone")
+	ReviewService.Phone phone(@AuthenticationPrincipal CurrentUser manager, @PathVariable long profileId) {
+		return reviews.phone(manager, profileId);
+	}
+
+	@PostMapping("/{profileId}/phone/confirm")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void confirmPhone(@AuthenticationPrincipal CurrentUser manager, @PathVariable long profileId,
+			@Valid @RequestBody CalledPhone body) {
+		reviews.confirmPhone(manager, profileId, body.phone());
 	}
 
 	@PostMapping("/{profileId}/approve")

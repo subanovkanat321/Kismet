@@ -43,8 +43,13 @@ class SmtpMailer implements Mailer {
 		this.sender = configured ? sender.getIfAvailable() : null;
 		this.from = from;
 		if (this.sender == null) {
-			log.warn("Почта не настроена: письма с кодами не отправляются, регистрация и смена пароля не работают");
+			log.warn("Почта не настроена: письма не отправляются, регистрация и смена пароля не работают");
 		}
+	}
+
+	@Override
+	public boolean ready() {
+		return sender != null;
 	}
 
 	@Override

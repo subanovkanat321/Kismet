@@ -1,5 +1,7 @@
 import { createContext, startTransition, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { api, ApiError, onUnauthorized, type Me } from './api'
+import { languageChosenHere, languages, switchLanguage } from './i18n'
 
 // Кто вошёл. Спрашиваем сервер при загрузке страницы: сессия живёт в cookie, которую
 // JavaScript прочитать не может (HttpOnly), поэтому в браузере о входе ничего не хранится.
@@ -117,6 +119,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }),
     [],
   )
+
+  // Язык, на котором человек пользуется сайтом, запоминаем в аккаунте: на нём сервер напишет
+  // письмо «В кабинете есть новости». Выбор языка лежит в этом браузере, а письмо уходит, когда
+  // человека на сайте нет, — без этой записи серверу неоткуда узнать язык.
+  // Записываем выбранный язык (i18n.language), а не язык текста на экране: если киргизский
+  // словарь не скачался, человек всё равно выбрал киргизский.
+  // Исключение — браузер, в котором язык ещё не выбирали (новый телефон, другой браузер, ссылка
+  // из письма открылась в почтовой программе). Сайт там на языке по умолчанию, и записать его
+  // значило бы стереть выбор, сделанный на другом устройстве: следующее письмо пришло бы не на
+  // том языке. Здесь наоборот — сайт переходит на язык аккаунта.
+  const { i18n } = useTranslation()
+  const chosen = i18n.language === 'ky' ? 'ky' : 'ru'
+  const id = known.me?.id
+  const stored = known.me?.language
+  const participant = known.me?.role === 'PARTICIPANT' || known.me?.role === 'REPRESENTATIVE'
+  useEffect(() => {
+    // typeof: сервер, который языка ещё не знает, его не присылает — тогда и записывать некуда
+    if (!participant || typeof stored !== 'string' || stored === chosen) return
+    if (!languageChosenHere() && languages.includes(stored)) {
+      // Словарь не скачался — сайт остаётся как был, а язык аккаунта не тронут
+      void switchLanguage(stored)
+      return
+    }
+    api.put('/api/v1/auth/language', { language: chosen }).then(
+      // Запоминаем, что записано, даже если язык за это время сменили ещё раз: тогда этот же
+      // эффект увидит разницу и запишет новый. Вошёл уже кто-то другой — ответ не про него
+      () => setKnown((before) => (before.me && before.me.id === id ? { ...before, me: { ...before.me, language: chosen } } : before)),
+      // Не записалось — попробуем при следующем открытии сайта или смене языка
+      () => undefined,
+    )
+  }, [participant, id, stored, chosen])
 
   return <SessionContext.Provider value={{ ...known, refresh, enter, logout, forget }}>{children}</SessionContext.Provider>
 }

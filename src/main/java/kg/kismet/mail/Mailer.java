@@ -15,4 +15,10 @@ public interface Mailer {
 	 */
 	void send(EmailAddress to, String subject, String text);
 
+	/**
+	 * Настроена ли почта. На ноутбуке её обычно нет: фоновой задаче тогда незачем и пытаться —
+	 * каждая отправка закончилась бы {@link MailNotSent}.
+	 */
+	boolean ready();
+
 }

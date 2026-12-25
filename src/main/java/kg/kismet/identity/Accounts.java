@@ -95,6 +95,44 @@ public class Accounts {
 		return returned;
 	}
 
+	/**
+	 * Когда менеджер подтвердил телефон звонком. Пусто — номер ещё не подтверждён (или аккаунта нет).
+	 */
+	public Optional<OffsetDateTime> phoneConfirmedAt(long userId) {
+		return users.findById(userId).map(UserRepository.UserRow::phoneConfirmedAt);
+	}
+
+	/**
+	 * Менеджер дозвонился по номеру. Вызывающий модуль сам отвечает за право это отметить
+	 * и записывает отметку в журнал.
+	 *
+	 * @param called номер, по которому менеджер звонил. Если у аккаунта номер уже другой (человек
+	 * изменил его, пока шёл звонок), отметка не ставится: новый номер никто не проверял
+	 * @return {@code false} — номер уже подтверждён, номер уже другой или телефона у аккаунта нет
+	 */
+	public boolean confirmPhone(long userId, PhoneNumber called, OffsetDateTime now) {
+		return users.confirmPhone(userId, protection.index(called.value()), now);
+	}
+
+	/**
+	 * Куда и на каком языке писать участнику.
+	 *
+	 * @param language {@code ru} или {@code ky}: язык, на котором человек пользуется сайтом
+	 */
+	public record Mailbox(EmailAddress email, String language) {
+	}
+
+	/**
+	 * Почта участника — для писем, которые сервер отправляет сам, а не в ответ на запрос человека.
+	 * Пусто — писать некому: аккаунт удалён или закрыт, либо это сотрудник (кабинета участника,
+	 * куда зовёт письмо, у него нет).
+	 */
+	public Optional<Mailbox> participantMailbox(long userId) {
+		return users.findById(userId)
+			.filter(user -> user.active() && !user.role().isStaff() && user.emailSealed() != null)
+			.map(user -> new Mailbox(Emails.open(protection, user.emailSealed()), user.language()));
+	}
+
 	public boolean phoneRegistered(PhoneNumber phone) {
 		return users.findByPhoneIndex(protection.index(phone.value())).isPresent();
 	}

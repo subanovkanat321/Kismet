@@ -60,6 +60,8 @@ class PairingTests {
 		long manId = world.profileOf(man);
 		long womanId = world.profileOf(woman);
 		long womanPhoto = TestWorld.number(woman.browser().get("/api/v1/profiles/" + womanId + "/photos"), "id");
+		// Номер каждого менеджер открыл один раз — на проверке анкеты, чтобы позвонить
+		assertThat(phonesOpenedByManager(manId, womanId)).isEqualTo(2);
 
 		// До взаимного интереса: ни фото, ни списка фото, ни пары
 		assertThat(man.browser().get("/api/v1/photos/" + womanPhoto)).hasStatus(HttpStatus.NOT_FOUND);
@@ -151,12 +153,8 @@ class PairingTests {
 		// Спутник хранится зашифрованным
 		assertThat(jdbc.sql("select male_companion_sealed from pairs where id = :id").param("id", pairId).query(String.class).single())
 			.doesNotContain("555111222");
-		// Телефоны открыли сами люди: менеджер ни одного номера не видел
-		assertThat(jdbc.sql("select count(*) from audit_log where action = 'phone.viewed_by_manager' and subject_id in (:man, :woman)")
-			.param("man", manId)
-			.param("woman", womanId)
-			.query(Long.class)
-			.single()).isZero();
+		// Телефоны открыли сами люди: после проверки анкет менеджер ни одного номера больше не открывал
+		assertThat(phonesOpenedByManager(manId, womanId)).isEqualTo(2);
 		assertThat(jdbc.sql("select count(*) from audit_log where action = 'pair.phone_agreed' and subject_id = :pair")
 			.param("pair", pairId)
 			.query(Long.class)
@@ -174,6 +172,15 @@ class PairingTests {
 		}
 		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].companionPhone").isNull();
 		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].companionPhone").isEqualTo("+996555111222");
+	}
+
+	/** Сколько раз менеджеры открывали номера этих двух анкет: каждое открытие записано в журнал. */
+	private long phonesOpenedByManager(long manId, long womanId) {
+		return jdbc.sql("select count(*) from audit_log where action = 'phone.viewed_by_manager' and subject_id in (:man, :woman)")
+			.param("man", manId)
+			.param("woman", womanId)
+			.query(Long.class)
+			.single();
 	}
 
 	private long events(long pairId, String type) {

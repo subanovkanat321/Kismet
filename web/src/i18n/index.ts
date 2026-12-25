@@ -14,6 +14,23 @@ export const languageNames: Record<Language, string> = {
 
 const STORAGE_KEY = 'kismet.language'
 
+/** Язык сменили в этой вкладке, а запомнить это браузер не дал (хранилище запрещено). */
+let chosenUnsaved = false
+
+/**
+ * Выбирали ли язык в этом браузере: нажали кнопку языка или сайт сам перешёл на язык аккаунта.
+ * Нет — сайт открыт на языке по умолчанию, и о человеке это ничего не говорит: кабинет тогда
+ * берёт язык из аккаунта, а не записывает в аккаунт русский (session.tsx).
+ */
+export function languageChosenHere(): boolean {
+  if (chosenUnsaved) return true
+  try {
+    return languages.includes(localStorage.getItem(STORAGE_KEY) as Language)
+  } catch {
+    return false
+  }
+}
+
 function savedLanguage(): Language {
   // В режиме «инкогнито» некоторые браузеры запрещают хранилище — тогда язык по умолчанию
   try {
@@ -175,14 +192,21 @@ function applyLanguage(language: string) {
   document.title = tabTitle()
 }
 
-i18n.on('languageChanged', (language) => {
+/** Язык сменился: запомнить его в браузере и назвать им страницу. */
+function rememberLanguage(language: string) {
   try {
     localStorage.setItem(STORAGE_KEY, language)
   } catch {
     // Не сохранилось (хранилище запрещено) — выбор действует до закрытия вкладки
+    chosenUnsaved = true
   }
   applyLanguage(language)
-})
+}
+
+// О языке, с которого сайт стартовал без выбора (русский), i18next сообщает ещё внутри init() —
+// до этой строки. Поэтому в браузере, где язык не выбирали, запись о языке не появляется:
+// этим «не выбирали» и отличается от «выбрали русский» (languageChosenHere)
+i18n.on('languageChanged', rememberLanguage)
 applyLanguage(i18n.language)
 
 export default i18n

@@ -188,8 +188,10 @@ test('мера по жалобе применяется только после 
 test('проверка анкеты: возраст рядом с датой рождения, одобрение — после подтверждения', async () => {
   server['/api/admin/v1/reviews/9'] = {
     id: 9,
+    status: 'SUBMITTED',
     relativeStarted: true,
     hasHealthNote: false,
+    phoneConfirmedAt: '2026-12-20T10:00:00Z',
     fields: { name: 'Айжана', sex: 'FEMALE', birthDate: '2000-01-15', preferredLanguage: 'RUSSIAN' },
   }
   server['/api/admin/v1/profiles/9/photos'] = [{ id: 3, selfie: false, present: true }, { id: 4, selfie: true, present: true }]
@@ -212,6 +214,268 @@ test('проверка анкеты: возраст рядом с датой р�
   await waitFor(() => expect(posts('/api/admin/v1/reviews/9/approve')).toHaveLength(1))
   // После решения менеджер возвращается к очереди
   expect(await screen.findByRole('heading', { level: 1, name: 'Анкеты на проверке' })).toBeTruthy()
+})
+
+/** Анкета на проверке, как её отдаёт сервер. called — когда менеджер подтвердил номер звонком. */
+const pending = (called: string | null, status = 'SUBMITTED') => ({
+  id: 9,
+  status,
+  relativeStarted: false,
+  hasHealthNote: false,
+  phoneConfirmedAt: called,
+  fields: { name: 'Айжана', sex: 'FEMALE' },
+})
+
+test('проверка анкеты: без звонка не одобрить — номер открывается кнопкой, отметка ставится после вопроса, и тогда «Одобрить» работает', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null)
+  server['/api/admin/v1/profiles/9/photos'] = []
+  server['/api/admin/v1/reviews/9/phone'] = { phone: '+996700123456' }
+  open('/admin/reviews/9')
+
+  const call = await screen.findByRole('region', { name: 'Звонок' })
+  // Номера на экране нет, пока менеджер сам его не открыл: каждое открытие — запись в журнале
+  expect(gets('/api/admin/v1/reviews/9/phone')).toEqual([])
+  expect(within(call).queryByRole('link')).toBeNull()
+
+  // «Одобрить» объясняет, чего не хватает, — без вопроса и без запроса
+  press(screen.getByRole('button', { name: 'Одобрить' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Сначала позвоните человеку и отметьте, что номер подтверждён.')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(posts('/api/admin/v1/reviews/9/approve')).toEqual([])
+
+  press(within(call).getByRole('button', { name: 'Показать номер (запишется в журнал)' }))
+  const number = await within(call).findByRole('link', { name: '+996 700 123 456' })
+  expect(number.getAttribute('href')).toBe('tel:+996700123456')
+  expect(gets('/api/admin/v1/reviews/9/phone')).toHaveLength(1)
+  // Кнопки «Показать номер» уже нет: фокус — на номере, а не «нигде». Прежняя ошибка убрана
+  await waitFor(() => expect(document.activeElement).toBe(number))
+  expect(within(call).queryByRole('button', { name: /Показать номер/ })).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+
+  press(within(call).getByRole('button', { name: 'Номер подтверждён' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByRole('heading').textContent).toBe('Номер подтверждён?')
+  expect(posts('/api/admin/v1/reviews/9/phone/confirm')).toEqual([])
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Да, подтверждён' }))
+  // Вместе с отметкой уходит номер, по которому менеджер звонил
+  await waitFor(() => expect(posts('/api/admin/v1/reviews/9/phone/confirm')).toEqual([{ phone: '+996700123456' }]))
+
+  const done = await within(call).findByText(/^Номер подтверждён звонком \d\d\.\d\d\.\d{4}\.$/)
+  await waitFor(() => expect(document.activeElement).toBe(done))
+  // Номер больше не нужен и с экрана убран; анкету заново не запрашивали — это была бы лишняя запись в журнале
+  expect(within(call).queryByRole('link')).toBeNull()
+  expect(within(call).queryByRole('button')).toBeNull()
+  expect(gets('/api/admin/v1/reviews/9')).toHaveLength(1)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Одобрить' }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Одобрить' }))
+  await waitFor(() => expect(posts('/api/admin/v1/reviews/9/approve')).toHaveLength(1))
+})
+
+test('проверка анкеты: отказались в окне «Номер подтверждён?» — отметка не ставится, номер остаётся на экране', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null)
+  server['/api/admin/v1/profiles/9/photos'] = []
+  server['/api/admin/v1/reviews/9/phone'] = { phone: '+996700123456' }
+  open('/admin/reviews/9')
+  const call = await screen.findByRole('region', { name: 'Звонок' })
+  press(within(call).getByRole('button', { name: /Показать номер/ }))
+  const confirmCall = await within(call).findByRole('button', { name: 'Номер подтверждён' })
+
+  press(confirmCall)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Отмена' }))
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(posts('/api/admin/v1/reviews/9/phone/confirm')).toEqual([])
+  expect(within(call).getByRole('link', { name: '+996 700 123 456' })).toBeTruthy()
+  await waitFor(() => expect(document.activeElement).toBe(confirmCall))
+})
+
+test('проверка анкеты: номер уже подтверждён — видна дата звонка, номер не открывается, одобрение идёт сразу', async () => {
+  server['/api/admin/v1/reviews/9'] = pending('2026-12-20T10:00:00Z')
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+
+  const call = await screen.findByRole('region', { name: 'Звонок' })
+  expect(within(call).getByText('Номер подтверждён звонком 20.12.2026.')).toBeTruthy()
+  expect(within(call).queryByRole('button')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Одобрить' }))
+  expect(await screen.findByRole('dialog')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('проверка анкеты: анкета не на проверке и номер не подтверждён — блока «Звонок» нет', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null, 'APPROVED')
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+
+  expect(await screen.findByRole('heading', { name: 'Анкета' })).toBeTruthy()
+  expect(screen.queryByRole('region', { name: 'Звонок' })).toBeNull()
+  // Так открываются и анкеты, одобренные до появления звонка: «Одобрить» ведёт к вопросу, как раньше
+  fireEvent.click(screen.getByRole('button', { name: 'Одобрить' }))
+  expect(await screen.findByRole('dialog')).toBeTruthy()
+})
+
+test('проверка анкеты: не дозвонились — готовая причина подставляется в возврат, её можно отправить', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null)
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+  fireEvent.click(await screen.findByRole('button', { name: 'Вернуть' }))
+  const reason = screen.getByLabelText(/Что нужно исправить/) as HTMLTextAreaElement
+  expect(reason.value).toBe('')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Подставить: не дозвонились' }))
+
+  const text = 'Мы не смогли дозвониться по вашему номеру. Проверьте номер в настройках, исправьте его, если в нём ошибка, и отправьте анкету ещё раз.'
+  expect(reason.value).toBe(text)
+  fireEvent.click(screen.getByRole('button', { name: 'Вернуть' }))
+  await waitFor(() => expect(posts('/api/admin/v1/reviews/9/return')).toEqual([{ reason: text }]))
+})
+
+test('проверка анкеты: готовая причина «не дозвонились» не стирает написанное менеджером — встаёт следом и не повторяется', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null)
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+  fireEvent.click(await screen.findByRole('button', { name: 'Вернуть' }))
+  const reason = screen.getByLabelText(/Что нужно исправить/) as HTMLTextAreaElement
+  fireEvent.change(reason, { target: { value: 'Замените первое фото: лица не видно. ' } })
+  const add = screen.getByRole('button', { name: 'Подставить: не дозвонились' })
+
+  fireEvent.click(add)
+
+  const ready = 'Мы не смогли дозвониться по вашему номеру. Проверьте номер в настройках, исправьте его, если в нём ошибка, и отправьте анкету ещё раз.'
+  const both = `Замените первое фото: лица не видно.\n\n${ready}`
+  expect(reason.value).toBe(both)
+  // Второе нажатие ничего не добавляет
+  fireEvent.click(add)
+  expect(reason.value).toBe(both)
+  fireEvent.click(screen.getByRole('button', { name: 'Вернуть' }))
+  await waitFor(() => expect(posts('/api/admin/v1/reviews/9/return')).toEqual([{ reason: both }]))
+})
+
+test('проверка анкеты: готовая причина не помещается — текст менеджера не тронут и не обрезан, сказано почему', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null)
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+  fireEvent.click(await screen.findByRole('button', { name: 'Вернуть' }))
+  const reason = screen.getByLabelText(/Что нужно исправить/) as HTMLTextAreaElement
+  const add = screen.getByRole('button', { name: 'Подставить: не дозвонились' })
+  const ready = 'Мы не смогли дозвониться по вашему номеру. Проверьте номер в настройках, исправьте его, если в нём ошибка, и отправьте анкету ещё раз.'
+  // Сервер принимает причину до 500 знаков; между своим текстом и готовой причиной — пустая строка
+  const room = 500 - ready.length - 2
+
+  // На один знак больше, чем помещается
+  const long = 'а'.repeat(room + 1)
+  fireEvent.change(reason, { target: { value: long } })
+  fireEvent.click(add)
+  expect(reason.value).toBe(long)
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Готовая причина не помещается: в причине не больше 500 знаков. Сократите свой текст.',
+  )
+
+  // Ровно помещается: причина встала целиком, ошибка убрана
+  const fits = 'а'.repeat(room)
+  fireEvent.change(reason, { target: { value: fits } })
+  fireEvent.click(add)
+  expect(reason.value).toBe(`${fits}\n\n${ready}`)
+  expect(reason.value).toHaveLength(500)
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('проверка анкеты: ошибка прошлого действия не остаётся над формой возврата и после её закрытия', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null)
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+
+  // «Одобрить» без звонка — ошибка. К причине возврата она отношения не имеет
+  press(await screen.findByRole('button', { name: 'Одобрить' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Сначала позвоните человеку и отметьте, что номер подтверждён.')
+  fireEvent.click(screen.getByRole('button', { name: 'Вернуть' }))
+  expect(screen.getByLabelText(/Что нужно исправить/)).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+
+  // И обратно: ошибка формы возврата не остаётся, когда форму закрыли
+  fireEvent.change(screen.getByLabelText(/Что нужно исправить/), { target: { value: 'а'.repeat(480) } })
+  fireEvent.click(screen.getByRole('button', { name: 'Подставить: не дозвонились' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+  expect(screen.queryByLabelText(/Что нужно исправить/)).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('проверка анкеты: номер подтверждён — готовой причины «не дозвонились» в возврате нет', async () => {
+  server['/api/admin/v1/reviews/9'] = pending('2026-12-20T10:00:00Z')
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Вернуть' }))
+
+  expect(screen.getByLabelText(/Что нужно исправить/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Подставить: не дозвонились' })).toBeNull()
+})
+
+test('проверка анкеты: номер не открылся или отметка не поставилась — ошибка на экране, фокус снова на нажатой кнопке', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null)
+  server['/api/admin/v1/profiles/9/photos'] = []
+  open('/admin/reviews/9')
+  const call = await screen.findByRole('region', { name: 'Звонок' })
+  const show = within(call).getByRole('button', { name: /Показать номер/ })
+
+  // Адреса номера в таблице сервера нет — он отвечает «не найдено»
+  press(show)
+  expect((await screen.findByRole('alert')).textContent).toBe(failed)
+  await waitFor(() => expect(document.activeElement).toBe(show))
+
+  server['/api/admin/v1/reviews/9/phone'] = { phone: '+996700123456' }
+  failing('/api/admin/v1/reviews/9/phone/confirm', 409, 'review.not_pending')
+  press(show)
+  const confirmCall = await within(call).findByRole('button', { name: 'Номер подтверждён' })
+  press(confirmCall)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Да, подтверждён' }))
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Эта анкета уже проверена.')
+  // Отметки нет: номер и кнопка остались
+  expect(within(call).getByRole('link', { name: '+996 700 123 456' })).toBeTruthy()
+  await waitFor(() => expect(document.activeElement).toBe(confirmCall))
+})
+
+// Пока номер не подтверждён, человек может исправить его в настройках — и во время самого звонка
+test('проверка анкеты: человек изменил номер во время звонка — отметки нет, старый номер убран, менеджер открывает новый', async () => {
+  server['/api/admin/v1/reviews/9'] = pending(null)
+  server['/api/admin/v1/profiles/9/photos'] = []
+  server['/api/admin/v1/reviews/9/phone'] = { phone: '+996700123456' }
+  open('/admin/reviews/9')
+  const call = await screen.findByRole('region', { name: 'Звонок' })
+  press(within(call).getByRole('button', { name: /Показать номер/ }))
+  press(await within(call).findByRole('button', { name: 'Номер подтверждён' }))
+
+  // Сервер: у человека уже другой номер, по прежнему отметку не ставим
+  failing('/api/admin/v1/reviews/9/phone/confirm', 409, 'review.phone_changed')
+  server['/api/admin/v1/reviews/9/phone'] = { phone: '+996555987654' }
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Да, подтверждён' }))
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Человек только что изменил номер. Откройте номер ещё раз и позвоните по новому.')
+  expect(posts('/api/admin/v1/reviews/9/phone/confirm')).toEqual([{ phone: '+996700123456' }])
+  // Прежний номер с экрана убран вместе с кнопкой «Номер подтверждён»; фокус — на «Показать номер»
+  expect(within(call).queryByRole('link')).toBeNull()
+  expect(within(call).queryByRole('button', { name: 'Номер подтверждён' })).toBeNull()
+  const show = within(call).getByRole('button', { name: /Показать номер/ })
+  await waitFor(() => expect(document.activeElement).toBe(show))
+  // Отметки нет: «Одобрить» по-прежнему просит позвонить
+  expect(within(call).queryByText(/Номер подтверждён звонком/)).toBeNull()
+
+  // Менеджер открывает номер заново — это уже новый номер, и отметка уйдёт с ним
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') return respond(200, {})
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  press(show)
+  expect((await within(call).findByRole('link', { name: '+996 555 987 654' })).getAttribute('href')).toBe('tel:+996555987654')
+  expect(screen.queryByRole('alert')).toBeNull()
+  press(within(call).getByRole('button', { name: 'Номер подтверждён' }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Да, подтверждён' }))
+  await waitFor(() => expect(posts('/api/admin/v1/reviews/9/phone/confirm')).toEqual([{ phone: '+996700123456' }, { phone: '+996555987654' }]))
+  expect(await within(call).findByText(/^Номер подтверждён звонком/)).toBeTruthy()
 })
 
 // Первый пароль менеджеру задаёт главный: сменить его на свой можно в панели любому менеджеру
@@ -380,7 +644,7 @@ test('числа в меню запрашиваются при открытии 
 })
 
 test('после решения по анкете числа обновляются один раз, хотя менеджер ещё и переходит к очереди', async () => {
-  server['/api/admin/v1/reviews/9'] = { id: 9, relativeStarted: false, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE' } }
+  server['/api/admin/v1/reviews/9'] = { id: 9, status: 'SUBMITTED', relativeStarted: false, hasHealthNote: false, phoneConfirmedAt: '2026-12-20T10:00:00Z', fields: { name: 'Айжана', sex: 'FEMALE' } }
   server['/api/admin/v1/profiles/9/photos'] = []
   open('/admin/reviews/9')
 
@@ -566,7 +830,7 @@ test('жалобы с обжалованиями и анкета с подска
   // Анкета ещё в пути, а подсказка о тесте уже запрошена
   await waitFor(() => expect(gets('/api/admin/v1/profiles/9/test-check')).toHaveLength(1))
   await act(async () =>
-    review.answer(200, { id: 9, relativeStarted: false, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE' } }),
+    review.answer(200, { id: 9, status: 'SUBMITTED', relativeStarted: false, hasHealthNote: false, phoneConfirmedAt: '2026-12-20T10:00:00Z', fields: { name: 'Айжана', sex: 'FEMALE' } }),
   )
   expect(await screen.findByText('Тест пройден очень быстро (40 с). Возможно, человек отвечал не читая.')).toBeTruthy()
 })
@@ -574,7 +838,7 @@ test('жалобы с обжалованиями и анкета с подска
 // Заголовок берётся из адреса, а данные — из загрузки. Без перезагрузки менеджер одобрил бы
 // анкету №10, глядя на данные анкеты №9
 test('номер анкеты в адресе сменился на той же странице — на проверке открыта новая анкета, а не прежняя', async () => {
-  const review = (id: number, name: string) => ({ id, relativeStarted: false, hasHealthNote: false, fields: { name, sex: 'FEMALE' } })
+  const review = (id: number, name: string) => ({ id, status: 'SUBMITTED', relativeStarted: false, hasHealthNote: false, phoneConfirmedAt: '2026-12-20T10:00:00Z', fields: { name, sex: 'FEMALE' } })
   server['/api/admin/v1/reviews/9'] = review(9, 'Айжана')
   server['/api/admin/v1/reviews/10'] = review(10, 'Бегимай')
   server['/api/admin/v1/profiles/9/photos'] = []
@@ -1493,7 +1757,7 @@ test('жалоба: решение не принято из-за сбоя — ф
 })
 
 test('проверка анкеты: причина возврата, отправленная дважды, уходит один раз; после отказа фокус снова на «Вернуть»', async () => {
-  server['/api/admin/v1/reviews/9'] = { id: 9, relativeStarted: false, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE' } }
+  server['/api/admin/v1/reviews/9'] = { id: 9, status: 'SUBMITTED', relativeStarted: false, hasHealthNote: false, phoneConfirmedAt: '2026-12-20T10:00:00Z', fields: { name: 'Айжана', sex: 'FEMALE' } }
   server['/api/admin/v1/profiles/9/photos'] = []
   failing('/api/admin/v1/reviews/9/return')
   open('/admin/reviews/9')
@@ -1510,7 +1774,7 @@ test('проверка анкеты: причина возврата, отпра
 })
 
 test('проверка анкеты: одобрение не прошло из-за сбоя — после вопроса и отказа фокус снова на «Одобрить»', async () => {
-  server['/api/admin/v1/reviews/9'] = { id: 9, relativeStarted: false, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE' } }
+  server['/api/admin/v1/reviews/9'] = { id: 9, status: 'SUBMITTED', relativeStarted: false, hasHealthNote: false, phoneConfirmedAt: '2026-12-20T10:00:00Z', fields: { name: 'Айжана', sex: 'FEMALE' } }
   server['/api/admin/v1/profiles/9/photos'] = []
   const approving = deferred()
   fetchMock.mockImplementation((url: string, options?: RequestInit) => {

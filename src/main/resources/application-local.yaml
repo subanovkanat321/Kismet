@@ -28,3 +28,7 @@ kismet:
     password: ${KISMET_CHIEF_PASSWORD:local-password}
   mail:
     from: ${KISMET_MAIL_FROM:${kismet.brand} <no-reply@kismet.local>}
+  matching:
+    # На сервере кандидаты открываются с 30 одобренных анкет каждого пола (ТЗ). На ноутбуке столько
+    # вымышленных анкет никто не заведёт: чтобы увидеть подбор, хватит одного парня и одной девушки
+    min-profiles-per-sex: ${KISMET_MATCHING_MIN_PROFILES_PER_SEX:1}

@@ -1,19 +1,37 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Check, Eye, Lock, TriangleAlert, Undo2 } from 'lucide-react'
-import { api, type PhotoItem, type ProfileFields } from '../api'
+import { Check, Eye, Lock, Phone, PhoneCall, TriangleAlert, Undo2 } from 'lucide-react'
+import { api, ApiError, type PhotoItem, type ProfileFields, type ProfileView } from '../api'
 import { fieldOrder, fieldText } from '../profileText'
-import { ageOn } from '../text'
-import { ErrorText, Loading, PageHead, useAgeText, useBusy, useConfirm, useDateText, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import { ageOn, phoneText } from '../text'
+import {
+  ErrorText,
+  Loading,
+  PageHead,
+  useAgeText,
+  useBusy,
+  useConfirm,
+  useDateText,
+  useErrorText,
+  useFocusNext,
+  useOnMount,
+  useProfileTexts,
+} from '../ui'
 import { useAdmin } from './context'
 
 interface Detail {
   id: number
+  status: ProfileView['status']
   relativeStarted: boolean
   hasHealthNote: boolean
+  /** Когда менеджер подтвердил номер звонком. Пусто — ещё не подтверждён: одобрить анкету нельзя. */
+  phoneConfirmedAt: string | null
   fields: ProfileFields
 }
+
+/** Длина причины возврата: столько принимает сервер (ReviewController.ReturnRequest). */
+const REASON_MAX = 500
 
 interface TestCheck {
   tooFast: boolean
@@ -21,7 +39,10 @@ interface TestCheck {
   seconds: number
 }
 
-/** Одна анкета на проверке: фото рядом с селфи, сама анкета и решение — одобрить или вернуть. */
+/**
+ * Одна анкета на проверке: фото рядом с селфи, сама анкета, звонок человеку и решение — одобрить
+ * или вернуть. Номер телефона открывается отдельной кнопкой: каждое открытие сервер пишет в журнал.
+ */
 export default function Review() {
   const id = Number(useParams().id)
   const { t } = useTranslation()
@@ -37,6 +58,7 @@ export default function Review() {
   const [photos, setPhotos] = useState<PhotoItem[]>([])
   const [health, setHealth] = useState<string>()
   const [check, setCheck] = useState<TestCheck>()
+  const [phone, setPhone] = useState<string>()
   const [returning, setReturning] = useState(false)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string>()
@@ -64,6 +86,10 @@ export default function Review() {
     })()
   })
 
+  // Кнопка, которую нажал менеджер, со страницы исчезает: вместо «Показать номер» стоит сам
+  // номер, вместо «Номер подтверждён» — строка с датой. Фокус переходит на то, что появилось
+  const focusNext = useFocusNext()
+
   async function act(action: () => Promise<unknown>) {
     await run(async () => {
       setError(undefined)
@@ -77,7 +103,58 @@ export default function Review() {
     })
   }
 
+  /** Номер, по которому менеджер звонит. Открытие сервер записывает в журнал. */
+  async function showPhone() {
+    await run(async () => {
+      setError(undefined)
+      try {
+        const shown = await api.get<{ phone: string }>(`/api/admin/v1/reviews/${id}/phone`)
+        focusNext('review-phone')
+        setPhone(shown.phone)
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
+  }
+
+  /** Менеджер дозвонился. Отметку нельзя снять, поэтому сначала спрашиваем. */
+  async function confirmPhone() {
+    const called = phone
+    if (!called) return
+    const agreed = await confirm({
+      title: t('adm.reviews.callConfirmTitle'),
+      text: t('adm.reviews.callConfirmText'),
+      confirmLabel: t('adm.reviews.callConfirmYes'),
+    })
+    if (!agreed) return
+    await run(async () => {
+      setError(undefined)
+      try {
+        // Вместе с отметкой уходит номер, по которому звонили. Пока номер не подтверждён, человек
+        // может исправить его в настройках — и во время звонка тоже; тогда сервер отметку не
+        // поставит: новый номер никто не проверял
+        await api.post(`/api/admin/v1/reviews/${id}/phone/confirm`, { phone: called })
+        focusNext('review-phone-done')
+        // Анкету заново не запрашиваем: каждое её открытие — запись в журнале
+        setDetail((before) => before && { ...before, phoneConfirmedAt: new Date().toISOString() })
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'review.phone_changed') {
+          // Номер на экране устарел. Убираем его: менеджер откроет новый (это новая запись в журнале)
+          focusNext('review-phone-show')
+          setPhone(undefined)
+        }
+        setError(errorText(e))
+      }
+    })
+  }
+
   async function approve() {
+    // Без подтверждённого номера сервер анкету не одобрит. Говорим об этом сразу и теми же
+    // словами, а не после вопроса «Одобрить анкету?»
+    if (needsCall) {
+      setError(errorText(new ApiError(409, { code: 'review.phone_not_confirmed' })))
+      return
+    }
     const agreed = await confirm({
       title: t('adm.reviews.approveTitle', { id }),
       text: t('adm.reviews.approveText'),
@@ -94,12 +171,38 @@ export default function Review() {
     }
   }
 
+  /** Открыть или закрыть форму возврата. Ошибка прошлого действия («номер не подтверждён») к ней не относится. */
+  function toggleReturning(open: boolean) {
+    setError(undefined)
+    setReturning(open)
+  }
+
+  /**
+   * Готовая причина «не дозвонились». Менеджер мог уже написать своё (что ещё исправить в анкете) —
+   * его текст остаётся, готовая причина встаёт следом; второй раз не добавляется.
+   */
+  function addUnreached() {
+    const ready = t('adm.reviews.unreachedReason')
+    const own = reason.trim()
+    if (own.includes(ready)) return
+    const next = own ? `${own}\n\n${ready}` : ready
+    // Не помещается — ничего не обрезаем: человек прочёл бы оборванную фразу
+    if (next.length > REASON_MAX) {
+      setError(t('adm.reviews.unreachedNoRoom', { max: REASON_MAX }))
+      return
+    }
+    setError(undefined)
+    setReason(next)
+  }
+
   function giveBack(event: FormEvent) {
     event.preventDefault()
     void act(() => api.post(`/api/admin/v1/reviews/${id}/return`, { reason }))
   }
 
   const back = { to: '/admin/reviews', label: t('review.back') }
+  // Анкета на проверке, а номер ещё не подтверждён: менеджеру нужно позвонить
+  const needsCall = detail?.status === 'SUBMITTED' && !detail.phoneConfirmedAt
   if (!detail) {
     return (
       <>
@@ -189,6 +292,44 @@ export default function Review() {
             ))}
         </section>
 
+        {(detail.phoneConfirmedAt || needsCall) && (
+          <section className="card stack call" aria-labelledby="call-title">
+            <h2 className="section-title" id="call-title">
+              <PhoneCall aria-hidden="true" />
+              {t('adm.reviews.call')}
+            </h2>
+            {detail.phoneConfirmedAt ? (
+              <p className="ok" id="review-phone-done" tabIndex={-1}>
+                {t('adm.reviews.callDone', { date: dateText(detail.phoneConfirmedAt) })}
+              </p>
+            ) : (
+              <>
+                <p className="note">{t('adm.reviews.callLead')}</p>
+                {phone === undefined ? (
+                  <div>
+                    <button className="button" type="button" id="review-phone-show" disabled={busy} onClick={() => void showPhone()}>
+                      <Eye aria-hidden="true" />
+                      {t('adm.reviews.callShow')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="actions">
+                    <a className="button primary" id="review-phone" href={`tel:${phone}`}>
+                      <Phone aria-hidden="true" />
+                      {phoneText(phone)}
+                    </a>
+                    <button className="button deep" type="button" disabled={busy} onClick={() => void confirmPhone()}>
+                      <Check aria-hidden="true" />
+                      {t('adm.reviews.callConfirm')}
+                    </button>
+                  </div>
+                )}
+                <p className="note">{t('adm.reviews.callFailed')}</p>
+              </>
+            )}
+          </section>
+        )}
+
         {/* Решение — узкая полоса у нижнего края экрана: она видна, пока менеджер читает анкету */}
         <section className="card decision" aria-label={t('adm.reviews.decision')}>
           <ErrorText>{error}</ErrorText>
@@ -198,7 +339,7 @@ export default function Review() {
                 <Check aria-hidden="true" />
                 {t('review.approve')}
               </button>
-              <button className="button" type="button" disabled={busy} onClick={() => setReturning(true)}>
+              <button className="button" type="button" disabled={busy} onClick={() => toggleReturning(true)}>
                 <Undo2 aria-hidden="true" />
                 {t('adm.reviews.giveBackShort')}
               </button>
@@ -209,15 +350,22 @@ export default function Review() {
               <h2 className="step-title">{t('review.returnTitle')}</h2>
               <label className="field">
                 <span>{t('review.reason')}</span>
-                <textarea name="reason" rows={3} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} required autoFocus />
+                <textarea name="reason" rows={3} value={reason} maxLength={REASON_MAX} onChange={(e) => setReason(e.target.value)} required autoFocus />
                 <small>{t('adm.reviews.returnHint')}</small>
               </label>
+              {needsCall && (
+                <div>
+                  <button className="button small" type="button" onClick={addUnreached}>
+                    {t('adm.reviews.unreached')}
+                  </button>
+                </div>
+              )}
               <div className="actions">
                 <button className="button primary" type="submit" disabled={busy}>
                   <Undo2 aria-hidden="true" />
                   {t('review.giveBack')}
                 </button>
-                <button className="button quiet" type="button" onClick={() => setReturning(false)}>
+                <button className="button quiet" type="button" onClick={() => toggleReturning(false)}>
                   {t('ui.cancel')}
                 </button>
               </div>

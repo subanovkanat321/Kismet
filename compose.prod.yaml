@@ -92,6 +92,8 @@ services:
       KISMET_SMTP_USERNAME: ${KISMET_SMTP_USERNAME:-}
       KISMET_SMTP_PASSWORD: ${KISMET_SMTP_PASSWORD:-}
       KISMET_MAIL_FROM: ${KISMET_MAIL_FROM:?задайте KISMET_MAIL_FROM в .env (от кого письма)}
+      # Адрес сайта для ссылки в письме «В кабинете есть новости»
+      KISMET_SITE_URL: https://${KISMET_DOMAIN}
       # Журнал удалений — в своём томе, отдельно от базы: восстановление базы из копии его не откатывает
       KISMET_ERASURE_JOURNAL: /app/journal/erasure.log
       # С какого числа одобренных анкет каждого пола открываются кандидаты (ТЗ — 30)

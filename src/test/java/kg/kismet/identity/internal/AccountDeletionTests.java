@@ -31,6 +31,11 @@ class AccountDeletionTests {
 		Person woman = couple[1];
 		world.pair(man, woman);
 		long profileId = world.profileOf(woman);
+		// У неё есть настройка писем о новостях и подтверждённый звонком телефон: их тоже нужно стереть
+		assertThat(woman.browser().put("/api/v1/notifications/mail", "{\"enabled\":false}")).hasStatusOk();
+		assertThat(count("select count(*) from news_mail where user_id = :id", woman.userId())).isOne();
+		assertThat(count("select count(*) from users where id = :id and phone_confirmed_at is not null", woman.userId()))
+			.isOne();
 
 		assertThat(woman.browser().post("/api/v1/auth/account/delete", "{\"password\":\"not-my-password\"}"))
 			.hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
@@ -49,13 +54,14 @@ class AccountDeletionTests {
 		assertThat(count("select count(*) from answers where profile_id = :id", profileId)).isZero();
 		assertThat(count("select count(*) from photos where profile_id = :id", profileId)).isZero();
 		assertThat(count("select count(*) from notifications where user_id = :id", woman.userId())).isZero();
+		assertThat(count("select count(*) from news_mail where user_id = :id", woman.userId())).isZero();
 		assertThat(count("select count(*) from consents where user_id = :id and withdrawn_at is null", woman.userId())).isZero();
-		// В строке аккаунта нет ни почты, ни телефона, ни пароля
+		// В строке аккаунта нет ни почты, ни телефона с отметкой о звонке, ни пароля
 		assertThat(jdbc.sql("""
 				select coalesce(email_sealed, '') || '|' || coalesce(encode(email_index, 'hex'), '') || '|'
 				    || coalesce(phone_sealed, '') || '|' || coalesce(encode(phone_index, 'hex'), '') || '|'
-				    || password_hash || '|' || status
-				from users where id = :id""").param("id", woman.userId()).query(String.class).single()).isEqualTo("|||||DELETED");
+				    || coalesce(phone_confirmed_at::text, '') || '|' || password_hash || '|' || status
+				from users where id = :id""").param("id", woman.userId()).query(String.class).single()).isEqualTo("||||||DELETED");
 		// У него осталась только закрытая пара, без её имени
 		var pairs = man.browser().get("/api/v1/pairs");
 		assertThat(pairs).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");

@@ -1227,6 +1227,18 @@
   white-space: nowrap;
 }
 
+/* Свой номер в настройках: одной строкой, как и номер в паре */
+.phone-own {
+  margin: 0;
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums;
+  font-size: clamp(1.15rem, 5.6vw, 1.45rem);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
 .phone-box .companion {
   flex: 1 1 100%;
   padding-top: 0.75rem;

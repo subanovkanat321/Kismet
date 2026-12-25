@@ -112,17 +112,25 @@
   text-decoration: none;
   white-space: nowrap;
   border-radius: var(--radius-pill);
+}
+
+/* Неактивный пункт приглушён — значок и надпись, но не число дел: приглушённое вместе с пунктом,
+   двузначное число не дотягивало до нормы контраста (4,41 при норме 4,5) */
+.admin-nav a > :not(.badge) {
   opacity: 0.82;
 }
 
 .admin-nav a:hover {
   background: rgb(255 255 255 / 9%);
-  opacity: 1;
 }
 
 .admin-nav a[aria-current='page'] {
   color: #fff;
   background: rgb(255 255 255 / 15%);
+}
+
+.admin-nav a:hover > :not(.badge),
+.admin-nav a[aria-current='page'] > :not(.badge) {
   opacity: 1;
 }
 
@@ -749,6 +757,12 @@ p.task-more > span {
 @media (min-width: 60rem) {
   .review {
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+
+  /* Звонок — в правой колонке, под анкетой. Во всю ширину его ставить нельзя: фото слева
+     «прилипают» к верху экрана и на невысоком экране легли бы поверх номера и кнопок звонка */
+  .review .call {
+    grid-column: 2;
   }
 
   .review .decision {

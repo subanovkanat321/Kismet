@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import i18next from 'i18next'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { BRAND } from '../brandName'
 
@@ -9,6 +10,9 @@ const fetchMock = vi.fn()
 beforeEach(() => {
   localStorage.setItem('kismet.language', 'ky')
   vi.resetModules()
+  // Сама библиотека i18next у всех тестов файла одна (vi.resetModules её не трогает). Следим, на
+  // что «сайт» этого теста подписался, — чтобы после теста его подписку снять (afterEach)
+  vi.spyOn(i18next, 'on')
   vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal('scrollTo', vi.fn())
   fetchMock.mockImplementation(() =>
@@ -20,9 +24,89 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.doUnmock('./ky')
+  // «Сайт» прошлого теста запоминал язык в хранилище браузера (rememberLanguage в index.ts).
+  // Останься его подписка — он записал бы язык и за сайт следующего теста, который язык не выбирал
+  for (const [event, listener] of vi.mocked(i18next.on).mock.calls) {
+    if (event === 'languageChanged' && typeof listener === 'function' && listener.name === 'rememberLanguage') i18next.off(event, listener)
+  }
   vi.restoreAllMocks()
   fetchMock.mockReset()
   localStorage.clear()
+  window.history.pushState({}, '', '/')
+})
+
+// «Язык не выбирали» отличается от «выбрали русский» одним: в браузере нет записи о языке. Появись
+// она сама при первом открытии сайта, новый браузер переписывал бы язык аккаунта своим русским
+// (session.tsx) — и письмо человеку, который выбрал киргизский на телефоне, пришло бы по-русски
+test('сайт открыли впервые: язык по умолчанию выбранным не считается и не запоминается; сменили язык — запоминается', async () => {
+  localStorage.clear()
+  const { default: i18n, ready, languageChosenHere, switchLanguage } = await import('./index')
+  await ready
+  // О языке i18next может сообщить и после готовности — даём ему на это время
+  await act(async () => new Promise((done) => setTimeout(done, 20)))
+
+  expect(i18n.language).toBe('ru')
+  expect(localStorage.getItem('kismet.language')).toBeNull()
+  expect(languageChosenHere()).toBe(false)
+
+  expect(await switchLanguage('ky')).toBe(true)
+  expect(localStorage.getItem('kismet.language')).toBe('ky')
+  expect(languageChosenHere()).toBe(true)
+})
+
+test('в браузере записан язык, которого сайт не знает: это не выбор, сайт открывается по-русски', async () => {
+  localStorage.setItem('kismet.language', 'en')
+  const { default: i18n, ready, languageChosenHere } = await import('./index')
+  await ready
+
+  expect(i18n.language).toBe('ru')
+  expect(languageChosenHere()).toBe(false)
+})
+
+test('хранилище в браузере запрещено: язык, сменённый в этой вкладке, всё равно считается выбранным', async () => {
+  const forbidden = () => {
+    throw new DOMException('The operation is insecure.', 'SecurityError')
+  }
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(forbidden)
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(forbidden)
+  const { ready, languageChosenHere, switchLanguage } = await import('./index')
+  await ready
+  await act(async () => new Promise((done) => setTimeout(done, 20)))
+  expect(languageChosenHere()).toBe(false)
+
+  expect(await switchLanguage('ky')).toBe(true)
+
+  expect(languageChosenHere()).toBe(true)
+})
+
+// Новый браузер берёт язык из аккаунта. Словарь при этом может не скачаться — тогда сайт остаётся
+// русским, но язык аккаунта не трогает: человек его выбрал на другом устройстве
+test('язык в браузере не выбирали, в аккаунте киргизский, а словарь не скачался: сайт остаётся русским и язык аккаунта не переписывает', async () => {
+  localStorage.clear()
+  vi.doMock('./ky', () => {
+    throw new Error('нет связи')
+  })
+  fetchMock.mockImplementation((url: string) => {
+    const body =
+      url === '/api/v1/auth/me'
+        ? { id: 7, role: 'PARTICIPANT', mustChangePassword: false, language: 'ky' }
+        : url === '/api/v1/notifications/unread'
+          ? { unread: 0 }
+          : []
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }))
+  })
+  const { default: i18n, ready, languageChosenHere } = await import('./index')
+  const { default: App } = await import('../App')
+  await ready
+  window.history.pushState({}, '', '/settings')
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Настройки' })).toBeTruthy()
+  await act(async () => new Promise((done) => setTimeout(done, 50)))
+  expect(i18n.t('login.title')).toBe('Вход')
+  expect(languageChosenHere()).toBe(false)
+  const written = fetchMock.mock.calls.filter(([url, options]) => url === '/api/v1/auth/language' && options?.method === 'PUT')
+  expect(written).toEqual([])
 })
 
 // В режиме «инкогнито» некоторые браузеры запрещают хранилище: любое обращение к нему — ошибка

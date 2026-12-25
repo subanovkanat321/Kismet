@@ -170,6 +170,8 @@ export interface Me {
   id: number | null
   role: Role | null
   mustChangePassword: boolean
+  /** Язык, записанный в аккаунте: на нём сервер пишет письмо о новостях. Без входа — пусто. */
+  language?: 'ru' | 'ky' | null
 }
 
 export interface AdminMe {

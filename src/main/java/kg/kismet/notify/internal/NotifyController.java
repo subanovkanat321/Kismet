@@ -5,12 +5,17 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -37,18 +42,29 @@ class NotifyController {
 	record Inbox(int unread, List<Item> items) {
 	}
 
+	/** Настройка «присылать письмо, когда в кабинете есть новости». */
+	record MailSetting(boolean enabled) {
+	}
+
+	/** Без поля {@code enabled} запрос не принимается: молча выключить письма пустым запросом нельзя. */
+	record MailChange(@NotNull Boolean enabled) {
+	}
+
 	private final JdbcClient jdbc;
 
 	private final Notifications notifications;
 
 	private final Profiles profiles;
 
+	private final NewsMail newsMail;
+
 	private final Clock clock;
 
-	NotifyController(JdbcClient jdbc, Notifications notifications, Profiles profiles, Clock clock) {
+	NotifyController(JdbcClient jdbc, Notifications notifications, Profiles profiles, NewsMail newsMail, Clock clock) {
 		this.jdbc = jdbc;
 		this.notifications = notifications;
 		this.profiles = profiles;
+		this.newsMail = newsMail;
 		this.clock = clock;
 	}
 
@@ -68,17 +84,33 @@ class NotifyController {
 		return new Unread(unreadOf(user));
 	}
 
+	/**
+	 * Сколько непрочитанных. Раз человек об этом спросил, он на сайте и видит число у слова
+	 * «Сообщения» — письмо об этих сообщениях ему уже не нужно ({@link NewsMail}).
+	 */
 	private int unreadOf(CurrentUser user) {
-		return jdbc.sql("select count(*) from notifications where user_id = :user and read_at is null")
-			.param("user", user.id())
-			.query(Integer.class)
-			.single();
+		return newsMail.unreadSeenBy(user.id());
 	}
 
+	@GetMapping("/api/v1/notifications/mail")
+	MailSetting mail(@AuthenticationPrincipal CurrentUser user) {
+		return new MailSetting(newsMail.enabled(user.id()));
+	}
+
+	/** Включить или выключить письма о новостях. Сообщения в кабинете приходят в любом случае. */
+	@PutMapping("/api/v1/notifications/mail")
+	MailSetting mail(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody MailChange body) {
+		newsMail.enable(user.id(), body.enabled());
+		return new MailSetting(body.enabled());
+	}
+
+	/** Всё прочитано. Прочитал — значит, и видел: отметка «видел» нужна рассылке писем ({@link NewsMail}). */
 	@PostMapping("/api/v1/notifications/read")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void read(@AuthenticationPrincipal CurrentUser user) {
-		jdbc.sql("update notifications set read_at = :now where user_id = :user and read_at is null")
+		jdbc.sql("""
+				update notifications set read_at = :now, seen_at = coalesce(seen_at, :now)
+				where user_id = :user and read_at is null""")
 			.param("user", user.id())
 			.param("now", OffsetDateTime.now(clock))
 			.update();
@@ -113,10 +145,11 @@ class NotifyController {
 		toOwner(event.toProfileId(), "pair." + event.what().toLowerCase(Locale.ROOT), event.pairId());
 	}
 
-	/** Аккаунт удалён — его сообщения читать больше некому. */
+	/** Аккаунт удалён — его сообщения читать больше некому, и писать о них тоже. */
 	@EventListener
 	void on(AccountDeleted event) {
 		jdbc.sql("delete from notifications where user_id = :user").param("user", event.userId()).update();
+		newsMail.forget(event.userId());
 	}
 
 	private void toOwner(long profileId, String code, long subject) {

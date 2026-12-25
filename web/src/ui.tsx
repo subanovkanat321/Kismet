@@ -110,6 +110,27 @@ export function useBusy() {
   return [busy, run] as const
 }
 
+/**
+ * Куда поставить фокус после отрисовки, когда нажатая кнопка со страницы исчезает: вместо неё
+ * появляется результат («Показать номер» → сам номер, «Повторить» → раздел, форма → строка о
+ * том, что произошло). Без этого фокус остался бы «нигде», и путь с клавиатуры начался бы сначала.
+ * Вызов focusNext(id) перед сменой состояния — и после отрисовки фокус встанет на элемент с этим
+ * id, если он на странице есть. useLayoutEffect: в той же отрисовке, сразу за попыткой useBusy
+ * вернуть фокус на нажатую кнопку (вызывать после useBusy).
+ */
+export function useFocusNext() {
+  const next = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!next.current) return
+    const target = document.getElementById(next.current)
+    next.current = undefined
+    target?.focus()
+  })
+  return useCallback((id: string) => {
+    next.current = id
+  }, [])
+}
+
 export function Field({ label, hint, ...input }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="field">

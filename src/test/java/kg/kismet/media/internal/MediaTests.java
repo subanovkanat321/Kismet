@@ -351,7 +351,7 @@ class MediaTests {
 		long photo = TestWorld.number(person.browser().get("/api/v1/profiles/" + id + "/photos"), "id");
 
 		assertThat(person.browser().delete("/api/v1/photos/" + photo)).hasStatus(HttpStatus.CONFLICT);
-		world.chief().browser().post("/api/admin/v1/reviews/" + id + "/approve", null);
+		world.approveByPhone(world.chief().browser(), id);
 		assertThat(person.browser().upload("/api/v1/profiles/" + id + "/photos", TestWorld.picture(300, 200)))
 			.hasStatus(HttpStatus.CONFLICT)
 			.bodyJson()
@@ -411,7 +411,7 @@ class MediaTests {
 		media.eraseOldSelfies();
 		assertThat(stored(id, "SELFIE")).isEqualTo(1);
 
-		assertThat(world.chief().browser().post("/api/admin/v1/reviews/" + id + "/approve", null)).hasStatus(HttpStatus.NO_CONTENT);
+		world.approveByPhone(world.chief().browser(), id);
 		clock.advance(Duration.ofDays(30).plusMinutes(1));
 		media.eraseOldSelfies();
 		assertThat(stored(id, "SELFIE")).isZero();

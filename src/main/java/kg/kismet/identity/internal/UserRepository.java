@@ -21,13 +21,17 @@ public class UserRepository {
 	 * @param emailSealed зашифрованная почта — логин. Пусто у удалённого аккаунта и у аккаунта, созданного
 	 * до входа по почте
 	 * @param phoneSealed зашифрованный телефон. Пусто у менеджера и у удалённого аккаунта
+	 * @param language язык, на котором человек пользуется сайтом: {@code ru} или {@code ky}
+	 * @param phoneConfirmedAt когда менеджер подтвердил телефон звонком; пусто — ещё не подтверждён
 	 */
 	public record UserRow(long id, Role role, String emailSealed, String phoneSealed, String passwordHash,
-			boolean mustChangePassword, Sex managesSex, boolean active) {
+			boolean mustChangePassword, Sex managesSex, boolean active, String language,
+			OffsetDateTime phoneConfirmedAt, int phoneChanges) {
 	}
 
 	private static final String COLUMNS = """
-			id, role, email_sealed, phone_sealed, password_hash, must_change_password, manages_sex, status""";
+			id, role, email_sealed, phone_sealed, password_hash, must_change_password, manages_sex, status, language,
+			phone_confirmed_at, phone_changes""";
 
 	/** Имя ограничения «один адрес почты — один аккаунт» в базе (V19): по нему отличаем занятую почту от занятого телефона. */
 	static final String EMAIL_UNIQUE = "users_email_index_key";
@@ -149,11 +153,64 @@ public class UserRepository {
 			.update();
 	}
 
-	/** Стирает почту, телефон и пароль: войти в такой аккаунт нельзя, а адрес и номер снова свободны. */
+	/** Язык, на котором человек пользуется сайтом: на нём сервер пишет ему письма, которые отправляет сам. */
+	void setLanguage(long id, String language) {
+		jdbc.sql("update users set language = :language where id = :id").param("id", id).param("language", language).update();
+	}
+
+	/**
+	 * Менеджер дозвонился по номеру: телефон подтверждён. Отметка ставится на тот номер, по которому
+	 * звонили: если человек за это время изменил номер, отметки не будет.
+	 *
+	 * @param phoneIndex отпечаток номера, который видел менеджер
+	 * @return {@code false} — телефон уже подтверждён, номер уже другой или его у аккаунта нет
+	 */
+	public boolean confirmPhone(long id, byte[] phoneIndex, OffsetDateTime now) {
+		return jdbc.sql("""
+				update users set phone_confirmed_at = :now
+				where id = :id and phone_confirmed_at is null and phone_index = :index""")
+			.param("id", id)
+			.param("index", phoneIndex)
+			.param("now", now)
+			.update() == 1;
+	}
+
+	/**
+	 * Записать попытку исправить телефон.
+	 *
+	 * @return {@code false} — попытки кончились
+	 */
+	boolean countPhoneChange(long id, int max) {
+		return jdbc.sql("update users set phone_changes = phone_changes + 1 where id = :id and phone_changes < :max")
+			.param("id", id)
+			.param("max", max)
+			.update() == 1;
+	}
+
+	/**
+	 * Заменить телефон, пока менеджер его не подтвердил. Номер, занятый другим аккаунтом, база не
+	 * примет (уникальный отпечаток) — вызывающий ловит эту ошибку.
+	 *
+	 * @return {@code false} — телефон уже подтверждён
+	 */
+	boolean changePhone(long id, String phoneSealed, byte[] phoneIndex) {
+		return jdbc.sql("""
+				update users set phone_sealed = :phone, phone_index = :index
+				where id = :id and phone_confirmed_at is null and status = 'ACTIVE'""")
+			.param("id", id)
+			.param("phone", phoneSealed)
+			.param("index", phoneIndex)
+			.update() == 1;
+	}
+
+	/**
+	 * Стирает почту, телефон (вместе с отметкой о его подтверждении) и пароль: войти в такой аккаунт
+	 * нельзя, а адрес и номер снова свободны.
+	 */
 	void anonymize(long id) {
 		jdbc.sql("""
 				update users set email_sealed = null, email_index = null, phone_sealed = null, phone_index = null,
-				    password_hash = '', status = 'DELETED'
+				    phone_confirmed_at = null, password_hash = '', status = 'DELETED'
 				where id = :id""").param("id", id).update();
 	}
 
@@ -174,7 +231,8 @@ public class UserRepository {
 		var sex = rs.getString("manages_sex");
 		return new UserRow(rs.getLong("id"), Role.valueOf(rs.getString("role")), rs.getString("email_sealed"),
 				rs.getString("phone_sealed"), rs.getString("password_hash"), rs.getBoolean("must_change_password"),
-				sex == null ? null : Sex.valueOf(sex), "ACTIVE".equals(rs.getString("status")));
+				sex == null ? null : Sex.valueOf(sex), "ACTIVE".equals(rs.getString("status")), rs.getString("language"),
+				rs.getObject("phone_confirmed_at", OffsetDateTime.class), rs.getInt("phone_changes"));
 	}
 
 }
