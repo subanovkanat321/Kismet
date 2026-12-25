@@ -142,6 +142,8 @@ class PairingTests {
 		var his = man.browser().get("/api/v1/pairs");
 		assertThat(his).bodyJson().extractingPath("$[0].stage").isEqualTo("INTRODUCED");
 		assertThat(his).bodyJson().extractingPath("$[0].phone").isEqualTo(woman.phone());
+		// Решать больше нечего — и срока у пары больше нет: сайт по нему пишет «решить нужно до…»
+		assertThat(his).bodyJson().extractingPath("$[0].decideBy").isNull();
 		var hers = woman.browser().get("/api/v1/pairs");
 		assertThat(hers).bodyJson().extractingPath("$[0].phone").isEqualTo(man.phone());
 		assertThat(hers).bodyJson().extractingPath("$[0].companionPhone").isEqualTo("+996555111222");
@@ -161,6 +163,17 @@ class PairingTests {
 			.single()).isEqualTo(2);
 		// После обмена согласие уже не отозвать: телефон у второго человека есть
 		assertThat(woman.browser().delete(phones)).hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.code").isEqualTo("pair.not_deciding");
+		// Ответ на второе согласие потерялся в сети, и запрос ушёл ещё раз: это не ошибка, и ничего не меняется
+		assertThat(man.browser().post(phones, null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(woman.browser().post(phones, "{\"companionPhone\":\"0555 999 000\"}")).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(events(pairId, "INTRODUCED")).isEqualTo(1);
+		assertThat(events(pairId, "AGREED_MALE")).isEqualTo(1);
+		assertThat(events(pairId, "AGREED_FEMALE")).isEqualTo(1);
+		for (var person : couple) {
+			assertThat(notices(person, "pair.introduced", pairId)).isEqualTo(1);
+		}
+		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].companionPhone").isNull();
+		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].companionPhone").isEqualTo("+996555111222");
 	}
 
 	private long events(long pairId, String type) {
@@ -169,6 +182,24 @@ class PairingTests {
 			.param("type", type)
 			.query(Long.class)
 			.single();
+	}
+
+	/**
+	 * Человек без своей анкеты (новичок или представитель родственника) открыл «Мои пары»: пар нет, и
+	 * это не ошибка. Чужая пара ему по-прежнему не видна, и действия в ней закрыты.
+	 */
+	@Test
+	void personWithoutProfileHasNoPairs() {
+		var couple = world.couple();
+		long pairId = world.pair(couple[0], couple[1]);
+
+		for (var person : new Person[] { world.participant(), world.representative() }) {
+			assertThat(person.browser().get("/api/v1/pairs")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(0);
+			assertThat(person.browser().post("/api/v1/pairs/" + pairId + "/phones", "{}")).hasStatus(HttpStatus.NOT_FOUND)
+				.bodyJson()
+				.extractingPath("$.code")
+				.isEqualTo("profile.not_found");
+		}
 	}
 
 	/**
@@ -220,8 +251,45 @@ class PairingTests {
 	}
 
 	/**
+	 * Согласие отправлено ещё раз без номера родственника — со второй вкладки или со старой страницы.
+	 * Номер, оставленный в первый раз, при этом не пропадает: иначе второй человек его не получил бы, а
+	 * первый об этом не узнал. Новый номер заменяет прежний; убрать номер совсем — отозвать согласие.
+	 */
+	@Test
+	void repeatedAgreementKeepsCompanionPhone() {
+		var couple = world.couple();
+		Person man = couple[0];
+		Person woman = couple[1];
+		long pairId = world.pair(man, woman);
+		var phones = "/api/v1/pairs/" + pairId + "/phones";
+		assertThat(woman.browser().post(phones, "{\"companionPhone\":\"0555 333 444\"}")).hasStatus(HttpStatus.NO_CONTENT);
+		var stored = companionOf(pairId, "female");
+		// Свой номер она видит — так, как его получит второй человек. Ему до его согласия не видно ничего
+		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].myCompanionPhone").isEqualTo("+996555333444");
+		assertThat(TestWorld.body(man.browser().get("/api/v1/pairs"))).doesNotContain("555333444");
+
+		assertThat(woman.browser().post(phones, null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(woman.browser().post(phones, "{\"companionPhone\":\" \"}")).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(companionOf(pairId, "female")).isEqualTo(stored);
+		assertThat(events(pairId, "AGREED_FEMALE")).isEqualTo(1);
+
+		assertThat(woman.browser().post(phones, "{\"companionPhone\":\"0555 777 888\"}")).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(man.browser().post(phones, null)).hasStatus(HttpStatus.NO_CONTENT);
+
+		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].companionPhone").isEqualTo("+996555777888");
+		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].myCompanionPhone").isNull();
+		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].myCompanionPhone").isEqualTo("+996555777888");
+	}
+
+	private String companionOf(long pairId, String side) {
+		return jdbc.sql("select " + side + "_companion_sealed from pairs where id = :id").param("id", pairId).query(String.class).single();
+	}
+
+	/**
 	 * За 14 дней согласились не оба — пара закрывается сама: имя и фото снова закрыты, причина людям не
-	 * называется. Пара, где телефоны уже открыты, по сроку не закрывается.
+	 * называется. Срок строгий: согласие, пришедшее после него, уже не принимается, даже если задача по
+	 * расписанию пару ещё не закрыла. Пара, где телефоны уже открыты, по сроку не закрывается.
 	 */
 	@Test
 	void undecidedPairClosesAfter14Days() {
@@ -233,12 +301,37 @@ class PairingTests {
 		long introduced = world.introduced(man, people[2]);
 		assertThat(woman.browser().post("/api/v1/pairs/" + undecided + "/phones", null)).hasStatus(HttpStatus.NO_CONTENT);
 
-		clock.advance(Duration.ofDays(14).minusMinutes(1));
+		var deadline = java.time.OffsetDateTime.parse(TestWorld.text(woman.browser().get("/api/v1/pairs"), "decideBy")).toInstant();
+		clock.advance(Duration.between(clock.instant(), deadline).minusMinutes(1));
 		lifecycle.sweep();
 		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("MUTUAL");
 		assertThat(man.browser().get("/api/v1/photos/" + womanPhoto)).hasStatusOk();
 
-		clock.advance(Duration.ofMinutes(2));
+		clock.advance(Duration.ofMinutes(1));
+		// Срок наступил в эту самую секунду, задача по расписанию ещё не прошла. Обоим пара уже показывается
+		// закрытой: ни имени, ни кнопки, которая ничего не сделает
+		var early = woman.browser().get("/api/v1/pairs");
+		assertThat(early).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
+		assertThat(early).bodyJson().extractingPath("$[0].other").isNull();
+		assertThat(TestWorld.body(early)).doesNotContain("Азамат");
+		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[1].stage").isEqualTo("CLOSED");
+		// Её согласие уже записано, но его согласие телефоны не открывает
+		assertThat(man.browser().post("/api/v1/pairs/" + undecided + "/phones", null)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("pair.not_deciding");
+		assertThat(jdbc.sql("select introduced_at is null from pairs where id = :id").param("id", undecided).query(Boolean.class).single())
+			.isTrue();
+		// Позвать менеджера тоже уже нельзя: просьба стёрлась бы вместе с парой, а человеку написали бы,
+		// что она отправлена
+		assertThat(woman.browser().post("/api/v1/pairs/" + undecided + "/help", null)).hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.extractingPath("$.code")
+			.isEqualTo("pair.closed");
+		assertThat(jdbc.sql("select female_help_at is null from pairs where id = :id").param("id", undecided).query(Boolean.class).single())
+			.isTrue();
+		// И фото по прямой ссылке закрыто, не дожидаясь задачи по расписанию
+		assertThat(man.browser().get("/api/v1/photos/" + womanPhoto)).hasStatus(HttpStatus.NOT_FOUND);
 		lifecycle.sweep();
 
 		var hers = woman.browser().get("/api/v1/pairs");
@@ -274,17 +367,24 @@ class PairingTests {
 		Person woman = couple[1];
 		long pairId = world.pair(man, woman);
 		var phones = "/api/v1/pairs/" + pairId + "/phones";
+		// Так он видит пару до того, как она что-либо сделала
+		var untouched = TestWorld.body(man.browser().get("/api/v1/pairs"));
 		assertThat(woman.browser().post(phones, "{\"companionPhone\":\"0555 333 444\"}")).hasStatus(HttpStatus.NO_CONTENT);
+		// Её согласие ему не видно: ответ сервера тот же до последнего знака
+		assertThat(TestWorld.body(man.browser().get("/api/v1/pairs"))).isEqualTo(untouched);
 
 		assertThat(woman.browser().post("/api/v1/pairs/" + pairId + "/help", "{\"pressure\":true}")).hasStatus(HttpStatus.NO_CONTENT);
 
+		// И её сообщение о давлении — тоже
+		assertThat(TestWorld.body(man.browser().get("/api/v1/pairs"))).isEqualTo(untouched);
 		var hers = woman.browser().get("/api/v1/pairs");
 		assertThat(hers).bodyJson().extractingPath("$[0].stage").isEqualTo("ESCALATED");
 		assertThat(hers).bodyJson().extractingPath("$[0].agreed").isEqualTo(false);
 		assertThat(hers).bodyJson().extractingPath("$[0].other.name").isEqualTo("Азамат");
 		var his = man.browser().get("/api/v1/pairs");
 		assertThat(his).bodyJson().extractingPath("$[0].stage").isEqualTo("MUTUAL");
-		assertThat(TestWorld.body(his)).doesNotContain("ESCALATED").doesNotContain("pressure");
+		assertThat(his).bodyJson().extractingPath("$[0].pressureReported").isEqualTo(false);
+		assertThat(TestWorld.body(his)).doesNotContain("ESCALATED");
 		assertThat(TestWorld.body(man.browser().get("/api/v1/notifications"))).doesNotContain("pair.closed").doesNotContain("pressure");
 		// Ей решать о телефонах сейчас нельзя; повторное сообщение ничего не меняет
 		assertThat(woman.browser().post(phones, null)).hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.code").isEqualTo("pair.not_deciding");
@@ -308,9 +408,13 @@ class PairingTests {
 		assertThat(chiefTasks).bodyJson().extractingPath("$[?(@.pairId==" + pairId + ")].task").asArray().containsExactly("ESCALATED");
 		assertThat(chiefTasks).bodyJson().extractingPath("$[?(@.pairId==" + pairId + ")].side").asArray().containsExactly("FEMALE");
 
-		assertThat(world.chief().browser().post("/api/admin/v1/pairs/" + pairId + "/resolve", "{\"resume\":true}"))
+		var agreed = TestWorld.body(man.browser().get("/api/v1/pairs"));
+
+		assertThat(world.chief().browser().post("/api/admin/v1/pairs/" + pairId + "/resolve", "{\"side\":\"FEMALE\",\"resume\":true}"))
 			.hasStatus(HttpStatus.NO_CONTENT);
 
+		// Возврат пары ему тоже не виден
+		assertThat(TestWorld.body(man.browser().get("/api/v1/pairs"))).isEqualTo(agreed);
 		// Пара вернулась: его согласие осталось, её — снято вместе с телефоном родственника
 		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("MUTUAL");
 		assertThat(man.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].phone").isNull();
@@ -339,8 +443,9 @@ class PairingTests {
 
 		// Пока телефоны не открыты, отмечать нечего
 		assertThat(man.browser().post(engaged, null)).hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.code").isEqualTo("pair.not_introduced");
-		man.browser().post("/api/v1/pairs/" + pairId + "/phones", null);
-		woman.browser().post("/api/v1/pairs/" + pairId + "/phones", null);
+		man.browser().post("/api/v1/pairs/" + pairId + "/phones", "{\"companionPhone\":\"0555 111 222\"}");
+		woman.browser().post("/api/v1/pairs/" + pairId + "/phones", "{\"companionPhone\":\"0555 333 444\"}");
+		assertThat(companions(pairId)).isEqualTo(2);
 
 		assertThat(man.browser().post(engaged, null)).hasStatus(HttpStatus.NO_CONTENT);
 		assertThat(man.browser().post(engaged, null)).hasStatus(HttpStatus.NO_CONTENT);
@@ -368,6 +473,8 @@ class PairingTests {
 		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("INTRODUCED");
 		assertThat(man.browser().post(engaged, null)).hasStatus(HttpStatus.NO_CONTENT);
 
+		// Телефоны родственников после сватовства не нужны и стёрты
+		assertThat(companions(pairId)).isZero();
 		for (var person : couple) {
 			assertThat(person.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("ENGAGED");
 			assertThat(person.browser().get("/api/v1/profiles/" + world.profileOf(person))).bodyJson().extractingPath("$.hidden").isEqualTo(true);
@@ -376,6 +483,12 @@ class PairingTests {
 		}
 		// Отметку в состоявшемся сватовстве уже не снять: пару закрывает «Мы расстались»
 		assertThat(man.browser().delete(engaged)).hasStatus(HttpStatus.CONFLICT);
+		// Ответ на вторую отметку потерялся в сети, и запрос ушёл ещё раз: это не ошибка, и ничего не меняется
+		assertThat(man.browser().post(engaged, null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(events(pairId, "ENGAGED")).isEqualTo(1);
+		for (var person : couple) {
+			assertThat(notices(person, "pair.engaged", pairId)).isEqualTo(1);
+		}
 	}
 
 	private long notices(Person person, String code, long pairId) {
@@ -387,23 +500,106 @@ class PairingTests {
 			.single();
 	}
 
+	/**
+	 * Отметку о сватовстве можно снять и поставить снова — но вопрос второму человеку приходит не чаще
+	 * раза в сутки: иначе, нажимая кнопку, один засыпал бы другого сообщениями.
+	 */
+	@Test
+	void togglingEngagementMarkDoesNotFloodOtherPerson() {
+		var couple = world.couple();
+		Person man = couple[0];
+		Person woman = couple[1];
+		long pairId = world.introduced(man, woman);
+		var engaged = "/api/v1/pairs/" + pairId + "/engaged";
+		man.browser().post(engaged, null);
+
+		for (int i = 0; i < 3; i++) {
+			man.browser().delete(engaged);
+			assertThat(man.browser().post(engaged, null)).hasStatus(HttpStatus.NO_CONTENT);
+		}
+
+		assertThat(notices(woman, "pair.engaged_asked", pairId)).isEqualTo(1);
+		// Отметка при этом стоит: вопрос она видит и в самой паре
+		assertThat(woman.browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].engagedByOther").isEqualTo(true);
+
+		// Через сутки он снял отметку и поставил снова — вопрос приходит ещё раз
+		clock.advance(Duration.ofHours(24).plusMinutes(1));
+		man.browser().delete(engaged);
+		man.browser().post(engaged, null);
+		assertThat(notices(woman, "pair.engaged_asked", pairId)).isEqualTo(2);
+	}
+
 	/** Сватовство: у обоих закрываются остальные пары и снимаются ждущие интересы — никто не ждёт зря. */
 	@Test
 	void engagementClosesOtherPairsAndWithdrawsWaitingInterests() {
-		var people = world.group(1, 3);
+		var people = world.group(3, 3);
 		Person man = people[0];
-		long engaged = world.introduced(man, people[1]);
-		world.pair(man, people[2]);
-		assertThat(people[3].browser().post("/api/v1/candidates/" + world.profileOf(man) + "/interest", null)).hasStatusOk();
+		Person woman = people[3];
+		long womanId = world.profileOf(woman);
+		// Остальные парни тоже должны увидеть её среди кандидатов: подбор считается в фоне
+		for (var other : new Person[] { people[1], people[2] }) {
+			org.awaitility.Awaitility.await()
+				.atMost(Duration.ofSeconds(30))
+				.untilAsserted(() -> assertThat(TestWorld.body(other.browser().get("/api/v1/candidates"))).contains("\"number\":" + womanId + ","));
+		}
+		long engaged = world.introduced(man, woman);
+		// У него: ещё одна пара и интерес, который ждёт его ответа
+		world.pair(man, people[4]);
+		assertThat(people[5].browser().post("/api/v1/candidates/" + world.profileOf(man) + "/interest", null)).hasStatusOk();
+		// У неё — то же самое
+		world.pair(people[1], woman);
+		assertThat(people[2].browser().post("/api/v1/candidates/" + womanId + "/interest", null)).hasStatusOk();
 
 		man.browser().post("/api/v1/pairs/" + engaged + "/engaged", null);
-		assertThat(people[1].browser().post("/api/v1/pairs/" + engaged + "/engaged", null)).hasStatus(HttpStatus.NO_CONTENT);
+		assertThat(woman.browser().post("/api/v1/pairs/" + engaged + "/engaged", null)).hasStatus(HttpStatus.NO_CONTENT);
 
-		assertThat(people[1].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("ENGAGED");
-		var other = people[2].browser().get("/api/v1/pairs");
-		assertThat(other).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
-		assertThat(TestWorld.body(other)).doesNotContain("ENGAGED").doesNotContain("Азамат");
-		assertThat(people[3].browser().get("/api/v1/interests")).bodyJson().extractingPath("$.pending.length()").isEqualTo(0);
+		assertThat(jdbc.sql("select stage from pairs where id = :id").param("id", engaged).query(String.class).single()).isEqualTo("ENGAGED");
+		// Вторые пары закрыты у обоих, имени в них больше нет
+		var hisOther = people[4].browser().get("/api/v1/pairs");
+		assertThat(hisOther).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
+		assertThat(TestWorld.body(hisOther)).doesNotContain("ENGAGED").doesNotContain("Азамат");
+		var herOther = people[1].browser().get("/api/v1/pairs");
+		assertThat(herOther).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
+		assertThat(TestWorld.body(herOther)).doesNotContain("ENGAGED").doesNotContain("Айжана");
+		// Интересы, ждавшие ответа каждого из двоих, сняты
+		assertThat(people[5].browser().get("/api/v1/interests")).bodyJson().extractingPath("$.pending.length()").isEqualTo(0);
+		assertThat(people[2].browser().get("/api/v1/interests")).bodyJson().extractingPath("$.pending.length()").isEqualTo(0);
+	}
+
+	/**
+	 * Двое подтверждают сватовство, а в ту же секунду третий человек отвечает «интересно» на ждущий
+	 * интерес одного из них. Здесь встречный ответ идёт прямо сейчас: пара с третьим человеком создана,
+	 * но транзакция не завершена. Сватовство обязано дождаться её конца и закрыть и эту пару: иначе у
+	 * анкеты, которая из знакомств уже вышла, осталась бы открытая пара с именем и фото.
+	 */
+	@Test
+	void counterInterestDuringEngagementLeavesNoOpenPair() throws Exception {
+		var people = world.group(1, 2);
+		Person man = people[0];
+		long manId = world.profileOf(man);
+		long engagedPair = world.introduced(man, people[1]);
+		// Он ответил «интересно» ещё одной девушке; она пока не ответила
+		assertThat(man.browser().post("/api/v1/candidates/" + world.profileOf(people[2]) + "/interest", null)).hasStatusOk();
+		man.browser().post("/api/v1/pairs/" + engagedPair + "/engaged", null);
+		var bride = new CurrentUser(people[1].userId(), Role.PARTICIPANT, null);
+		var third = new CurrentUser(people[2].userId(), Role.PARTICIPANT, null);
+		var second = Executors.newSingleThreadExecutor();
+		try {
+			Future<?> confirmed = transactions.execute(status -> {
+				assertThat(pairing.answer(third, manId, true).mutual()).isTrue();
+				var confirm = second.submit(() -> pairing.engaged(bride, engagedPair));
+				assertThatThrownBy(() -> confirm.get(700, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+				return confirm;
+			});
+			confirmed.get(15, TimeUnit.SECONDS);
+		}
+		finally {
+			second.shutdownNow();
+		}
+
+		assertThat(jdbc.sql("select stage from pairs where id = :id").param("id", engagedPair).query(String.class).single())
+			.isEqualTo("ENGAGED");
+		assertThat(people[2].browser().get("/api/v1/pairs")).bodyJson().extractingPath("$[0].stage").isEqualTo("CLOSED");
 	}
 
 	/**
@@ -653,7 +849,6 @@ class PairingTests {
 			.bodyJson()
 			.extractingPath("$.code")
 			.isEqualTo("profile.not_active");
-		assertThat(world.representative().browser().get("/api/v1/pairs")).hasStatus(HttpStatus.NOT_FOUND);
 	}
 
 	@Test

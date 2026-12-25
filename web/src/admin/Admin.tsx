@@ -312,19 +312,18 @@ function AdminLogin({ expired, onDone }: { expired: boolean; onDone: (me: AdminM
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState(false)
+  const [busy, run] = useBusy()
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    setError(undefined)
-    setBusy(true)
-    try {
-      onDone(await api.post<AdminMe>('/api/admin/v1/auth/login', { email, password }))
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    await run(async () => {
+      setError(undefined)
+      try {
+        onDone(await api.post<AdminMe>('/api/admin/v1/auth/login', { email, password }))
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (

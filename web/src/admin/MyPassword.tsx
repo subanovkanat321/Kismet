@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LockKeyhole, Palette } from 'lucide-react'
 import { api } from '../api'
-import { ErrorText, OkText, PageHead, PasswordField, ThemeSwitch, useErrorText } from '../ui'
+import { ErrorText, OkText, PageHead, PasswordField, ThemeSwitch, useBusy, useErrorText } from '../ui'
 
 /**
  * Менеджер меняет свой пароль. Первый пароль ему задаёт главный менеджер (а главному —
@@ -16,23 +16,22 @@ export default function MyPassword() {
   const [newPassword, setNew] = useState('')
   const [error, setError] = useState<string>()
   const [done, setDone] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [busy, run] = useBusy()
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    setError(undefined)
-    setDone(false)
-    setBusy(true)
-    try {
-      await api.post('/api/admin/v1/auth/password', { currentPassword, newPassword })
-      setCurrent('')
-      setNew('')
-      setDone(true)
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    await run(async () => {
+      setError(undefined)
+      setDone(false)
+      try {
+        await api.post('/api/admin/v1/auth/password', { currentPassword, newPassword })
+        setCurrent('')
+        setNew('')
+        setDone(true)
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (

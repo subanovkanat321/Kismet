@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import i18n from './i18n'
@@ -102,6 +103,129 @@ test('пока действие выполняется, второй запус�
   )
   expect(calls).toBe(2)
   expect(result.current[0]).toBe(false)
+})
+
+/** Кнопка, которая на время запроса выключена, — как почти все кнопки сайта. */
+function SlowButton({ action, label = 'Отправить', after = label }: { action: () => Promise<void>; label?: string; after?: string }) {
+  const [busy, run] = useBusy()
+  const [done, setDone] = useState(false)
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={() => void run(async () => (await action(), setDone(true)))}>
+        {done ? after : label}
+      </button>
+      <input aria-label="Поле рядом" />
+    </>
+  )
+}
+
+// Браузер снимает фокус с кнопки, которая стала выключенной, и сам его не возвращает (в тестах это
+// повторяет src/test-setup.ts). Без возврата фокуса человек с клавиатурой после каждого нажатия
+// начинал бы путь по странице сначала
+test('кнопка на время запроса выключена и теряет фокус: после ответа фокус снова на ней', async () => {
+  let finish: () => void = () => undefined
+  render(<SlowButton action={() => new Promise<void>((resolve) => (finish = resolve))} />)
+  const button = screen.getByRole('button', { name: 'Отправить' })
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() => expect(document.activeElement).toBe(document.body))
+  expect(disabled(button)).toBe(true)
+
+  await act(async () => finish())
+
+  await waitFor(() => expect(document.activeElement).toBe(button))
+  expect(disabled(button)).toBe(false)
+})
+
+test('действие не удалось: фокус всё равно возвращается на кнопку', async () => {
+  let fail: (reason: Error) => void = () => undefined
+  render(<SlowButton action={() => new Promise<void>((_resolve, reject) => (fail = reject)).catch(() => undefined)} />)
+  const button = screen.getByRole('button', { name: 'Отправить' })
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() => expect(document.activeElement).toBe(document.body))
+
+  await act(async () => fail(new Error('сбой')))
+
+  await waitFor(() => expect(document.activeElement).toBe(button))
+})
+
+// Фокус возвращается в той же отрисовке, в которой кнопка включилась. Когда он возвращался
+// отложенно, следующее нажатие успевало вклиниться между «кнопка включена» и «фокус на ней» — и
+// фокус уходил уже с него. Наблюдатель срабатывает сразу за изменением страницы, раньше всего отложенного
+test('кнопка снова включилась — фокус на ней в то же мгновение', async () => {
+  let finish: () => void = () => undefined
+  render(<SlowButton action={() => new Promise<void>((resolve) => (finish = resolve))} />)
+  const button = screen.getByRole('button', { name: 'Отправить' })
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() => expect(document.activeElement).toBe(document.body))
+  const seen: (Element | null)[] = []
+  const observer = new MutationObserver(() => {
+    if (!disabled(button)) seen.push(document.activeElement)
+  })
+  observer.observe(button, { attributes: true, attributeFilter: ['disabled'] })
+
+  finish()
+  await waitFor(() => expect(seen.length).toBeGreaterThan(0))
+  observer.disconnect()
+
+  expect(seen[0]).toBe(button)
+})
+
+test('на месте нажатой кнопки теперь другая: фокус на неё сам не встаёт', async () => {
+  let finish: () => void = () => undefined
+  render(<SlowButton action={() => new Promise<void>((resolve) => (finish = resolve))} label="Обменяться телефонами" after="Отозвать согласие" />)
+  const button = screen.getByRole('button', { name: 'Обменяться телефонами' })
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() => expect(document.activeElement).toBe(document.body))
+
+  await act(async () => finish())
+
+  // Та же кнопка на странице, но надпись и смысл у неё уже другие: второе нажатие Enter не должно
+  // тут же отменить сделанное
+  expect(await screen.findByRole('button', { name: 'Отозвать согласие' })).toBe(button)
+  expect(disabled(button)).toBe(false)
+  expect(document.activeElement).toBe(document.body)
+})
+
+test('пока шёл запрос, человек перешёл в другое поле: фокус у него не отбирают', async () => {
+  let finish: () => void = () => undefined
+  render(<SlowButton action={() => new Promise<void>((resolve) => (finish = resolve))} />)
+  const button = screen.getByRole('button', { name: 'Отправить' })
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() => expect(document.activeElement).toBe(document.body))
+  const field = screen.getByLabelText('Поле рядом')
+  field.focus()
+
+  await act(async () => finish())
+
+  await waitFor(() => expect(disabled(button)).toBe(false))
+  expect(document.activeElement).toBe(field)
+})
+
+test('вход: форма, отправленная дважды, уходит один раз; после отказа фокус снова на «Войти»', async () => {
+  server((url, options) => {
+    if (url === '/api/v1/auth/me') return respond(200, nobody)
+    if (url === '/api/v1/auth/login' && options?.method === 'POST') return respond(401, { code: 'auth.invalid' })
+    return undefined
+  })
+  open('/login')
+  fireEvent.change(await screen.findByLabelText('Почта'), { target: { value: 'aijana@example.kg' } })
+  fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'wrong-password-1' } })
+  const enter = screen.getByRole('button', { name: 'Войти' })
+
+  enter.focus()
+  fireEvent.click(enter)
+  // Нетерпеливый Enter в поле, пока ответа нет: форма отправляется ещё раз
+  fireEvent.submit(enter.closest('form') as HTMLFormElement)
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Неверная почта или пароль.')
+  expect(requestsTo('/api/v1/auth/login', 'POST')).toHaveLength(1)
+  // Пока шёл запрос, кнопка была выключена и фокус потеряла; теперь он снова на ней
+  await waitFor(() => expect(document.activeElement).toBe(enter))
 })
 
 test('кабинет: второе нажатие «Начать анкету» не создаёт вторую анкету', async () => {

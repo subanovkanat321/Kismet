@@ -5,7 +5,7 @@ import { Check, Eye, Lock, TriangleAlert, Undo2 } from 'lucide-react'
 import { api, type PhotoItem, type ProfileFields } from '../api'
 import { fieldOrder, fieldText } from '../profileText'
 import { ageOn } from '../text'
-import { ErrorText, Loading, PageHead, useAgeText, useConfirm, useDateText, useErrorText, useOnMount, useProfileTexts } from '../ui'
+import { ErrorText, Loading, PageHead, useAgeText, useBusy, useConfirm, useDateText, useErrorText, useOnMount, useProfileTexts } from '../ui'
 import { useAdmin } from './context'
 
 interface Detail {
@@ -40,7 +40,7 @@ export default function Review() {
   const [returning, setReturning] = useState(false)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState(false)
+  const [busy, run] = useBusy()
 
   useOnMount(() => {
     // Подсказка, а не решение: тест пройден слишком быстро или ответы одинаковые. Запрашиваем её
@@ -65,16 +65,16 @@ export default function Review() {
   })
 
   async function act(action: () => Promise<unknown>) {
-    setError(undefined)
-    setBusy(true)
-    try {
-      await action()
-      refreshWork()
-      navigate('/admin/reviews')
-    } catch (e) {
-      setError(errorText(e))
-      setBusy(false)
-    }
+    await run(async () => {
+      setError(undefined)
+      try {
+        await action()
+        refreshWork()
+        navigate('/admin/reviews')
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   async function approve() {

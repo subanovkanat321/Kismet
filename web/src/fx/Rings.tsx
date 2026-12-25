@@ -20,11 +20,7 @@ import { FLY, PARADE, pitchAt, pose, SETTLED_AT, yawAt } from './ringsPose'
 const VERTEX = 'attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }'
 
 const FRAGMENT = `
-#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
-#else
-precision mediump float;
-#endif
 
 uniform vec2 uRes;     // размер холста в пикселях
 uniform mat3 uRot;     // поворот пары колец
@@ -74,7 +70,7 @@ vec3 studio(vec3 d) {
   c += 1.5 * smoothstep(0.88, 0.99, dot(d, vec3(-0.80, 0.24, 0.55)));
   c += 0.9 * smoothstep(0.93, 1.0, dot(d, vec3(0.18, -0.36, 0.92)));
   // Тёмная полоса у горизонта: на металле она даёт чёткую границу отражения
-  c *= 1.0 - 0.6 * smoothstep(0.16, 0.0, abs(d.y + 0.1));
+  c *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.16, abs(d.y + 0.1)));
   return c;
 }
 
@@ -84,7 +80,7 @@ void main() {
   // У самого края холста картина плавно гаснет: ни кольцо на подлёте, ни луч вспышки
   // не обрываются по прямой линии
   vec2 edge = abs(gl_FragCoord.xy * 2.0 - uRes) / uRes;
-  float inside = uFade * smoothstep(1.0, 0.94, max(edge.x, edge.y));
+  float inside = uFade * (1.0 - smoothstep(0.94, 1.0, max(edge.x, edge.y)));
 
   // Подложка: мягкая тень под кольцами и свет вспышки. Их размеры идут за размером колец
   vec2 w = uv * 5.0 / uFocus;
@@ -178,6 +174,36 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
   return null
 }
 
+/**
+ * Программа из двух шейдеров. null — собрать не вышло; всё, что успели создать, удалено.
+ * Шейдеру нужна высокая точность чисел: расстояния до колец он сравнивает с тысячными долями.
+ * Где её нет (очень старые телефоны), вместо колец получился бы шум — там показываем рисунок.
+ */
+function build(gl: WebGLRenderingContext) {
+  if (!gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision) return null
+  const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX)
+  const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT)
+  const program = gl.createProgram()
+  if (vertex && fragment && program) {
+    gl.attachShader(program, vertex)
+    gl.attachShader(program, fragment)
+    gl.linkProgram(program)
+    if (gl.getProgramParameter(program, gl.LINK_STATUS)) return { program, vertex, fragment }
+  }
+  gl.deleteProgram(program)
+  gl.deleteShader(vertex)
+  gl.deleteShader(fragment)
+  return null
+}
+
+/**
+ * Вернуть видеокарте холст. Браузер держит лишь несколько таких холстов сразу и, когда их
+ * становится слишком много, гасит самые старые — не дожидаясь, пока память освободится сама.
+ */
+function release(gl: WebGLRenderingContext) {
+  if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
+}
+
 type Color = [number, number, number]
 
 /** Цвет из переменной оформления вида «1 0.8 0.42» (доли красного, зелёного, синего). */
@@ -212,6 +238,12 @@ const easeOut = (part: number) => 1 - Math.pow(1 - clamp(part, 0, 1), 3)
 const SLOW_FRAME_S = 0.04
 /** Столько медленных кадров подряд — и чёткость картины снижается на ступень. */
 const SLOW_FRAMES = 10
+/** Ниже этой доли чёткость не опускаем: кольца стали бы мутными. */
+const MIN_QUALITY = 0.5
+/** Столько медленных кадров подряд уже на самой низкой чёткости — и анимация останавливается. */
+const GIVE_UP_FRAMES = 30
+/** Первые доли секунды кадры не считаем: страница ещё загружается, и тормозит не видеокарта. */
+const WARM_UP_S = 0.6
 /** За сколько секунд металл перекрашивается при смене оформления и сколько длится оборот в её честь. */
 const RECOLOR_S = 0.5
 const KICK_S = 1.1
@@ -233,14 +265,12 @@ interface Controls {
 function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null {
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false, powerPreference: stage ? 'default' : 'low-power' })
   if (!gl) return null
-  const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX)
-  const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT)
-  const program = gl.createProgram()
-  if (!vertex || !fragment || !program) return null
-  gl.attachShader(program, vertex)
-  gl.attachShader(program, fragment)
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
+  const built = build(gl)
+  if (!built) {
+    release(gl)
+    return null
+  }
+  const { program, vertex, fragment } = built
   gl.useProgram(program)
 
   // Один треугольник, накрывающий весь холст: шейдер выполнится для каждой его точки
@@ -277,6 +307,12 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
   // Доля от этой чёткости: падает, если видеокарта не успевает
   let quality = 1
   let slowFrames = 0
+  // Сколько секунд кольца уже рисуются
+  let ran = 0
+  // Неподвижный показ: один кадр со сцепленными кольцами, перерисовка только по делу (сменили
+  // оформление, изменился размер окна). Так рисуем тем, кто просил «меньше движения», — и там, где
+  // видеокарта анимацию не тянет
+  let still = calm
 
   // Выход играем на сцене, один раз, и только если человек не просил «меньше движения».
   // Иначе кольца сразу стоят сцепленными под «парадным» углом
@@ -288,8 +324,6 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
   let last = 0
   let visible = false
   let stopped = false
-  // Размер колец на холсте задаёт страница: переменная --rings-zoom (по умолчанию 1)
-  let zoom = 1
 
   // Цвета: какие сейчас на экране, к каким идём и когда начали
   let shown = palette(canvas)
@@ -308,15 +342,25 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     const seconds = now / 1000
     const step = last ? Math.min(0.1, seconds - last) : 0
     last = seconds
-    if (!calm) {
+    if (!still) {
       clock += step
+      ran += step
       if (clock > FLY) turned += step
       if (entrance && clock > 0.3) entranceSeen = true
-      // Несколько медленных кадров подряд — рисуем мельче: плавность важнее чёткости
-      slowFrames = step > SLOW_FRAME_S ? slowFrames + 1 : 0
-      if (slowFrames >= SLOW_FRAMES && quality > 0.5) {
-        quality -= 0.25
-        slowFrames = 0
+      slowFrames = ran > WARM_UP_S && step > SLOW_FRAME_S ? slowFrames + 1 : 0
+      if (quality > MIN_QUALITY) {
+        // Несколько медленных кадров подряд — рисуем мельче: плавность важнее чёткости
+        if (slowFrames >= SLOW_FRAMES) {
+          quality -= 0.25
+          slowFrames = 0
+        }
+      } else if (slowFrames >= GIVE_UP_FRAMES) {
+        // Мельче уже некуда, а видеокарта всё равно не успевает: слабый телефон или WebGL без
+        // ускорения. Дёргающаяся картинка хуже неподвижной, и телефон она греет зря. Кольца встают
+        // сцепленными и дальше не движутся
+        still = true
+        clock = SETTLED_AT
+        turned = PARADE
       }
     }
 
@@ -330,15 +374,16 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     }
 
     if (recolorAt >= 0) {
-      const part = calm ? 1 : clamp((seconds - recolorAt) / RECOLOR_S, 0, 1)
+      const part = still ? 1 : clamp((seconds - recolorAt) / RECOLOR_S, 0, 1)
       shown = from.map((start, i) => start.map((value, c) => value + (to[i][c] - value) * part) as Color)
       if (part === 1) recolorAt = -1
     }
-    // Оборот в честь нового оформления: полный круг, так что в конце пара стоит там же
+    // Оборот в честь нового оформления: полный круг, так что в конце пара стоит там же.
+    // В неподвижном показе оборота нет
     let kick = 0
     if (kickAt >= 0) {
       const part = (seconds - kickAt) / KICK_S
-      if (part < 1) kick = 2 * Math.PI * easeOut(part)
+      if (part < 1 && !still) kick = 2 * Math.PI * easeOut(part)
       else kickAt = -1
     }
     // Наклон догоняет указатель плавно; скорость считается от времени, а не от числа кадров
@@ -347,8 +392,9 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
 
     const now_ = pose(clock)
     // На сцене пара ещё и поворачивается вместе с прокруткой страницы: на телефоне это заметно под пальцем
-    const yaw = yawAt(now_, turned) + kick + (stage ? lean.x * 0.5 + (calm ? 0 : window.scrollY * 0.004) : 0)
-    const pitch = clamp(pitchAt(turned) + (stage ? lean.y * 0.25 : 0), 0.2, 0.9)
+    const moving = stage && !still
+    const yaw = yawAt(now_, turned) + kick + (moving ? lean.x * 0.5 + window.scrollY * 0.004 : 0)
+    const pitch = clamp(pitchAt(turned) + (moving ? lean.y * 0.25 : 0), 0.2, 0.9)
 
     gl.uniform2f(uniform.res, width, height)
     gl.uniformMatrix3fv(uniform.rot, false, rotation(yaw, pitch))
@@ -359,14 +405,14 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     gl.uniform3fv(uniform.metalA, shown[0])
     gl.uniform3fv(uniform.metalB, shown[1])
     gl.uniform3fv(uniform.glow, shown[2])
-    gl.uniform1f(uniform.focus, (stage ? 4.4 : 7.2) * zoom * now_.zoom)
+    gl.uniform1f(uniform.focus, (stage ? 4.4 : 7.2) * now_.zoom)
     gl.uniform1f(uniform.bound, now_.bound)
     gl.uniform1f(uniform.flash, stage ? now_.flash : 0)
     gl.uniform1f(uniform.shadow, stage ? now_.shadow : 0)
     gl.uniform1f(uniform.fade, now_.fade)
     gl.uniform1f(uniform.lift, stage ? 0.1 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    if (!calm && visible && !document.hidden) frame = requestAnimationFrame(draw)
+    if (!still && visible && !document.hidden) frame = requestAnimationFrame(draw)
   }
 
   // Рисуем, только пока кольца видны: за экраном и в свёрнутой вкладке видеокарта отдыхает
@@ -375,11 +421,6 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     last = 0
     slowFrames = 0
     frame = requestAnimationFrame(draw)
-  }
-  const measure = () => {
-    const value = Number(getComputedStyle(canvas).getPropertyValue('--rings-zoom'))
-    zoom = Number.isFinite(value) && value > 0 ? value : 1
-    wake()
   }
   const onMove = (event: PointerEvent) => {
     if (event.pointerType !== 'mouse') return
@@ -405,9 +446,10 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
   })
   observer.observe(canvas)
   document.addEventListener('visibilitychange', wake)
-  window.addEventListener('resize', measure)
+  // Размер холста пересчитывается в каждом кадре — после смены размера окна нужен новый кадр
+  window.addEventListener('resize', wake)
   if (mouse) document.documentElement.addEventListener('pointerleave', onLeave)
-  measure()
+  wake()
 
   return {
     recolor: () => {
@@ -416,7 +458,7 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
       from = shown
       to = next
       recolorAt = performance.now() / 1000
-      if (stage && !calm) kickAt = recolorAt
+      if (stage) kickAt = recolorAt
       wake()
     },
     stop: () => {
@@ -426,18 +468,19 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
       cancelAnimationFrame(frame)
       observer.disconnect()
       document.removeEventListener('visibilitychange', wake)
-      window.removeEventListener('resize', measure)
+      window.removeEventListener('resize', wake)
       window.removeEventListener('pointermove', onMove)
       document.documentElement.removeEventListener('pointerleave', onLeave)
       gl.deleteBuffer(buffer)
       gl.deleteProgram(program)
       gl.deleteShader(vertex)
       gl.deleteShader(fragment)
+      release(gl)
     },
   }
 }
 
-// В тестах и в очень старых браузерах WebGL нет совсем — холст даже не создаём
+// В очень старых браузерах WebGL нет совсем — холст даже не создаём
 const hasWebGL = typeof WebGLRenderingContext !== 'undefined' && typeof IntersectionObserver !== 'undefined'
 
 /**
@@ -446,7 +489,6 @@ const hasWebGL = typeof WebGLRenderingContext !== 'undefined' && typeof Intersec
  */
 export function Rings({ className = '', stage = false }: { className?: string; stage?: boolean }) {
   const wrap = useRef<HTMLSpanElement>(null)
-  const canvas = useRef<HTMLCanvasElement>(null)
   const controls = useRef<Controls | null>(null)
   // Цвет металла зависит от оформления: при его смене кольца перекрашиваются
   const theme = useTheme()
@@ -455,13 +497,18 @@ export function Rings({ className = '', stage = false }: { className?: string; s
 
   useEffect(() => {
     const holder = wrap.current
-    const node = canvas.current
-    if (!holder || !node) return
+    if (!holder || !hasWebGL) return
+    // Холст создаётся здесь, а не в разметке. Остановка сцены возвращает холст видеокарте насовсем:
+    // второй раз на нём ничего не запустить. А запускается сцена не один раз: в режиме разработки
+    // React (StrictMode) нарочно выполняет каждый эффект дважды — и колец там не было бы вовсе
+    const node = document.createElement('canvas')
+    holder.prepend(node)
     const rings = startRings(node, stage)
     if (!rings) {
       // Не запустилось — показываем нарисованные кольца (правило .rings.flat в scene.css)
+      node.remove()
       holder.classList.add('flat')
-      return
+      return () => holder.classList.remove('flat')
     }
     controls.current = rings
     // Видеокарта может «потерять» холст (например, после сна ноутбука) — тогда тоже рисунок,
@@ -475,6 +522,8 @@ export function Rings({ className = '', stage = false }: { className?: string; s
       controls.current = null
       node.removeEventListener('webglcontextlost', onLost)
       rings.stop()
+      node.remove()
+      holder.classList.remove('flat')
     }
   }, [stage])
 
@@ -482,8 +531,7 @@ export function Rings({ className = '', stage = false }: { className?: string; s
   useEffect(() => controls.current?.recolor(), [theme])
 
   return (
-    <span ref={wrap} className={`rings ${stage ? 'stage' : ''} ${hasWebGL ? '' : 'flat'} ${className}`} aria-hidden="true">
-      {hasWebGL && <canvas ref={canvas} />}
+    <span ref={wrap} className={`rings ${hasWebGL ? '' : 'flat'} ${className}`} aria-hidden="true">
       <svg className="rings-flat" viewBox="0 0 150 100" fill="none" strokeWidth="9">
         <defs>
           {/* Цвета заливок заданы в scene.css: они берутся из оформления */}

@@ -17,25 +17,17 @@
   align-items: center;
 }
 
-/* Сообщение «Аккаунт удалён» — выше всего, в том числе выше колец на телефоне */
+/* Сообщение «Аккаунт удалён» — выше всего, в том числе выше колец на телефоне.
+   На телефоне кольца стоят над заголовком: их выход — первое, что видит человек, без прокрутки.
+   Порядок блоков задаёт сама страница (Home.tsx), а не CSS: так он один и для глаз, и для клавиатуры */
 .hero-grid > .flash {
-  order: -2;
   justify-self: start;
-}
-
-/* Телефон: кольца стоят над заголовком. Их выход — первое, что видит человек, без прокрутки */
-.hero-stage {
-  order: -1;
 }
 
 @media (min-width: 62rem) {
   .hero-grid {
     grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
     gap: 2.25rem clamp(1.5rem, 3vw, 3.5rem);
-  }
-
-  .hero-stage {
-    order: 0;
   }
 
   .hero-grid > .flash,
@@ -522,10 +514,6 @@
 }
 
 @media (min-width: 64rem) {
-  .features.three {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .features.four {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -619,8 +607,9 @@
   color: rgb(255 255 255 / 88%);
 }
 
+/* Номер на цветной плитке — белый: золотистый на зелёном не дотягивает до 4,5 к 1 */
 .features > .accent .feature-no {
-  color: var(--accent-300);
+  color: #fff;
 }
 
 .features > .accent .icon-badge,
@@ -668,8 +657,10 @@
   letter-spacing: 0.04em;
 }
 
-:root[data-theme='rose'] .features > .accent .feature-no {
-  color: rgb(255 255 255 / 80%);
+/* На розовой плитке читается только чисто белый текст: у полупрозрачного контраст ниже 4,5 к 1 */
+:root[data-theme='rose'] .features > .accent .feature-no,
+:root[data-theme='rose'] .features > .accent p {
+  color: #fff;
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -735,16 +726,19 @@
     height: 2.1rem;
     font-size: 0.8rem;
     line-height: 1;
-    color: var(--brand);
+    /* Мелкий текст: в розовом оформлении основной цвет на этом фоне не дотягивает до 4,5 к 1 */
+    color: var(--brand-text);
     letter-spacing: 0.02em;
     background: var(--brand-50);
     border-radius: 50%;
   }
 
+  /* На цветной плитке кружок белый, номер — цветом оформления: белый номер на осветлённом
+     кружке читался хуже нормы */
   .features.compact.numbered > .accent .feature-no,
   :root[data-theme='rose'] .features.compact.numbered > .accent .feature-no {
-    color: #fff;
-    background: rgb(255 255 255 / 18%);
+    color: var(--brand-text);
+    background: #fff;
   }
 
   .features.compact.numbered p {
@@ -1303,7 +1297,7 @@
   }
 }
 
-/* Под шестью вопросами — ссылка на остальные ответы */
+/* Под вопросами — ссылка на остальные ответы */
 .faq-more {
   margin-top: 1.5rem;
   text-align: center;
@@ -1341,18 +1335,24 @@
   z-index: -2;
 }
 
-/* Затемнение под текстом: белые буквы читаются и там, где фон светлее */
+/* Затемнение под текстом: белые буквы читаются и там, где фон светлее. В одну колонку текст идёт
+   во всю ширину — затемнение не сходит на нет и у правого края */
 .cta::after {
   position: absolute;
   inset: 0;
   z-index: -1;
   content: '';
-  background: linear-gradient(100deg, rgb(var(--deep-rgb) / 70%), rgb(var(--deep-rgb) / 0%) 80%);
+  background: linear-gradient(100deg, rgb(var(--deep-rgb) / 70%), rgb(var(--deep-rgb) / 34%));
 }
 
 @media (min-width: 56rem) {
   .cta {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+
+  /* Текст — слева; справа, под кольцами, затемнение не нужно */
+  .cta::after {
+    background: linear-gradient(100deg, rgb(var(--deep-rgb) / 70%), rgb(var(--deep-rgb) / 0%) 80%);
   }
 }
 

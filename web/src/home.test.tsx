@@ -27,6 +27,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   fetchMock.mockReset()
+  vi.unstubAllGlobals()
   setTheme('emerald')
   await i18n.changeLanguage('ru')
 })
@@ -55,6 +56,34 @@ test('подвал: у кого нет кода, найдёт заявку; дл
   // Два списка ссылок стоят на телефоне рядом: слово длиннее 13 букв в половину экрана 320 px не входит
   const words = [...screen.getByRole('contentinfo').querySelectorAll('nav a')].flatMap((link) => (link.textContent ?? '').split(/\s+/))
   expect(words.filter((word) => word.length > 13)).toEqual([])
+})
+
+/** Экран нужной ширины: страница спрашивает о ней через matchMedia. */
+function screenIs(wide: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: wide && query.includes('min-width'),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
+}
+
+test('порядок на странице — как на экране: на телефоне сцена с выбором оформления идёт до заголовка, на широком экране — после', () => {
+  screenIs(false)
+  open()
+  expect(document.querySelectorAll('.hero-stage')).toHaveLength(1)
+  const before = (document.querySelector('.hero-stage') as HTMLElement).compareDocumentPosition(screen.getByRole('heading', { level: 1 }))
+  expect(before & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // Клавиша Tab доходит до выбора оформления раньше, чем до кнопок под заголовком: он и на экране выше
+  const order = [...document.querySelectorAll<HTMLElement>('.hero-grid button, .hero-grid a')].map((node) => node.getAttribute('aria-label') ?? node.textContent ?? '')
+  expect(order.indexOf('Зелёное')).toBeGreaterThanOrEqual(0)
+  expect(order.indexOf('Зелёное')).toBeLessThan(order.findIndex((text) => text.startsWith('Оставить заявку')))
+  cleanup()
+
+  screenIs(true)
+  open()
+  expect(document.querySelectorAll('.hero-stage')).toHaveLength(1)
+  const after = (document.querySelector('.hero-stage') as HTMLElement).compareDocumentPosition(screen.getByRole('heading', { level: 1 }))
+  expect(after & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
 })
 
 test('три числа первого экрана — правила сервиса: 36 вопросов, 5 кандидатов, 0 чатов', () => {

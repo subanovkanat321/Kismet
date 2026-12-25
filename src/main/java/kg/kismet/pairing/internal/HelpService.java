@@ -30,6 +30,10 @@ import kg.kismet.shared.Sex;
  * Работа менеджера с парой. Знакомятся двое сами; менеджер появляется, только когда человек
  * позвал его на помощь или сообщил, что на него давят. Менеджер звонит человеку своего пола,
  * пару не выбирает и никого не уговаривает. О просьбе второй человек в паре не узнаёт.
+ * <p>
+ * Срок решения в паре от просьбы и от сообщения о давлении не зависит, а дело о давлении живёт
+ * дольше пары: человеку обещан звонок главного менеджера, даже если пару тем временем закрыл
+ * второй человек или срок.
  */
 @Service
 class HelpService {
@@ -49,12 +53,17 @@ class HelpService {
 	}
 
 	/**
+	 * @param stage стадия пары, какой её видит этот человек. В деле о помощи здесь нет ESCALATED: о том,
+	 * что о давлении сообщил второй человек, знает только главный менеджер. В деле о давлении —
+	 * ESCALATED или CLOSED: пару мог закрыть второй человек или срок, а позвонить всё равно нужно
 	 * @param task HELP — человек попросил помочь: позвонить ему; ESCALATED — человек сообщил, что на
 	 * него давят: позвонить ему и решить, вернуть пару или закрыть (только главный менеджер)
 	 * @param attempts сколько раз уже не дозвонились
+	 * @param decideBy в открытом деле о давлении — когда пара закроется по сроку: вернуть её имеет
+	 * смысл, только пока срок впереди
 	 */
 	record Task(long pairId, PairStage stage, String task, Sex side, long profileNumber, long otherProfileNumber,
-			int attempts, OffsetDateTime dueAt, boolean overdue) {
+			int attempts, OffsetDateTime dueAt, boolean overdue, OffsetDateTime decideBy) {
 	}
 
 	/** Что менеджер видит перед звонком: человек своей стороны и темы, в которых двое расходятся сильнее всего. */
@@ -105,17 +114,25 @@ class HelpService {
 	/** Дело по одной стороне пары — или null, если звонить этому человеку незачем. */
 	private Task task(Pair pair, Sex side, OffsetDateTime now, boolean chief) {
 		var state = pair.state(side);
-		if (pair.stage() == PairStage.ESCALATED && state.pressureAt() != null) {
-			// Сообщение о давлении разбирает только главный менеджер
-			return chief ? task(pair, side, "ESCALATED", state.pressureAt(), now) : null;
+		if (state.pressureAt() != null) {
+			// Сообщение о давлении разбирает только главный менеджер — и в паре, которая уже закрылась.
+			// Пара с вышедшим сроком для него тоже закрыта: вернуть её двоим уже нельзя
+			var stage = pair.expired(now) ? PairStage.CLOSED : pair.stage();
+			return chief ? task(pair, side, "ESCALATED", stage, state.pressureAt(), now) : null;
 		}
-		return state.helpAt() == null ? null : task(pair, side, "HELP", state.helpAt(), now);
+		// Просьба о помощи живёт, пока жива пара. Когда срок вышел, звонить по ней уже незачем: она
+		// сотрётся вместе с парой, как только до той дойдёт задача по расписанию
+		if (state.helpAt() == null || pair.expired(now)) {
+			return null;
+		}
+		// Менеджеру этой стороны пара видна так же, как самому человеку: без чужого сообщения о давлении
+		return task(pair, side, "HELP", PairingService.shownStage(pair, side), state.helpAt(), now);
 	}
 
-	private static Task task(Pair pair, Sex side, String kind, OffsetDateTime askedAt, OffsetDateTime now) {
+	private static Task task(Pair pair, Sex side, String kind, PairStage stage, OffsetDateTime askedAt, OffsetDateTime now) {
 		var due = askedAt.plus(PairRepository.HELP_PERIOD);
-		return new Task(pair.id(), pair.stage(), kind, side, pair.profile(side), pair.profile(side.opposite()),
-				pair.state(side).attempts(), due, now.isAfter(due));
+		return new Task(pair.id(), stage, kind, side, pair.profile(side), pair.profile(side.opposite()),
+				pair.state(side).attempts(), due, now.isAfter(due), stage == PairStage.ESCALATED ? pair.decideBy() : null);
 	}
 
 	/** Менеджер открывает дело: видит имя и телефон человека своей стороны. Запись в журнале. */
@@ -170,21 +187,37 @@ class HelpService {
 		}
 	}
 
-	/** Главный менеджер решает дело о давлении: вернуть пару двоим или закрыть её. */
+	/**
+	 * Главный менеджер поговорил с человеком, который сообщил о давлении, и решает его дело: вернуть
+	 * пару двоим или нет. Решение — по одному человеку: если о давлении сообщили оба, второе дело
+	 * остаётся, пока главный менеджер не поговорит и со вторым.
+	 * <p>
+	 * «Вернуть» снимает отметку; пара снова у двоих, если она ещё открыта и второй о давлении не
+	 * сообщал. Срок решения прежний. «Не возвращать» закрывает пару, если она ещё открыта, — для
+	 * второго человека это выглядит как обычное «Остановить». Если пару уже закрыл кто-то другой,
+	 * остаётся только отметить, что разговор состоялся.
+	 */
 	@Transactional
-	void resolve(CurrentUser chief, long pairId, boolean resume) {
+	void resolve(CurrentUser chief, long pairId, Sex side, boolean resume) {
 		if (chief.role() != Role.CHIEF_MANAGER) {
 			throw ApiProblem.exception(HttpStatus.FORBIDDEN, "access.denied");
 		}
-		var pair = pairs.findForUpdate(pairId).filter(found -> found.stage() == PairStage.ESCALATED).orElseThrow(HelpService::notFound);
-		var now = OffsetDateTime.now(clock);
-		pairs.addEvent(pairId, chief.id(), resume ? "ESCALATION_RESUMED" : "ESCALATION_CLOSED", null, now);
-		if (resume) {
-			pairs.resumeEscalated(pairId, now.plus(PairingService.DECISION_PERIOD));
-			audit.record(chief.id(), "pair.escalation_resumed", "pair", pairId);
+		var pair = pairs.findForUpdate(pairId).orElseThrow(HelpService::notFound);
+		if (pair.state(side).pressureAt() == null) {
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "pair.nothing_to_do");
 		}
-		else {
-			// Запись в журнал («пара закрыта, кем и когда») делает само закрытие
+		var now = OffsetDateTime.now(clock);
+		if (resume && (pair.stage() != PairStage.ESCALATED || pair.expired(now))) {
+			// Пару уже закрыл второй человек или срок (пусть задача по расписанию до неё ещё не дошла):
+			// возвращать нечего
+			throw ApiProblem.exception(HttpStatus.CONFLICT, "pair.closed");
+		}
+		pairs.addEvent(pairId, chief.id(), (resume ? "ESCALATION_RESUMED_" : "ESCALATION_CLOSED_") + side, null, now);
+		audit.record(chief.id(), resume ? "pair.escalation_resumed" : "pair.escalation_closed", "pair", pairId);
+		pairs.clearPressure(pairId, side);
+		// Закрытую пару это не трогает; запись «пара закрыта, кем и когда» делает само закрытие. Пару с
+		// вышедшим сроком закроет задача по расписанию — с настоящей причиной «вышел срок»
+		if (!resume && !pair.expired(now)) {
 			closer.close(pair, chief.id(), "PRESSURE");
 		}
 	}

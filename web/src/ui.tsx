@@ -76,9 +76,13 @@ export function useBusy() {
   // Отметка в ref ставится сразу. Состояние busy экран узнаёт только при следующей отрисовке,
   // и второе нажатие могло бы её опередить
   const running = useRef(false)
+  // Что было в фокусе, когда действие началось, и что на этой кнопке было написано
+  const pressed = useRef<{ element: HTMLElement; label: string | null } | null>(null)
   const run = useCallback(async (action: () => Promise<unknown>) => {
     if (running.current) return
     running.current = true
+    const active = document.activeElement
+    pressed.current = active instanceof HTMLElement && active !== document.body ? { element: active, label: active.textContent } : null
     setBusy(true)
     try {
       await action()
@@ -87,6 +91,22 @@ export function useBusy() {
       setBusy(false)
     }
   }, [])
+  // Пока запрос идёт, кнопка выключена (disabled), и браузер снимает с неё фокус — он остаётся
+  // «нигде». Когда запрос закончился, возвращаем фокус на ту же кнопку: если она осталась на
+  // странице, на ней та же надпись и фокус за это время никто не занял. Иначе путь с клавиатуры
+  // начался бы с начала страницы, а программа чтения с экрана потеряла бы место.
+  // useLayoutEffect, а не useEffect: фокус возвращается в той же отрисовке, в которой кнопка снова
+  // включилась. Отложенный эффект мог сработать уже после следующего нажатия и увести фокус с него
+  useLayoutEffect(() => {
+    if (busy) return
+    const was = pressed.current
+    pressed.current = null
+    if (!was) return
+    const { element, label } = was
+    const lost = !document.activeElement || document.activeElement === document.body
+    // Кнопки, которой на странице уже нет или которая всё ещё выключена, это не коснётся: фокус на них не встаёт
+    if (lost && element.textContent === label) element.focus({ preventScroll: true })
+  }, [busy])
   return [busy, run] as const
 }
 
@@ -384,12 +404,24 @@ export function PageHead(props: { title: string; lead?: ReactNode; back?: { to: 
   )
 }
 
-export function Empty({ icon, title, children }: { icon: ReactNode; title?: string; children?: ReactNode }) {
+export function Empty({
+  icon,
+  title,
+  children,
+  action,
+}: {
+  icon: ReactNode
+  title?: string
+  children?: ReactNode
+  /** Что человеку сделать дальше — кнопка или ссылка под текстом. */
+  action?: ReactNode
+}) {
   return (
     <div className="empty">
       {icon}
       {title && <h3>{title}</h3>}
       {children && <p>{children}</p>}
+      {action}
     </div>
   )
 }

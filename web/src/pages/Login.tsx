@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, type Me } from '../api'
 import { AuthShell } from '../layout/auth'
 import { useSession } from '../session'
-import { ErrorText, Field, PasswordField, useErrorText } from '../ui'
+import { ErrorText, Field, PasswordField, useBusy, useErrorText } from '../ui'
 
 /**
  * Куда вести после входа. Кабинет запоминает адрес, с которого увёл человека на вход
@@ -25,21 +25,20 @@ export default function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState(false)
+  const [busy, run] = useBusy()
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    setBusy(true)
-    setError(undefined)
-    try {
-      // Кто вошёл, сервер говорит в ответе на вход: отдельный запрос «кто я» не нужен
-      await enter(await api.post<Me>('/api/v1/auth/login', { email, password }))
-      navigate(returnPath(location.state))
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    await run(async () => {
+      setError(undefined)
+      try {
+        // Кто вошёл, сервер говорит в ответе на вход: отдельный запрос «кто я» не нужен
+        await enter(await api.post<Me>('/api/v1/auth/login', { email, password }))
+        navigate(returnPath(location.state))
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (

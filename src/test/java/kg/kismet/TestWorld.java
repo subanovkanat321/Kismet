@@ -246,6 +246,9 @@ public class TestWorld {
 		assertThat(person.browser().upload("/api/v1/profiles/" + fresh + "/photos?selfie=true", picture(480, 640)))
 			.hasStatus(HttpStatus.CREATED);
 		approve(person);
+		// Новая анкета занимает место прежней в своей группе. Иначе её не уберут из подбора, когда
+		// возраст группы достанется другому тесту, и первый парень той группы увидит лишнюю девушку
+		groupsByAge.replaceAll((age, ids) -> ids.stream().map(id -> id == old ? fresh : id).toList());
 		return fresh;
 	}
 

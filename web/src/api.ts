@@ -330,8 +330,8 @@ export interface PairedProfile {
 }
 
 export interface CandidatesView {
-  /** UPDATING — человек менял ответы, подбор пересчитывается до утра. */
-  state: 'READY' | 'WAITING' | 'NOT_APPROVED' | 'HIDDEN' | 'UPDATING'
+  /** UPDATING — человек менял ответы, подбор пересчитывается до утра. NO_PROFILE — анкеты ещё нет. */
+  state: 'READY' | 'WAITING' | 'NOT_APPROVED' | 'HIDDEN' | 'UPDATING' | 'NO_PROFILE'
   gate: { open: boolean; men: number; women: number; needed: number }
   candidates: { profile: CandidateProfile; match: MatchCard }[]
 }
@@ -357,8 +357,12 @@ export interface PairView {
   decideBy: string | null
   /** Я согласился обменяться телефонами. Согласился ли второй человек, сервер не говорит. */
   agreed: boolean
+  /** Телефон родственника, который я оставил вместе с согласием: таким его получит второй человек. */
+  myCompanionPhone: string | null
   /** Я позвал менеджера на помощь. */
   helpAsked: boolean
+  /** Я сообщил о давлении, и главный менеджер ещё не разобрался. Остаётся и в закрытой паре. */
+  pressureReported: boolean
   /** Отметка «мы договорились о сватовстве или никахе»: моя и второго человека. */
   engagedByMe: boolean
   engagedByOther: boolean

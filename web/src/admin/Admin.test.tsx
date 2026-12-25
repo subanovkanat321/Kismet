@@ -599,6 +599,7 @@ const call = (pairId: number, profileNumber: number, more: Record<string, unknow
   attempts: 0,
   dueAt: '2099-01-01T10:00:00Z',
   overdue: false,
+  decideBy: null,
   ...more,
 })
 
@@ -634,14 +635,54 @@ test('дело пары: двойное нажатие «Открыть» — о
   expect(screen.queryByText('Айжана')).toBeNull()
 })
 
-/** Открыть единственное дело в списке: сервер отдаёт имя и телефон человека своей стороны. */
-async function openTask(task: ReturnType<typeof call>) {
+const person = { name: 'Айжана', phone: '+996700000001', relativeStarted: false, redFlags: [] }
+
+/**
+ * Открыть единственное дело в списке: сервер отдаёт имя и телефон человека своей стороны.
+ * opened — каким сервер прислал само дело; по умолчанию таким же, как строка списка.
+ */
+async function openTask(task: ReturnType<typeof call>, opened: ReturnType<typeof call> = task) {
   server['/api/admin/v1/pairs'] = [task]
-  server[`/api/admin/v1/pairs/${task.pairId}?side=FEMALE`] = { task, name: 'Айжана', phone: '+996700000001', relativeStarted: false, redFlags: [] }
+  server[`/api/admin/v1/pairs/${task.pairId}?side=FEMALE`] = { task: opened, ...person }
   open('/admin/pairs')
-  fireEvent.click(await screen.findByRole('button', { name: 'Открыть' }))
+  const button = await screen.findByRole('button', { name: 'Открыть' })
+  button.focus()
+  fireEvent.click(button)
   return (await screen.findByText('Айжана')).closest('li') as HTMLElement
 }
+
+/** Сервер, который отказывает в действии, а список после этого отдаёт уже другим. */
+function refuse(status: number, code: string, then: unknown[]) {
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') {
+      server['/api/admin/v1/pairs'] = then
+      return respond(status, { code })
+    }
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+}
+
+// Фокус на открывшемся деле встаёт в той же отрисовке, в которой оно появилось. Когда он вставал
+// отложенно, менеджер успевал нажать следующую кнопку раньше — и фокус уходил с неё на дело.
+// Наблюдатель срабатывает сразу за изменением страницы, раньше всего отложенного
+test('дело открылось — фокус на нём в то же мгновение', async () => {
+  server['/api/admin/v1/pairs'] = [call(4, 21)]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: call(4, 21), ...person }
+  open('/admin/pairs')
+  const button = await screen.findByRole('button', { name: 'Открыть' })
+  const seen: (Element | null)[] = []
+  const observer = new MutationObserver(() => {
+    if (screen.queryByText('Айжана')) seen.push(document.activeElement)
+  })
+  observer.observe(document.body, { childList: true, subtree: true })
+
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() => expect(seen.length).toBeGreaterThan(0))
+  observer.disconnect()
+
+  expect(seen[0]).toBe(screen.getByRole('group', { name: 'Позвонить: Пара №4 · анкета №21 (девушка)' }))
+})
 
 // Знакомятся люди сами. Менеджер звонит только тому, кто его позвал, и согласия на телефон не записывает
 test('просьба о помощи: менеджер звонит человеку и записывает итог с заметкой', async () => {
@@ -650,38 +691,98 @@ test('просьба о помощи: менеджер звонит челове
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Помощь парам')
   expect(within(row).getByText('Позвонить: Пара №4 · анкета №21 (девушка)')).toBeTruthy()
   expect(within(row).getByText('не дозвонились: 2')).toBeTruthy()
+  // Кнопки «Открыть» больше нет — фокус в открывшемся деле, и оно названо
+  const opened = within(row).getByRole('group', { name: 'Позвонить: Пара №4 · анкета №21 (девушка)' })
+  await waitFor(() => expect(document.activeElement).toBe(opened))
   expect(within(row).getByRole('link', { name: '+996 700 000 001' }).getAttribute('href')).toBe('tel:+996700000001')
-  expect(within(row).getByText(/Человек сам попросил позвонить/)).toBeTruthy()
+  expect(within(row).getByText(/Человек сам попросил позвонить\. Спросите, чем помочь\. Обмениваться ли телефонами, он решает сам/)).toBeTruthy()
   // Итогов три, и среди них нет «согласен» и «не согласен»: это решает сам человек кнопкой на сайте
   const outcomes = within(within(row).getByRole('group', { name: 'Итог звонка' })).getAllByRole('button')
   expect(outcomes.map((button) => button.textContent)).toEqual(['Поговорили', 'Не ответил(а)', 'Давление или страх'])
   expect(within(row).queryByLabelText(/Телефон родственника/)).toBeNull()
+  // Срок пары обычному звонку не нужен: его показывают только в сообщении о давлении
+  expect(row.textContent).not.toContain('Срок пары')
 
   fireEvent.change(within(row).getByLabelText('Заметка'), { target: { value: 'обсудили встречу' } })
-  fireEvent.click(within(row).getByRole('button', { name: 'Поговорили' }))
+  // После итога дела в списке нет
+  server['/api/admin/v1/pairs'] = []
+  const counted = gets('/api/admin/v1/reviews').length
+  const done = within(row).getByRole('button', { name: 'Поговорили' })
+  done.focus()
+  fireEvent.click(done)
+  fireEvent.click(done)
 
   await waitFor(() => expect(posts('/api/admin/v1/pairs/4/help')).toEqual([{ side: 'FEMALE', outcome: 'DONE', note: 'обсудили встречу' }]))
+  expect(await screen.findByText('Никто не просил о помощи.')).toBeTruthy()
+  // Дел стало меньше — числа в меню спрошены заново
+  await waitFor(() => expect(gets('/api/admin/v1/reviews')).toHaveLength(counted + 1))
+  // Нажатая кнопка исчезла вместе с делом: фокус — на списке, а не «нигде»
+  await waitFor(() => expect(document.activeElement?.id).toBe('pair-tasks'))
 })
 
-test('просьба о помощи после обмена телефонами: «давление» менеджер уже не записывает', async () => {
+test('не дозвонились: дело остаётся в списке, фокус возвращается на его кнопку «Открыть»', async () => {
+  const row = await openTask(call(4, 21))
+  server['/api/admin/v1/pairs'] = [call(4, 21, { attempts: 1 })]
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Не ответил(а)' }))
+
+  expect(await screen.findByText('не дозвонились: 1')).toBeTruthy()
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Открыть' })))
+  expect(posts('/api/admin/v1/pairs/4/help')).toEqual([{ side: 'FEMALE', outcome: 'NO_ANSWER', note: '' }])
+})
+
+test('дело закрыли кнопкой «Закрыть»: фокус возвращается на «Открыть»; обычный менеджер пол в названии не видит', async () => {
+  server['/api/admin/v1/auth/me'] = manager
+  const row = await openTask(call(4, 21))
+  expect(within(row).getByText('Позвонить: Пара №4 · анкета №21')).toBeTruthy()
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Закрыть' }))
+
+  expect(screen.queryByText('Айжана')).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Открыть' }))
+})
+
+test('просьба о помощи после обмена телефонами: «давление» менеджер уже не записывает, и сценарий об этом не говорит', async () => {
   const row = await openTask(call(4, 21, { stage: 'INTRODUCED' }))
 
   const outcomes = within(within(row).getByRole('group', { name: 'Итог звонка' })).getAllByRole('button')
   expect(outcomes.map((button) => button.textContent)).toEqual(['Поговорили', 'Не ответил(а)'])
+  // Сценарий не называет кнопку, которой нет, и подсказывает, что человеку делать, если на него давят
+  expect(row.textContent).not.toContain('выберите «Давление или страх»')
+  expect(within(row).getByText(/Телефоны в этой паре уже открыты.*пару можно остановить кнопкой «Остановить»/)).toBeTruthy()
+})
+
+// Строка списка могла устареть: менеджер записал «давление», и просьба стала сообщением о давлении
+test('дело рисуется по ответу сервера на открытие, а не по строке списка', async () => {
+  const row = await openTask(call(4, 21), call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED', decideBy: '2099-01-05T10:00:00Z' }))
+
+  // Не сценарий обычного звонка с итогами, а решение главного менеджера и предупреждение
+  expect(within(row).getByText(/Второй человек о сообщении не знает — не говорите ему/)).toBeTruthy()
+  expect(within(row).queryByRole('group', { name: 'Итог звонка' })).toBeNull()
+  expect(within(row).getByRole('group', { name: 'Решение главного менеджера' })).toBeTruthy()
+  // И строка списка теперь называет дело так же
+  expect(within(row).getByText('Сообщение о давлении: Пара №4 · анкета №21 (девушка)')).toBeTruthy()
+  expect(within(row).queryByText(/^Позвонить:/)).toBeNull()
 })
 
 test('сообщение о давлении: главный менеджер звонит человеку и решает — вернуть пару или закрыть', async () => {
-  const row = await openTask(call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED' }))
+  const row = await openTask(call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED', decideBy: '2099-01-05T10:00:00Z' }))
 
   expect(within(row).getByText('Сообщение о давлении: Пара №4 · анкета №21 (девушка)')).toBeTruthy()
-  expect(within(row).getByText(/Второй человек о сообщении не знает — не говорите ему/)).toBeTruthy()
+  expect(within(row).getByText(/согласие человек даёт заново.*Второй человек о сообщении не знает — не говорите ему/)).toBeTruthy()
+  // Срок у пары прежний: возврат его не продлевает, и главный менеджер это видит
+  expect(within(row).getByText(/^Срок пары — до 5 января, \d\d:00: потом она закроется сама\. Ни звонок, ни возврат пары срок не меняют\.$/)).toBeTruthy()
+  expect(row.textContent).not.toContain('сообщили оба')
+  expect(row.textContent).not.toContain('пара закрыта')
   // Итог звонка здесь не записывают: дело закрывает решение
   expect(within(row).queryByRole('group', { name: 'Итог звонка' })).toBeNull()
   const decision = within(within(row).getByRole('group', { name: 'Решение главного менеджера' }))
+  expect(decision.getAllByRole('button').map((button) => button.textContent)).toEqual(['Вернуть пару', 'Закрыть пару'])
 
   fireEvent.click(decision.getByRole('button', { name: 'Вернуть пару' }))
 
-  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([{ resume: true }]))
+  // Решение — по делу одного человека: второе сообщение в той же паре оно не трогает
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([{ side: 'FEMALE', resume: true }]))
 })
 
 test('сообщение о давлении: пару закрывают только после подтверждения — вернуть её нельзя', async () => {
@@ -698,7 +799,458 @@ test('сообщение о давлении: пару закрывают тол
   dialog = await screen.findByRole('dialog')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть пару' }))
 
-  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([{ resume: false }]))
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([{ side: 'FEMALE', resume: false }]))
+})
+
+test('о давлении сообщили оба: это два дела, и главному менеджеру об этом сказано', async () => {
+  const hers = call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED' })
+  const his = call(4, 30, { stage: 'ESCALATED', task: 'ESCALATED', side: 'MALE', otherProfileNumber: 21 })
+  server['/api/admin/v1/pairs'] = [his, hers]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: hers, ...person }
+  open('/admin/pairs')
+
+  expect(await screen.findByText('Сообщение о давлении: Пара №4 · анкета №30 (парень)')).toBeTruthy()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Открыть' })[1])
+  const row = (await screen.findByText('Айжана')).closest('li') as HTMLElement
+
+  expect(within(row).getByText('О давлении сообщили оба человека — это два отдельных дела. Пара вернётся к решению, только когда вы вернёте её в обоих делах.')).toBeTruthy()
+  fireEvent.click(within(row).getByRole('button', { name: 'Вернуть пару' }))
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([{ side: 'FEMALE', resume: true }]))
+})
+
+test.each([
+  ['сообщение о давлении есть и в другой паре', call(9, 40, { stage: 'ESCALATED', task: 'ESCALATED', side: 'MALE' })],
+  ['второй человек в этой паре просто позвал менеджера', call(4, 30, { side: 'MALE', otherProfileNumber: 21 })],
+])('«сообщили оба» не пишется, если %s', async (_name, other) => {
+  const hers = call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED' })
+  server['/api/admin/v1/pairs'] = [hers, other]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: hers, ...person }
+  open('/admin/pairs')
+
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  const row = (await screen.findByText('Айжана')).closest('li') as HTMLElement
+
+  expect(within(row).getByRole('button', { name: 'Вернуть пару' })).toBeTruthy()
+  expect(row.textContent).not.toContain('сообщили оба')
+})
+
+test('пара закрыта, а о давлении сообщали оба: возвращать нечего, и подсказки о возврате нет', async () => {
+  const hers = call(4, 21, { stage: 'CLOSED', task: 'ESCALATED' })
+  const his = call(4, 30, { stage: 'CLOSED', task: 'ESCALATED', side: 'MALE', otherProfileNumber: 21 })
+  server['/api/admin/v1/pairs'] = [hers, his]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: hers, ...person }
+  open('/admin/pairs')
+
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  const row = (await screen.findByText('Айжана')).closest('li') as HTMLElement
+
+  expect(within(row).getByRole('button', { name: 'Разговор состоялся' })).toBeTruthy()
+  expect(row.textContent).not.toContain('сообщили оба')
+})
+
+test('пара закрылась раньше звонка: дело о давлении остаётся, и закрывает его «Разговор состоялся»', async () => {
+  const row = await openTask(call(4, 21, { stage: 'CLOSED', task: 'ESCALATED' }))
+
+  expect(within(row).getByText('пара закрыта')).toBeTruthy()
+  expect(within(row).getByText(/Пара уже закрыта, но человек ждёт звонка: позвоните ему/)).toBeTruthy()
+  expect(row.textContent).not.toContain('Срок пары')
+  // Возвращать или закрывать уже нечего
+  const decision = within(within(row).getByRole('group', { name: 'Решение главного менеджера' }))
+  expect(decision.getAllByRole('button').map((button) => button.textContent)).toEqual(['Разговор состоялся'])
+
+  fireEvent.click(decision.getByRole('button', { name: 'Разговор состоялся' }))
+
+  // Без вопроса «вы уверены?»: пара уже закрыта, это действие ничего не закрывает
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/resolve')).toEqual([{ side: 'FEMALE', resume: false }]))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('дело уже закрыл другой менеджер: после отказа список перечитан, и сказано, что случилось', async () => {
+  server['/api/admin/v1/pairs'] = [call(4, 21), call(5, 22)]
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/admin/v1/pairs/4?side=FEMALE') {
+      server['/api/admin/v1/pairs'] = [call(5, 22)]
+      return respond(409, { code: 'pair.nothing_to_do' })
+    }
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+
+  const buttons = await screen.findAllByRole('button', { name: 'Открыть' })
+  const counted = gets('/api/admin/v1/reviews').length
+  fireEvent.click(buttons[0])
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Дело изменилось, пока страница была открыта. Список обновлён.')
+  expect(screen.queryByText(/Пара №4/)).toBeNull()
+  expect(screen.getByText('Позвонить: Пара №5 · анкета №22 (девушка)')).toBeTruthy()
+  // Нажатая кнопка исчезла вместе со строкой: фокус — на списке, где и стоит сообщение
+  await waitFor(() => expect(document.activeElement?.id).toBe('pair-tasks'))
+  // Дел стало меньше — числа в меню спрошены заново
+  await waitFor(() => expect(gets('/api/admin/v1/reviews')).toHaveLength(counted + 1))
+})
+
+test('другое дело закрыли, пока открыто наше: наше остаётся открытым, с заметкой', async () => {
+  server['/api/admin/v1/pairs'] = [call(4, 21), call(5, 22)]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: call(4, 21), ...person }
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/admin/v1/pairs/5?side=FEMALE') {
+      server['/api/admin/v1/pairs'] = [call(4, 21)]
+      return respond(409, { code: 'pair.nothing_to_do' })
+    }
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  fireEvent.change(await screen.findByLabelText('Заметка'), { target: { value: 'перезвонить вечером' } })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть' }))
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Дело изменилось, пока страница была открыта. Список обновлён.')
+  expect(screen.queryByText(/Пара №5/)).toBeNull()
+  expect(screen.getByText('Айжана')).toBeTruthy()
+  expect((screen.getByLabelText('Заметка') as HTMLInputElement).value).toBe('перезвонить вечером')
+})
+
+test('открыли другое дело: заметка от прежнего в него не переходит', async () => {
+  server['/api/admin/v1/pairs'] = [call(4, 21), call(5, 22)]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: call(4, 21), ...person }
+  server['/api/admin/v1/pairs/5?side=FEMALE'] = { task: call(5, 22), ...person, name: 'Бегимай' }
+  open('/admin/pairs')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  fireEvent.change(await screen.findByLabelText('Заметка'), { target: { value: 'о первой' } })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть' }))
+
+  expect(await screen.findByText('Бегимай')).toBeTruthy()
+  expect((screen.getByLabelText('Заметка') as HTMLInputElement).value).toBe('')
+})
+
+test('итог не принят, потому что дело изменилось: оно показано таким, какое есть сейчас, заметка на месте', async () => {
+  const row = await openTask(call(4, 21))
+  // Пока менеджер говорил по телефону, телефоны в паре открылись: «давление» записать уже нельзя
+  refuse(409, 'pair.not_deciding', [call(4, 21, { stage: 'INTRODUCED' })])
+  fireEvent.change(within(row).getByLabelText('Заметка'), { target: { value: 'боится' } })
+  const pressure = within(row).getByRole('button', { name: 'Давление или страх' })
+  pressure.focus()
+
+  fireEvent.click(pressure)
+
+  expect((await within(row).findByRole('alert')).textContent).toBe('Дело изменилось, пока страница была открыта. Список обновлён.')
+  // Человек тот же, и дело открыто: имя и заметка на месте, а кнопки «Давление или страх» уже нет
+  expect(within(row).getByText('Айжана')).toBeTruthy()
+  expect((within(row).getByLabelText('Заметка') as HTMLInputElement).value).toBe('боится')
+  expect(within(row).queryByRole('button', { name: 'Давление или страх' })).toBeNull()
+  expect(within(row).getByRole('button', { name: 'Поговорили' })).toBeTruthy()
+  // Нажатой кнопки больше нет: фокус — на самом деле, а не «нигде»
+  await waitFor(() =>
+    expect(document.activeElement).toBe(within(row).getByRole('group', { name: 'Позвонить: Пара №4 · анкета №21 (девушка)' })),
+  )
+  // Телефон второй раз не открывали: в журнале одна запись
+  expect(gets('/api/admin/v1/pairs/4?side=FEMALE')).toHaveLength(1)
+})
+
+// Стадия пары меняется и внутри одного дела: двое обменялись телефонами, пока менеджер говорил с одним из них
+test('итог не ушёл из-за сбоя, а пара за это время изменилась: дело остаётся открытым, заметка на месте', async () => {
+  const row = await openTask(call(4, 21))
+  refuse(500, 'internal', [call(4, 21, { stage: 'INTRODUCED' })])
+  fireEvent.change(within(row).getByLabelText('Заметка'), { target: { value: 'перезвонить вечером' } })
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Поговорили' }))
+
+  expect((await within(row).findByRole('alert')).textContent).toBe('Что-то пошло не так. Попробуйте ещё раз.')
+  expect(within(row).getByText('Айжана')).toBeTruthy()
+  expect((within(row).getByLabelText('Заметка') as HTMLInputElement).value).toBe('перезвонить вечером')
+  // Итог можно отправить ещё раз, не открывая дело заново
+  expect(within(row).getByRole('button', { name: 'Поговорили' })).toBeTruthy()
+  expect(gets('/api/admin/v1/pairs/4?side=FEMALE')).toHaveLength(1)
+})
+
+// После первого отказа дело на экране уже другое. Второй отказ — сбой связи, и сравнивать надо с тем,
+// что на экране, а не с делом, каким оно было при открытии: иначе фокус ушёл бы с нажатой кнопки
+test('дело изменилось, а следующий итог не ушёл из-за сбоя: фокус остаётся на нажатой кнопке', async () => {
+  const row = await openTask(call(4, 21))
+  refuse(409, 'pair.not_deciding', [call(4, 21, { stage: 'INTRODUCED' })])
+  press(within(row).getByRole('button', { name: 'Давление или страх' }))
+  const block = within(row).getByRole('group', { name: 'Позвонить: Пара №4 · анкета №21 (девушка)' })
+  await waitFor(() => expect(document.activeElement).toBe(block))
+  expect(within(row).getByRole('alert').textContent).toBe('Дело изменилось, пока страница была открыта. Список обновлён.')
+
+  refuse(500, 'internal', [call(4, 21, { stage: 'INTRODUCED' })])
+  const talked = within(row).getByRole('button', { name: 'Поговорили' })
+  press(talked)
+
+  await waitFor(() => expect(within(row).getByRole('alert').textContent).toBe(failed))
+  await waitFor(() => expect(document.activeElement).toBe(talked))
+  expect(posts('/api/admin/v1/pairs/4/help')).toHaveLength(2)
+})
+
+test('итог не принят, а список перечитать не удалось: о том, что он обновлён, не сказано', async () => {
+  const row = await openTask(call(4, 21))
+  fetchMock.mockImplementation((_url: string, options?: RequestInit) =>
+    options?.method === 'POST' ? respond(409, { code: 'pair.not_deciding' }) : respond(500, { code: 'internal' }),
+  )
+  const pressure = within(row).getByRole('button', { name: 'Давление или страх' })
+  pressure.focus()
+
+  fireEvent.click(pressure)
+
+  expect((await within(row).findByRole('alert')).textContent).toBe(
+    'Дело изменилось, пока страница была открыта, а обновить список не удалось. Проверьте связь и откройте страницу заново.',
+  )
+  // Дело на экране прежнее — другого у страницы нет; кнопка на месте, и фокус на ней
+  expect(within(row).getByText('Айжана')).toBeTruthy()
+  await waitFor(() => expect((pressure as HTMLButtonElement).disabled).toBe(false))
+  expect(document.activeElement).toBe(pressure)
+})
+
+test('итог не принят, а дела уже нет: фокус — на списке', async () => {
+  const row = await openTask(call(4, 21))
+  refuse(409, 'pair.nothing_to_do', [])
+  const done = within(row).getByRole('button', { name: 'Поговорили' })
+  done.focus()
+
+  fireEvent.click(done)
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Дело изменилось, пока страница была открыта. Список обновлён.')
+  expect(screen.getByText('Никто не просил о помощи.')).toBeTruthy()
+  await waitFor(() => expect(document.activeElement?.id).toBe('pair-tasks'))
+})
+
+test('открытое дело исчезло из списка, а потом у того же человека появилось новое: само оно не открыто', async () => {
+  const [mine, second, third] = [call(4, 21), call(5, 22), call(6, 23)]
+  let list = [mine, second, third]
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/admin/v1/pairs') return respond(200, list)
+    if (url === '/api/admin/v1/pairs/4?side=FEMALE') return respond(200, { task: mine, ...person })
+    if (url === '/api/admin/v1/pairs/5?side=FEMALE') {
+      // Второе дело закрыли — и наше открытое заодно: его закрыл другой менеджер
+      list = [third]
+      return respond(409, { code: 'pair.nothing_to_do' })
+    }
+    if (url === '/api/admin/v1/pairs/6?side=FEMALE') {
+      // Тем временем тот же человек позвал менеджера снова: дело с тем же номером пары
+      list = [mine]
+      return respond(409, { code: 'pair.nothing_to_do' })
+    }
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  await screen.findByText('Айжана')
+
+  fireEvent.click(screen.getAllByRole('button', { name: 'Открыть' })[0])
+  await waitFor(() => expect(screen.queryByText(/Пара №4/)).toBeNull())
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть' }))
+
+  // Новое дело стоит в списке закрытым: имя и телефон — только после «Открыть», с записью в журнал
+  expect(await screen.findByText('Позвонить: Пара №4 · анкета №21 (девушка)')).toBeTruthy()
+  expect(screen.queryByText('Айжана')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Открыть' })).toBeTruthy()
+  expect(gets('/api/admin/v1/pairs/4?side=FEMALE')).toHaveLength(1)
+})
+
+test('итог не ушёл из-за сбоя: дело остаётся открытым, заметка на месте, ошибка — в самом деле', async () => {
+  const scrolled: Element[] = []
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this)
+  }
+  const row = await openTask(call(4, 21))
+  refuse(500, 'internal', [call(4, 21)])
+  fireEvent.change(within(row).getByLabelText('Заметка'), { target: { value: 'перезвонить вечером' } })
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Поговорили' }))
+
+  const alert = await within(row).findByRole('alert')
+  expect(alert.textContent).toBe('Что-то пошло не так. Попробуйте ещё раз.')
+  expect(within(row).getByText('Айжана')).toBeTruthy()
+  expect((within(row).getByLabelText('Заметка') as HTMLInputElement).value).toBe('перезвонить вечером')
+  // Ошибку показывают на экране: в длинном списке она могла оказаться за его краем
+  await waitFor(() => expect(scrolled.at(-1)?.contains(alert)).toBe(true))
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+})
+
+test('итог не ушёл, и список не перечитался: дело остаётся открытым, заметка на месте', async () => {
+  const row = await openTask(call(4, 21))
+  // Связи нет совсем: не прошёл ни итог, ни запрос списка. Изменилось ли дело — неизвестно
+  fetchMock.mockImplementation(() => respond(500, { code: 'internal' }))
+  fireEvent.change(within(row).getByLabelText('Заметка'), { target: { value: 'перезвонить вечером' } })
+  const done = within(row).getByRole('button', { name: 'Поговорили' })
+  done.focus()
+
+  fireEvent.click(done)
+
+  expect((await within(row).findByRole('alert')).textContent).toBe('Что-то пошло не так. Попробуйте ещё раз.')
+  expect(within(row).getByText('Айжана')).toBeTruthy()
+  expect((within(row).getByLabelText('Заметка') as HTMLInputElement).value).toBe('перезвонить вечером')
+  // Кнопка на месте, и фокус с неё никуда не ушёл: итог можно отправить ещё раз
+  await waitFor(() => expect((done as HTMLButtonElement).disabled).toBe(false))
+  expect(document.activeElement).toBe(done)
+})
+
+// Открытое дело рисуется по строке списка: список перечитан — дело на экране уже другое
+test.each([
+  {
+    name: 'человек сообщил о давлении',
+    before: call(4, 21),
+    after: call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED', decideBy: '2099-01-05T10:00:00Z' }),
+    title: 'Сообщение о давлении: Пара №4 · анкета №21 (девушка)',
+    script: /^Человек сообщил, что на него давят или ему страшно\. Позвоните ему и решите/,
+    buttons: ['Вернуть пару', 'Закрыть пару'],
+    deadline: true,
+  },
+  {
+    name: 'пара с сообщением о давлении закрылась',
+    before: call(4, 21, { stage: 'ESCALATED', task: 'ESCALATED', decideBy: '2099-01-05T10:00:00Z' }),
+    after: call(4, 21, { stage: 'CLOSED', task: 'ESCALATED' }),
+    title: 'Сообщение о давлении: Пара №4 · анкета №21 (девушка)',
+    script: /Пара уже закрыта, но человек ждёт звонка/,
+    buttons: ['Разговор состоялся'],
+    deadline: false,
+  },
+  {
+    name: 'телефоны в паре открылись',
+    before: call(4, 21),
+    after: call(4, 21, { stage: 'INTRODUCED' }),
+    title: 'Позвонить: Пара №4 · анкета №21 (девушка)',
+    script: /Телефоны в этой паре уже открыты/,
+    buttons: ['Поговорили', 'Не ответил(а)'],
+    deadline: false,
+  },
+])('пока главный менеджер разбирал другое дело, $name: открытое дело показано таким, какое оно сейчас', async ({ before, after, title, script, buttons, deadline }) => {
+  let list = [before, call(5, 22)]
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/admin/v1/pairs') return respond(200, list)
+    if (url === '/api/admin/v1/pairs/4?side=FEMALE') return respond(200, { task: before, ...person })
+    if (url === '/api/admin/v1/pairs/5?side=FEMALE') {
+      // Второе дело закрыли, а первое, открытое, за это время изменилось
+      list = [after]
+      return respond(409, { code: 'pair.nothing_to_do' })
+    }
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  await screen.findByText('Айжана')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть' }))
+  await waitFor(() => expect(screen.queryByText(/Пара №5/)).toBeNull())
+
+  // Дело по-прежнему открыто: имя и телефон те же, а название, сценарий и кнопки — по свежей строке
+  const opened = screen.getByRole('group', { name: title })
+  expect(within(opened).getByText('Айжана')).toBeTruthy()
+  expect(within(opened).getByText(script)).toBeTruthy()
+  const actions = within(opened)
+    .getAllByRole('button')
+    .map((button) => button.textContent)
+    .filter((text) => text !== 'Закрыть')
+  expect(actions).toEqual(buttons)
+  expect(opened.textContent?.includes('Срок пары — до 5 января')).toBe(deadline)
+})
+
+test('другое дело не открылось: заметка открытого дела не стёрта', async () => {
+  server['/api/admin/v1/pairs'] = [call(4, 21), call(5, 22)]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: call(4, 21), ...person }
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/admin/v1/pairs/5?side=FEMALE') return respond(500, { code: 'internal' })
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  fireEvent.change(await screen.findByLabelText('Заметка'), { target: { value: 'перезвонить вечером' } })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть' }))
+
+  const alert = await screen.findByRole('alert')
+  expect(alert.closest('li')?.textContent).toContain('Пара №5')
+  expect((screen.getByLabelText('Заметка') as HTMLInputElement).value).toBe('перезвонить вечером')
+})
+
+test('пока уходит итог, другое дело открыть нельзя', async () => {
+  const sending = deferred()
+  server['/api/admin/v1/pairs'] = [call(4, 21), call(5, 22)]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: call(4, 21), ...person }
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') return sending.promise
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  fireEvent.click(await screen.findByRole('button', { name: 'Поговорили' }))
+
+  const second = screen.getByRole('button', { name: 'Открыть' }) as HTMLButtonElement
+  await waitFor(() => expect(second.disabled).toBe(true))
+  fireEvent.click(second)
+  expect(gets('/api/admin/v1/pairs/5?side=FEMALE')).toHaveLength(0)
+
+  await act(async () => sending.answer(204))
+  await waitFor(() => expect((screen.getAllByRole('button', { name: 'Открыть' })[0] as HTMLButtonElement).disabled).toBe(false))
+})
+
+test('другое дело ещё открывалось, когда менеджер отправил итог: его ответ не показывается', async () => {
+  const opening = deferred()
+  const sending = deferred()
+  server['/api/admin/v1/pairs'] = [call(4, 21), call(5, 22)]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: call(4, 21), ...person }
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') return sending.promise
+    if (url === '/api/admin/v1/pairs/5?side=FEMALE') return opening.promise
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  await screen.findByText('Айжана')
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть' }))
+  await waitFor(() => expect(gets('/api/admin/v1/pairs/5?side=FEMALE')).toHaveLength(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Поговорили' }))
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/help')).toHaveLength(1))
+
+  // Ответ на открытие второго дела пришёл, пока уходил итог по первому
+  await act(async () => opening.answer(200, { task: call(5, 22), name: 'Бегимай', phone: '+996700000002', relativeStarted: false, redFlags: [] }))
+  expect(screen.queryByText('Бегимай')).toBeNull()
+  expect(screen.getByText('Айжана')).toBeTruthy()
+
+  server['/api/admin/v1/pairs'] = [call(5, 22)]
+  await act(async () => sending.answer(204))
+  await waitFor(() => expect(screen.queryByText('Айжана')).toBeNull())
+  expect(screen.queryByText('Бегимай')).toBeNull()
+  // Второе дело на месте, и открыть его можно заново
+  const again = screen.getByRole('button', { name: 'Открыть' }) as HTMLButtonElement
+  await waitFor(() => expect(again.disabled).toBe(false))
+  server['/api/admin/v1/pairs/5?side=FEMALE'] = { task: call(5, 22), name: 'Бегимай', phone: '+996700000002', relativeStarted: false, redFlags: [] }
+  fetchMock.mockImplementation((url: string) => (url in server ? respond(200, server[url]) : respond(404, {})))
+  fireEvent.click(again)
+  expect(await screen.findByText('Бегимай')).toBeTruthy()
+})
+
+test('другое дело не открылось, когда менеджер уже отправил итог: об этом отказе страница молчит', async () => {
+  const opening = deferred()
+  const sending = deferred()
+  server['/api/admin/v1/pairs'] = [call(4, 21), call(5, 22)]
+  server['/api/admin/v1/pairs/4?side=FEMALE'] = { task: call(4, 21), ...person }
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') return sending.promise
+    if (url === '/api/admin/v1/pairs/5?side=FEMALE') return opening.promise
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/pairs')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Открыть' }))[0])
+  await screen.findByText('Айжана')
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть' }))
+  await waitFor(() => expect(gets('/api/admin/v1/pairs/5?side=FEMALE')).toHaveLength(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Поговорили' }))
+  await waitFor(() => expect(posts('/api/admin/v1/pairs/4/help')).toHaveLength(1))
+  const lists = gets('/api/admin/v1/pairs').length
+
+  await act(async () => {
+    opening.answer(409, { code: 'pair.nothing_to_do' })
+    await new Promise((resolve) => realSetTimeout(resolve, 20))
+  })
+
+  // Менеджер это дело уже не открывает: ни сообщения, ни лишнего запроса списка наперегонки с итогом
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(gets('/api/admin/v1/pairs')).toHaveLength(lists)
+  await act(async () => sending.answer(204))
+  await waitFor(() => expect(screen.queryByText('Айжана')).toBeNull())
 })
 
 test('срок кода приглашения: по-русски «до даты», по-киргизски слово стоит после даты', async () => {
@@ -845,4 +1397,138 @@ test('команда: в списке видна почта менеджера, 
   // После добавления форма пуста, а список запрошен заново
   await waitFor(() => expect((screen.getByLabelText(/^Почта/) as HTMLInputElement).value).toBe(''))
   expect(gets('/api/admin/v1/managers')).toHaveLength(2)
+})
+
+// ── Кнопка ждёт ответа ──────────────────────────────────────────────────────────
+// Пока запрос в пути, кнопка выключена, и браузер снимает с неё фокус. Форму при этом можно
+// отправить ещё раз клавишей Enter из поля. Ни второго запроса, ни потерянного фокуса быть не должно
+
+/** Нажать так, как нажимает человек: кнопка получает фокус. */
+function press(button: HTMLElement) {
+  button.focus()
+  fireEvent.click(button)
+}
+
+/** Сервер отказывает в этом действии; остальное — как обычно. */
+function failing(url: string, status = 500, code = 'internal') {
+  fetchMock.mockImplementation((called: string, options?: RequestInit) => {
+    if (called === url && options?.method === 'POST') return respond(status, { code })
+    if (options?.method === 'POST') return respond(200, {})
+    return called in server ? respond(200, server[called]) : respond(404, {})
+  })
+}
+
+const failed = 'Что-то пошло не так. Попробуйте ещё раз.'
+
+test('вход менеджера: форма, отправленная дважды, уходит один раз; после отказа фокус снова на «Войти»', async () => {
+  server['/api/admin/v1/auth/me'] = nobody
+  failing('/api/admin/v1/auth/login', 401, 'auth.invalid')
+  open('/admin')
+  fireEvent.change(await screen.findByLabelText('Почта'), { target: { value: 'chief@example.kg' } })
+  fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'wrong-password-1' } })
+  const enter = screen.getByRole('button', { name: 'Войти' })
+
+  press(enter)
+  fireEvent.submit(enter.closest('form') as HTMLFormElement)
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Неверная почта или пароль.')
+  expect(posts('/api/admin/v1/auth/login')).toHaveLength(1)
+  await waitFor(() => expect(document.activeElement).toBe(enter))
+})
+
+test('свой пароль: форма, отправленная дважды, уходит один раз; после отказа фокус снова на «Сохранить»', async () => {
+  failing('/api/admin/v1/auth/password', 422, 'password.wrong')
+  open('/admin/password')
+  fireEvent.change(await screen.findByLabelText('Текущий пароль'), { target: { value: 'given-by-chief-1' } })
+  fireEvent.change(screen.getByLabelText(/^Новый пароль/), { target: { value: 'my-own-password-2' } })
+  const save = screen.getByRole('button', { name: 'Сохранить' })
+
+  press(save)
+  fireEvent.submit(save.closest('form') as HTMLFormElement)
+
+  expect((await screen.findByRole('alert')).textContent).toContain('Текущий пароль неверный')
+  expect(posts('/api/admin/v1/auth/password')).toHaveLength(1)
+  await waitFor(() => expect(document.activeElement).toBe(save))
+})
+
+test('команда: форма, отправленная дважды, создаёт одного менеджера; после отказа фокус снова на «Добавить»', async () => {
+  server['/api/admin/v1/managers'] = []
+  failing('/api/admin/v1/managers')
+  open('/admin/team')
+  fireEvent.change(await screen.findByLabelText(/^Почта/), { target: { value: 'aigul@example.kg' } })
+  fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'first-password-1' } })
+  const add = screen.getByRole('button', { name: 'Добавить' })
+
+  press(add)
+  fireEvent.submit(add.closest('form') as HTMLFormElement)
+
+  expect((await screen.findByRole('alert')).textContent).toBe(failed)
+  expect(posts('/api/admin/v1/managers')).toHaveLength(1)
+  await waitFor(() => expect(document.activeElement).toBe(add))
+})
+
+test('коды приглашения: код создан — кнопка «Создать код» та же, и фокус снова на ней', async () => {
+  server['/api/admin/v1/invites'] = []
+  open('/admin/invites')
+  const create = await screen.findByRole('button', { name: 'Создать код' })
+
+  press(create)
+
+  await waitFor(() => expect(posts('/api/admin/v1/invites')).toHaveLength(1))
+  await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false))
+  await waitFor(() => expect(document.activeElement).toBe(create))
+})
+
+test('жалоба: решение не принято из-за сбоя — фокус снова на нажатой кнопке', async () => {
+  server['/api/admin/v1/reports'] = [report(7, 11, 12)]
+  failing('/api/admin/v1/reports/7/resolve')
+  open('/admin/reports')
+  const reject = await screen.findByRole('button', { name: 'Жалоба не подтвердилась' })
+
+  press(reject)
+
+  expect((await screen.findByRole('alert')).textContent).toBe(failed)
+  expect(posts('/api/admin/v1/reports/7/resolve')).toHaveLength(1)
+  await waitFor(() => expect(document.activeElement).toBe(reject))
+})
+
+test('проверка анкеты: причина возврата, отправленная дважды, уходит один раз; после отказа фокус снова на «Вернуть»', async () => {
+  server['/api/admin/v1/reviews/9'] = { id: 9, relativeStarted: false, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE' } }
+  server['/api/admin/v1/profiles/9/photos'] = []
+  failing('/api/admin/v1/reviews/9/return')
+  open('/admin/reviews/9')
+  fireEvent.click(await screen.findByRole('button', { name: 'Вернуть' }))
+  fireEvent.change(screen.getByLabelText(/Что нужно исправить/), { target: { value: 'Нет фото лица' } })
+  const giveBack = screen.getByRole('button', { name: 'Вернуть' })
+
+  press(giveBack)
+  fireEvent.submit(giveBack.closest('form') as HTMLFormElement)
+
+  expect((await screen.findByRole('alert')).textContent).toBe(failed)
+  expect(posts('/api/admin/v1/reviews/9/return')).toEqual([{ reason: 'Нет фото лица' }])
+  await waitFor(() => expect(document.activeElement).toBe(giveBack))
+})
+
+test('проверка анкеты: одобрение не прошло из-за сбоя — после вопроса и отказа фокус снова на «Одобрить»', async () => {
+  server['/api/admin/v1/reviews/9'] = { id: 9, relativeStarted: false, hasHealthNote: false, fields: { name: 'Айжана', sex: 'FEMALE' } }
+  server['/api/admin/v1/profiles/9/photos'] = []
+  const approving = deferred()
+  fetchMock.mockImplementation((url: string, options?: RequestInit) => {
+    if (url === '/api/admin/v1/reviews/9/approve') return approving.promise
+    if (options?.method === 'POST') return respond(200, {})
+    return url in server ? respond(200, server[url]) : respond(404, {})
+  })
+  open('/admin/reviews/9')
+  const approve = await screen.findByRole('button', { name: 'Одобрить' })
+
+  press(approve)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Одобрить' }))
+  // Окно закрылось, запрос в пути: кнопка выключена, и браузер снял с неё фокус
+  await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(true))
+  await waitFor(() => expect(document.activeElement).toBe(document.body))
+  await act(async () => approving.answer(500, { code: 'internal' }))
+
+  expect((await screen.findByRole('alert')).textContent).toBe(failed)
+  expect(posts('/api/admin/v1/reviews/9/approve')).toHaveLength(1)
+  await waitFor(() => expect(document.activeElement).toBe(approve))
 })

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Construction, Eye, Mail } from 'lucide-react'
 import { Ornament } from '../brand'
 
-const ask = [1, 2, 3, 4, 5] as const
+const ask = [1, 2, 3, 4, 5, 6] as const
 const see = ['candidates', 'mutual', 'manager', 'others'] as const
 const keep = ['profile', 'selfie', 'claim', 'request', 'code', 'session', 'backup', 'journal'] as const
 const remove = [1, 2, 3] as const

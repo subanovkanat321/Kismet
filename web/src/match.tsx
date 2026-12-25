@@ -4,7 +4,7 @@ import { Flag } from 'lucide-react'
 import { api, type CandidateProfile, type MatchCard, type PairedProfile, type TestView, type Topic } from './api'
 import { AvatarMark } from './brand'
 import { fieldText } from './profileText'
-import { ErrorText, Ring, useAgeText, useErrorText, useLanguage, useProfileTexts } from './ui'
+import { ErrorText, Ring, useAgeText, useBusy, useErrorText, useLanguage, useProfileTexts } from './ui'
 
 // Общие части экранов «Кандидаты» и «Мои пары»: сведения о человеке, карточка совпадения, жалоба.
 
@@ -150,20 +150,19 @@ export function ReportForm({ profileNumber, onDone, onCancel }: { profileNumber:
   const [text, setText] = useState('')
   const [error, setError] = useState<string>()
   // Пока жалоба отправляется, кнопка выключена: два нажатия подряд не дадут двух жалоб
-  const [busy, setBusy] = useState(false)
+  const [busy, run] = useBusy()
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (busy) return
-    setError(undefined)
-    setBusy(true)
-    try {
-      await api.post('/api/v1/reports', { profileNumber, reason, text })
-      onDone()
-    } catch (e) {
-      setError(errorText(e))
-      setBusy(false)
-    }
+    await run(async () => {
+      setError(undefined)
+      try {
+        await api.post('/api/v1/reports', { profileNumber, reason, text })
+        onDone()
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (

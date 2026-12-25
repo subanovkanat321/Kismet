@@ -51,7 +51,22 @@ export default function Home() {
   // Вторые кольца — в призыве внизу — создаём только на широком экране: на телефоне они уже были
   // наверху, а второй холст WebGL там лишь занимал бы память и удлинял страницу
   const wide = useMedia('(min-width: 56rem)')
+  // Первый экран в две колонки: текст слева, кольца справа. На телефоне кольца стоят над текстом
+  const twoColumns = useMedia('(min-width: 62rem)')
   if (me?.role === 'PARTICIPANT' || me?.role === 'REPRESENTATIVE') return <Navigate to="/cabinet" replace />
+
+  // Сцена: два кольца прилетают и сцепляются. Рядом — выбор оформления: кольца сразу
+  // перекрашиваются, и человек видит, что сайт можно сделать «своим»
+  const stage = (
+    <div className="hero-stage" key="stage">
+      <span className="hero-aura" aria-hidden="true" />
+      <Rings stage />
+      <div className="hero-theme">
+        <span aria-hidden="true">{t('theme.title')}</span>
+        <ThemeSwitch compact />
+      </div>
+    </div>
+  )
 
   return (
     <>
@@ -63,7 +78,12 @@ export default function Home() {
               {t('settings.deleted')}
             </p>
           )}
-          <div className="hero-text">
+          {/* Порядок на странице — тот же, что на экране: на телефоне сцена идёт до текста. Раньше её
+              поднимал наверх CSS, и клавиша Tab доходила до выбора оформления уже после кнопок под
+              заголовком — прыжок вверх по экрану. Ключи нужны, чтобы при повороте телефона React
+              переставил блоки, а не создал кольца заново */}
+          {!twoColumns && stage}
+          <div className="hero-text" key="text">
             <p className="eyebrow hero-tag">
               <i aria-hidden="true">
                 <Heart />
@@ -89,16 +109,7 @@ export default function Home() {
             </p>
           </div>
 
-          {/* Сцена: два кольца прилетают и сцепляются. Рядом — выбор оформления: кольца сразу
-              перекрашиваются, и человек видит, что сайт можно сделать «своим» */}
-          <div className="hero-stage">
-            <span className="hero-aura" aria-hidden="true" />
-            <Rings stage />
-            <div className="hero-theme">
-              <span aria-hidden="true">{t('theme.title')}</span>
-              <ThemeSwitch compact />
-            </div>
-          </div>
+          {twoColumns && stage}
 
           <dl className="hero-facts">
             {trust.map((key) => {

@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus, Ticket } from 'lucide-react'
 import { api } from '../api'
-import { ErrorText, Loading, PageHead, useDateText, useErrorText, useOnMount } from '../ui'
+import { ErrorText, Loading, PageHead, useBusy, useDateText, useErrorText, useOnMount } from '../ui'
 import InviteRequests, { type InviteRequest } from './InviteRequests'
 import { CopyButton } from './parts'
 
@@ -22,7 +22,7 @@ export default function Invites() {
   // Время загрузки списка: по нему видно, у каких кодов срок уже вышел
   const [loadedAt, setLoadedAt] = useState(0)
   const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState(false)
+  const [busy, run] = useBusy()
 
   const load = useCallback(async () => {
     // Заявки и коды друг от друга не зависят: запрашиваем одновременно
@@ -38,16 +38,15 @@ export default function Invites() {
   useOnMount(() => void load().catch((e: unknown) => setError(errorText(e))))
 
   async function create() {
-    setError(undefined)
-    setBusy(true)
-    try {
-      await api.post('/api/admin/v1/invites')
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    await run(async () => {
+      setError(undefined)
+      try {
+        await api.post('/api/admin/v1/invites')
+        await load()
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   // Свободный код с вышедшим сроком уже не сработает — показываем его среди использованных

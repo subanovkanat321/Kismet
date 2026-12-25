@@ -164,6 +164,25 @@ test('пока подбор пересчитывается, вместо кан�
   expect(screen.queryByRole('link', { name: /Смотреть кандидатов/ })).toBeNull()
 })
 
+// Человек только что зарегистрировался и нажал «Кандидаты» в меню. Раньше сервер отвечал «не найдено»,
+// и страница показывала красную ошибку «Анкета не найдена»
+test('анкеты ещё нет: вместо ошибки — объяснение и кнопка в кабинет', async () => {
+  server((url) => {
+    if (url === '/api/v1/candidates') {
+      return respond(200, { state: 'NO_PROFILE', gate: { open: false, men: 0, women: 0, needed: 30 }, candidates: [] })
+    }
+    return undefined
+  })
+  open('/candidates')
+  expect(await screen.findByText(/У вас пока нет анкеты/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Перейти в кабинет' }).getAttribute('href')).toBe('/cabinet')
+  expect(screen.queryByRole('alert')).toBeNull()
+
+  await act(() => i18n.changeLanguage('ky'))
+  expect(screen.getByText(/Сизде азырынча анкета жок/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Кабинетке өтүү' })).toBeTruthy()
+})
+
 // Тест со всеми вопросами на двух языках — самый тяжёлый ответ сервера. Раньше его запрашивала
 // каждая карточка: пять кандидатов — пять одинаковых запросов
 test('кандидаты и пары: вопросы теста запрашиваются один раз на страницу, а не на каждую карточку', async () => {

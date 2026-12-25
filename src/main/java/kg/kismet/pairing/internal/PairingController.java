@@ -47,7 +47,12 @@ class PairingController {
 	record HelpOutcome(Sex side, @NotNull HelpService.Outcome outcome, @Size(max = 500) String note) {
 	}
 
-	record ResolveRequest(boolean resume) {
+	/**
+	 * @param side чьё сообщение о давлении разобрано
+	 * @param resume вернуть пару двоим (true) или нет (false: пара закрывается, если ещё открыта). Без
+	 * значения запрос не принимается: закрытие необратимо
+	 */
+	record ResolveRequest(@NotNull Sex side, @NotNull Boolean resume) {
 	}
 
 	// ───────────── Участник ─────────────
@@ -147,8 +152,8 @@ class PairingController {
 
 	@PostMapping("/api/admin/v1/pairs/{pairId}/resolve")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void resolve(@AuthenticationPrincipal CurrentUser chief, @PathVariable long pairId, @RequestBody ResolveRequest body) {
-		help.resolve(chief, pairId, body.resume());
+	void resolve(@AuthenticationPrincipal CurrentUser chief, @PathVariable long pairId, @Valid @RequestBody ResolveRequest body) {
+		help.resolve(chief, pairId, body.side(), body.resume());
 	}
 
 }

@@ -1,5 +1,7 @@
 package kg.kismet.pairing.internal;
 
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -29,10 +31,13 @@ class PairRules implements CandidateFilter, PhotoAccess, ReturnRule {
 
 	private final Profiles profiles;
 
-	PairRules(InterestRepository interests, PairRepository pairs, Profiles profiles) {
+	private final Clock clock;
+
+	PairRules(InterestRepository interests, PairRepository pairs, Profiles profiles, Clock clock) {
 		this.interests = interests;
 		this.pairs = pairs;
 		this.profiles = profiles;
+		this.clock = clock;
 	}
 
 	/** Не предлагать тех, кому человек уже ответил, кто ответил ему «не подходит» и с кем была пара. */
@@ -68,12 +73,16 @@ class PairRules implements CandidateFilter, PhotoAccess, ReturnRule {
 		return interests.interestedIn(profileId);
 	}
 
-	/** Чужие фото видны, только пока между двумя анкетами есть живая пара. */
+	/**
+	 * Чужие фото видны, только пока между двумя анкетами есть живая пара. Пара с вышедшим сроком уже
+	 * не живая, даже если задача по расписанию её ещё не закрыла.
+	 */
 	@Override
 	public boolean maySeePhotos(CurrentUser viewer, long profileId) {
+		var now = OffsetDateTime.now(clock);
 		return profiles.ofOwner(viewer.id())
 			.flatMap(mine -> pairs.findBetween(mine.id(), profileId))
-			.filter(pair -> pair.stage().open())
+			.filter(pair -> pair.stage().open() && !pair.expired(now))
 			.isPresent();
 	}
 

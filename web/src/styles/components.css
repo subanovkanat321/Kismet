@@ -54,11 +54,12 @@
   box-shadow: var(--shadow-brand);
 }
 
+/* Под указателем кнопка темнее, а не светлее: на розовой заливке белый текст и так у порога 4,5 к 1 */
 .button.primary:hover {
   color: #fff;
   background: var(--brand-grad) border-box;
   border-color: transparent;
-  filter: brightness(1.08) saturate(1.06);
+  filter: brightness(0.94);
 }
 
 /* Блик, который пробегает по главной кнопке под указателем мыши */
@@ -715,9 +716,13 @@ ul.plain {
   border-radius: 2px;
 }
 
-.on-dark .eyebrow,
-.eyebrow.light {
+.on-dark .eyebrow {
   color: var(--accent-300);
+}
+
+/* На цветной шапке кабинета тон светлее: -300 там чуть не дотягивает до 4,5 к 1 */
+.eyebrow.light {
+  color: var(--accent-200);
 }
 
 /* ── Шкала выполнения ───────────────────────────────────── */

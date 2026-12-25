@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Flag, Scale } from 'lucide-react'
 import { api, type EarlierPenalty, type Penalty } from '../api'
-import { Empty, ErrorText, Field, Loading, PageHead, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
+import { Empty, ErrorText, Field, Loading, PageHead, useBusy, useConfirm, useDateText, useErrorText, useOnMount } from '../ui'
 import { useAdmin } from './context'
 import { Due } from './parts'
 
@@ -28,7 +28,7 @@ export default function Reports() {
   // Заметка у каждой жалобы своя: иначе текст, набранный в одной, появился бы во всех
   const [notes, setNotes] = useState<Record<number, string>>({})
   const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState(false)
+  const [busy, run] = useBusy()
 
   const load = useCallback(async () => {
     // Жалобы и обжалования друг от друга не зависят: запрашиваем их одновременно, а не по
@@ -45,17 +45,16 @@ export default function Reports() {
   useOnMount(() => void load())
 
   async function send(url: string, body: unknown) {
-    setError(undefined)
-    setBusy(true)
-    try {
-      await api.post(url, body)
-      await load()
-      refreshWork()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    await run(async () => {
+      setError(undefined)
+      try {
+        await api.post(url, body)
+        await load()
+        refreshWork()
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   async function resolve(view: ReportView, justified: boolean) {

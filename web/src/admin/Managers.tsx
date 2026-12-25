@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { UserPlus, UserRound } from 'lucide-react'
 import { api, type Role, type Sex } from '../api'
-import { ErrorText, Field, Loading, PageHead, PasswordField, useErrorText, useOnMount } from '../ui'
+import { ErrorText, Field, Loading, PageHead, PasswordField, useBusy, useErrorText, useOnMount } from '../ui'
 
 interface StaffMember {
   id: number
@@ -22,7 +22,7 @@ export default function Managers() {
   const [password, setPassword] = useState('')
   const [managesSex, setManagesSex] = useState<Sex>('FEMALE')
   const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState(false)
+  const [busy, run] = useBusy()
 
   const load = useCallback(() => api.get<StaffMember[]>('/api/admin/v1/managers').then(setStaff), [])
 
@@ -30,18 +30,17 @@ export default function Managers() {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    setError(undefined)
-    setBusy(true)
-    try {
-      await api.post('/api/admin/v1/managers', { email, password, managesSex })
-      setEmail('')
-      setPassword('')
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    await run(async () => {
+      setError(undefined)
+      try {
+        await api.post('/api/admin/v1/managers', { email, password, managesSex })
+        setEmail('')
+        setPassword('')
+        await load()
+      } catch (e) {
+        setError(errorText(e))
+      }
+    })
   }
 
   return (

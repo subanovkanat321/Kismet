@@ -12,6 +12,7 @@ const sources = {
   ...import.meta.glob<string>('../../../src/main/java/**/*.java', { query: '?raw', import: 'default', eager: true }),
   ...import.meta.glob<string>('../../../src/main/resources/application.yaml', { query: '?raw', import: 'default', eager: true }),
   ...import.meta.glob<string>('../../../deploy/backup.sh', { query: '?raw', import: 'default', eager: true }),
+  ...import.meta.glob<string>('../../../src/main/resources/db/migration/V7__questionnaire.sql', { query: '?raw', import: 'default', eager: true }),
 }
 
 /** Число из исходника сервера: файл по концу пути, само число — первой скобкой шаблона. */
@@ -98,6 +99,20 @@ function serverFile(file: string): string {
   if (!path) throw new Error(`Не найден файл сервера ${file}`)
   return sources[path]
 }
+
+test('числа первого экрана главной — как на сервере: сколько вопросов в тесте и сколько кандидатов показывается', () => {
+  // Вопросы теста заведены миграцией: считаем строки её вставки
+  const seed = serverFile('V7__questionnaire.sql')
+  const from = seed.indexOf('insert into questions (')
+  const rows = seed.slice(from, seed.indexOf('update questions', from)).match(/^\s*(?:values )?\(\d+, '[A-Z_]+', '[A-Z0-9_]+', (?:true|false),/gm)
+  const shown = fromServer('Matching.java', /int SHOWN = (\d+)/)
+  expect(rows?.length).toBeGreaterThan(0)
+
+  for (const texts of [ru, ky]) {
+    expect(texts.landing.trust.questions.value).toBe(String(rows?.length))
+    expect(texts.landing.trust.candidates.value).toBe(String(shown))
+  }
+})
 
 test('«Ваши данные» обещают запись в журнале ровно там, где сервер её делает: телефон в анкете и в паре — да, в заявке — нет', () => {
   // Менеджер открыл дело по просьбе о помощи и получил ссылку согласия для анкеты от родственника — запись есть

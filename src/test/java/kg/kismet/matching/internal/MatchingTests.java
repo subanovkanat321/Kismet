@@ -401,6 +401,20 @@ class MatchingTests {
 		assertThat(seen).bodyJson().extractingPath("$.candidates.length()").asNumber().isNotNull();
 	}
 
+	/**
+	 * Человек только что зарегистрировался и открыл «Кандидатов» из меню. Раньше сервер отвечал
+	 * «анкета не найдена», и страница показывала красную ошибку.
+	 */
+	@Test
+	void personWithoutProfileIsToldThereIsNoProfileYet() {
+		var newcomer = world.participant();
+
+		var seen = newcomer.browser().get("/api/v1/candidates");
+
+		assertThat(seen).hasStatusOk().bodyJson().extractingPath("$.state").isEqualTo("NO_PROFILE");
+		assertThat(seen).bodyJson().extractingPath("$.candidates.length()").isEqualTo(0);
+	}
+
 	@Test
 	void notApprovedOrHiddenPersonGetsNoCandidates() {
 		var draft = world.withFilledProfile(Sex.MALE, 2);
@@ -418,8 +432,7 @@ class MatchingTests {
 		// и её саму больше никому не предлагают
 		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(TestWorld.body(man.browser().get("/api/v1/candidates")))
 			.doesNotContain("\"number\":" + hiddenId + ","));
-		// участник без анкеты и гость
-		assertThat(world.participant().browser().get("/api/v1/candidates")).hasStatus(HttpStatus.NOT_FOUND);
+		// гость
 		assertThat(world.browser().get("/api/v1/candidates")).hasStatus(HttpStatus.UNAUTHORIZED);
 	}
 

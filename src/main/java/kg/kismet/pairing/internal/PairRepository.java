@@ -53,6 +53,15 @@ public class PairRepository {
 			return profileId == maleProfileId ? Sex.MALE : Sex.FEMALE;
 		}
 
+		/**
+		 * Срок решения вышел, а телефоны не открыты. Закроет такую пару задача по расписанию — в течение
+		 * минуты, после простоя сервера позже. До тех пор пара для всех уже закрыта: правило одно, и
+		 * спрашивают его все, кто решает, что в паре ещё можно.
+		 */
+		public boolean expired(OffsetDateTime now) {
+			return stage.deciding() && !decideBy.isAfter(now);
+		}
+
 	}
 
 	/**
@@ -106,19 +115,25 @@ public class PairRepository {
 	}
 
 	/**
-	 * Пары, где менеджеру есть что делать: человек попросил помочь или дело передано главному.
-	 * Условие повторяет частичный индекс pairs_tasks_idx (миграция V21) — менять их нужно вместе.
+	 * Пары, где менеджеру есть что делать: человек попросил помочь или сообщил о давлении. Дело о
+	 * давлении остаётся и в закрытой паре — пока главный менеджер не поговорил с человеком.
+	 * Условие повторяет частичный индекс pairs_tasks_idx (миграция V22) — менять их нужно вместе.
 	 */
 	List<Pair> findActive() {
 		return jdbc.sql("""
 				select * from pairs
-				where stage = 'ESCALATED' or male_help_at is not null or female_help_at is not null
+				where male_help_at is not null or female_help_at is not null
+				   or male_pressure_at is not null or female_pressure_at is not null
 				order by id""").query(PairRepository::pair).list();
 	}
 
-	/** Пары, где срок вышел, а двух согласий нет: им пора закрыться. */
+	/**
+	 * Пары, где срок вышел, а двух согласий нет: им пора закрыться. Срок не зависит ни от просьбы о
+	 * помощи, ни от сообщения о давлении: иначе по тому, что пара пережила свой срок, второй человек
+	 * понял бы, что первый обратился к менеджеру. Условие повторяет индекс pairs_decide_idx (V22).
+	 */
 	List<Pair> findUndecided(OffsetDateTime now) {
-		return jdbc.sql("select * from pairs where stage = 'MUTUAL' and decide_by <= :now order by id")
+		return jdbc.sql("select * from pairs where stage in ('MUTUAL', 'ESCALATED') and decide_by <= :now order by id")
 			.param("now", now)
 			.query(PairRepository::pair)
 			.list();
@@ -126,7 +141,8 @@ public class PairRepository {
 
 	/**
 	 * Числа для показателей. «Ждут помощи дольше срока» считается так же, как в списке дел менеджера:
-	 * со времени просьбы прошло больше {@link #HELP_PERIOD}.
+	 * со времени просьбы прошло больше {@link #HELP_PERIOD}. Считаются люди, а не пары: если звонка
+	 * ждут оба, это два дела.
 	 */
 	public java.util.Map<String, Integer> stats(OffsetDateTime now) {
 		var stats = new java.util.LinkedHashMap<String, Integer>();
@@ -134,8 +150,8 @@ public class PairRepository {
 				select count(*), count(*) filter (where introduced_at is not null),
 				       count(*) filter (where male_met = 'YES' or female_met = 'YES'),
 				       count(*) filter (where stage = 'ENGAGED'),
-				       count(*) filter (where male_help_at < :before or female_help_at < :before
-				           or male_pressure_at < :before or female_pressure_at < :before)
+				       count(*) filter (where male_help_at < :before or male_pressure_at < :before)
+				           + count(*) filter (where female_help_at < :before or female_pressure_at < :before)
 				from pairs""")
 			.param("before", now.minus(HELP_PERIOD))
 			.query((rs, n) -> {
@@ -156,12 +172,15 @@ public class PairRepository {
 	 * Условие стоит в самом запросе, а не в проверке перед ним: закрыть пару могут двое сразу (она
 	 * нажала «остановить», а он в ту же секунду её заблокировал). База выполняет два UPDATE одной
 	 * строки по очереди, и второй уже видит стадию CLOSED — он ничего не меняет и возвращает false.
+	 * <p>
+	 * Телефоны сопровождающих и просьбы о помощи стираются: в закрытой паре советовать не о чем.
+	 * Сообщение о давлении остаётся: человеку обещан звонок главного менеджера, и то, что пару закрыл
+	 * второй человек или срок, этого обещания не отменяет.
 	 */
 	boolean close(long id, String reason, OffsetDateTime now) {
 		return jdbc.sql("""
 				update pairs set stage = 'CLOSED', closed_at = :now, closed_reason = :reason,
-				    male_companion_sealed = null, female_companion_sealed = null, male_help_at = null, female_help_at = null,
-				    male_pressure_at = null, female_pressure_at = null
+				    male_companion_sealed = null, female_companion_sealed = null, male_help_at = null, female_help_at = null
 				where id = :id and stage <> 'CLOSED'""")
 			.param("id", id)
 			.param("now", now)
@@ -192,13 +211,27 @@ public class PairRepository {
 	}
 
 	/**
-	 * Главный менеджер вернул пару: двое снова решают сами, срок — новый. Со старым сроком пара
-	 * могла бы закрыться в ту же минуту, хотя решать, пока дело разбирали, человек не мог.
+	 * Главный менеджер разобрал сообщение о давлении одного человека: его отметка снимается. Пара
+	 * возвращается двоим, только если она ещё открыта и второй человек о давлении не сообщал. Срок
+	 * решения остаётся прежним: перенос срока выдал бы второму человеку, что что-то произошло.
 	 */
-	void resumeEscalated(long id, OffsetDateTime decideBy) {
-		jdbc.sql("""
-				update pairs set stage = 'MUTUAL', male_pressure_at = null, female_pressure_at = null, decide_by = :due
-				where id = :id""").param("id", id).param("due", decideBy).update();
+	void clearPressure(long id, Sex side) {
+		var p = prefix(side);
+		var other = prefix(side.opposite());
+		jdbc.sql("update pairs set " + p + "_pressure_at = null, stage = case when stage = 'ESCALATED' and " + other
+				+ "_pressure_at is null then 'MUTUAL' else stage end where id = :id")
+			.param("id", id)
+			.update();
+	}
+
+	/** Анкета удалена: звонить этому человеку больше некому, его сообщения о давлении снимаются во всех парах. */
+	void erasePressureOf(long profileId) {
+		jdbc.sql("update pairs set male_pressure_at = null where male_profile_id = :id and male_pressure_at is not null")
+			.param("id", profileId)
+			.update();
+		jdbc.sql("update pairs set female_pressure_at = null where female_profile_id = :id and female_pressure_at is not null")
+			.param("id", profileId)
+			.update();
 	}
 
 	void introduce(long id, OffsetDateTime now) {
@@ -258,6 +291,15 @@ public class PairRepository {
 				    select id from pairs where male_profile_id = :id or female_profile_id = :id)""")
 			.param("id", profileId)
 			.update();
+	}
+
+	/** Когда в паре последний раз было такое событие. */
+	Optional<OffsetDateTime> lastEvent(long pairId, String type) {
+		return jdbc.sql("select max(created_at) from pair_events where pair_id = :pair and type = :type")
+			.param("pair", pairId)
+			.param("type", type)
+			.query((rs, row) -> Optional.ofNullable(rs.getObject(1, OffsetDateTime.class)))
+			.single();
 	}
 
 	void addEvent(long pairId, Long actorUserId, String type, String note, OffsetDateTime now) {
