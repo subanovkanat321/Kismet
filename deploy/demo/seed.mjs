@@ -4,8 +4,9 @@ import zlib from 'node:zlib'
 
 const BASE = process.env.BASE || 'http://web'
 const MAIL = process.env.MAIL || 'http://mail:8025'
-const PASSWORD = 'demo-password-1'
-const CHIEF = { email: 'chief@kismet.local', password: 'local-password' }
+const TUNNEL = process.env.TUNNEL || 'http://tunnel:2000'
+const PASSWORD = '12345678'
+const CHIEF = { email: 'admin@a.kg', password: '1234567890' }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -82,15 +83,15 @@ function picture([r, g, b]) {
 
 // ── Люди. Все вымышленные
 const people = [
-  { key: 'aizhana', name: 'Айжана', sex: 'FEMALE', age: 25, color: [45, 122, 104], occupation: 'Врач', work: 'MEDICINE', region: 'BISHKEK', about: 'Спокойная, люблю горы и книги.' },
-  { key: 'meerim', name: 'Мээрим', sex: 'FEMALE', age: 24, color: [168, 111, 96], occupation: 'Учитель', work: 'EDUCATION', region: 'CHUY', about: 'Преподаю в школе, люблю готовить.' },
-  { key: 'bermet', name: 'Бермет', sex: 'FEMALE', age: 27, color: [110, 96, 150], occupation: 'Бухгалтер', work: 'FINANCE', region: 'ISSYK_KUL', about: 'Ценю семью и порядок.' },
-  { key: 'azamat', name: 'Азамат', sex: 'MALE', age: 28, color: [68, 104, 146], occupation: 'Инженер', work: 'IT', region: 'BISHKEK', about: 'Работаю программистом, по выходным бегаю.' },
-  { key: 'daniyar', name: 'Данияр', sex: 'MALE', age: 29, color: [120, 126, 72], occupation: 'Строитель', work: 'CONSTRUCTION', region: 'CHUY', about: 'Строю дома, хочу свой.' },
-  { key: 'nurlan', name: 'Нурлан', sex: 'MALE', age: 26, color: [132, 90, 66], occupation: 'Предприниматель', work: 'OWN_BUSINESS', region: 'NARYN', about: 'Небольшой магазин в Бишкеке.' },
+  { key: 'aizhana', login: 'a', name: 'Айжана', sex: 'FEMALE', age: 25, color: [45, 122, 104], occupation: 'Врач', work: 'MEDICINE', region: 'BISHKEK', about: 'Спокойная, люблю горы и книги.' },
+  { key: 'meerim', login: 'm', name: 'Мээрим', sex: 'FEMALE', age: 24, color: [168, 111, 96], occupation: 'Учитель', work: 'EDUCATION', region: 'CHUY', about: 'Преподаю в школе, люблю готовить.' },
+  { key: 'bermet', login: 'b', name: 'Бермет', sex: 'FEMALE', age: 27, color: [110, 96, 150], occupation: 'Бухгалтер', work: 'FINANCE', region: 'ISSYK_KUL', about: 'Ценю семью и порядок.' },
+  { key: 'azamat', login: 'z', name: 'Азамат', sex: 'MALE', age: 28, color: [68, 104, 146], occupation: 'Инженер', work: 'IT', region: 'BISHKEK', about: 'Работаю программистом, по выходным бегаю.' },
+  { key: 'daniyar', login: 'd', name: 'Данияр', sex: 'MALE', age: 29, color: [120, 126, 72], occupation: 'Строитель', work: 'CONSTRUCTION', region: 'CHUY', about: 'Строю дома, хочу свой.' },
+  { key: 'nurlan', login: 'n', name: 'Нурлан', sex: 'MALE', age: 26, color: [132, 90, 66], occupation: 'Предприниматель', work: 'OWN_BUSINESS', region: 'NARYN', about: 'Небольшой магазин в Бишкеке.' },
   // Остаётся в очереди на проверку: на ней можно попробовать звонок менеджера
-  { key: 'gulnara', name: 'Гульнара', sex: 'FEMALE', age: 26, color: [58, 130, 150], occupation: 'Дизайнер', work: 'SERVICES', region: 'BISHKEK', about: 'Рисую и путешествую.', pending: true },
-].map((p, i) => ({ ...p, email: `${p.key}@demo.local`, phone: `070000010${i}` }))
+  { key: 'gulnara', login: 'g', name: 'Гульнара', sex: 'FEMALE', age: 26, color: [58, 130, 150], occupation: 'Дизайнер', work: 'SERVICES', region: 'BISHKEK', about: 'Рисую и путешествую.', pending: true },
+].map((p, i) => ({ ...p, email: `${p.login}@a.kg`, phone: `070000010${i}` }))
 
 const profileFields = (p) => ({
   name: p.name, sex: p.sex, birthDate: `${new Date().getFullYear() - p.age - 1}-01-15`,
@@ -175,7 +176,11 @@ async function main() {
       await sleep(2000)
     }
   }
-  await chief.post('/api/admin/v1/auth/login', CHIEF)
+  try {
+    await chief.post('/api/admin/v1/auth/login', CHIEF)
+  } catch {
+    throw new Error('не вошёл менеджер: осталась база от прошлого запуска. Начните заново: docker compose -f compose.demo.yaml down -v')
+  }
 
   try {
     const first = client()
@@ -185,7 +190,7 @@ async function main() {
       throw new Error('демо-данные заполнены не до конца. Начните заново: docker compose -f compose.demo.yaml down -v')
     }
     console.log('Демо-данные уже есть, ничего не меняю.')
-    return finish()
+    return await finish()
   } catch (e) {
     if (e.status !== 401 && e.status !== 422) throw e
   }
@@ -210,21 +215,37 @@ async function main() {
   const waiting = (await azamat.me.get('/api/v1/pairs'))[0].id
   await azamat.me.post(`/api/v1/pairs/${waiting}/phones`, {})
 
-  finish()
+  await finish()
 }
 
-function finish() {
+// Адрес туннеля cloudflared отдаёт на служебном порту; появляется через 10–20 секунд
+async function publicLink() {
+  for (let i = 0; i < 30; i++) {
+    try {
+      const { hostname } = await (await fetch(`${TUNNEL}/quicktunnel`)).json()
+      if (hostname) return `https://${hostname}`
+    } catch {
+      // туннель ещё поднимается
+    }
+    await sleep(2000)
+  }
+  return null
+}
+
+async function finish() {
+  const link = await publicLink()
   const port = process.env.DEMO_PORT || '8080'
   const mail = process.env.DEMO_MAIL_PORT || '8025'
   console.log(`
 ══════════════ ДЕМО ГОТОВО ══════════════
-Сайт:            http://localhost:${port}   (с телефона: http://<адрес-компьютера>:${port})
-Письма и коды:   http://localhost:${mail}
+Ссылка для телефона: ${link ?? 'не получена — смотрите: docker compose -f compose.demo.yaml logs tunnel'}
+На компьютере:       http://localhost:${port}   (в той же Wi-Fi: http://<адрес-компьютера>:${port})
+Письма и коды:       http://localhost:${mail}
 Пароль у всех участников: ${PASSWORD}
-  aizhana@demo.local  — есть пара, осталось нажать «Обменяться телефонами»
-  meerim@demo.local   — телефоны уже открыты
-  nurlan@demo.local   — есть кандидаты, пары пока нет
-Менеджер:        http://localhost:${port}/admin   ${CHIEF.email} / ${CHIEF.password}
+  a@a.kg  — Айжана: есть пара, осталось нажать «Обменяться телефонами»
+  m@a.kg  — Мээрим: телефоны уже открыты
+  n@a.kg  — Нурлан: есть кандидаты, пары пока нет
+Менеджер:        <ссылка>/admin   ${CHIEF.email} / ${CHIEF.password}
   анкета Гульнары ждёт проверки (звонок → «Номер подтверждён» → «Одобрить»)
 ═════════════════════════════════════════`)
 }

@@ -1,9 +1,11 @@
-# Демонстрация на своём компьютере одной командой: база, приложение, сайт, почта-ловушка и вымышленные люди.
+# Демонстрация на своём компьютере одной командой: база, приложение, сайт, почта-ловушка, вымышленные люди
+# и бесплатная публичная ссылка Cloudflare.
 #
 #   docker compose -f compose.demo.yaml up --build
 #
 # Сайт — http://localhost:8080, с телефона в той же Wi-Fi — http://<адрес-компьютера>:8080.
-# Только для показа в домашней сети: пароли известны всем, HTTPS нет. Настоящих людей сюда не вносить.
+# Только для показа: по ссылке сайт виден всему интернету, а пароли простые. Настоящих людей сюда не вносить,
+# после показа остановить.
 # Начать заново: docker compose -f compose.demo.yaml down -v
 name: kismet-demo
 
@@ -37,6 +39,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/kismet
       SPRING_DATASOURCE_USERNAME: kismet
       SPRING_DATASOURCE_PASSWORD: kismet
+      # Простые входы для показа. Пароль сотрудника короче 10 знаков приложение не примет
+      KISMET_CHIEF_EMAIL: admin@a.kg
+      KISMET_CHIEF_PASSWORD: '1234567890'
       KISMET_SMTP_HOST: mail
       KISMET_SMTP_PORT: '1025'
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'false'
@@ -55,12 +60,21 @@ services:
     ports:
       - '${DEMO_PORT:-8080}:80'
 
+  # Быстрый туннель Cloudflare: без аккаунта, ссылка https://….trycloudflare.com меняется при каждом запуске.
+  # Наружу открыт только сайт; почта-ловушка остаётся на компьютере
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://web:80
+    depends_on:
+      - web
+
   # Один раз заполняет сайт вымышленными людьми и завершается
   demo-data:
     image: node:22-slim
     depends_on:
       - web
       - mail
+      - tunnel
     volumes:
       - ./deploy/demo/seed.mjs:/demo/seed.mjs:ro
     command: ['node', '/demo/seed.mjs']
