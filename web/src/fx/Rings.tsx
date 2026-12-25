@@ -240,8 +240,13 @@ const SLOW_FRAME_S = 0.04
 const SLOW_FRAMES = 10
 /** Ниже этой доли чёткость не опускаем: кольца стали бы мутными. */
 const MIN_QUALITY = 0.5
-/** Столько медленных кадров подряд уже на самой низкой чёткости — и анимация останавливается. */
+/** Столько «непригодных» кадров подряд уже на самой низкой чёткости — и анимация останавливается. */
 const GIVE_UP_FRAMES = 30
+/**
+ * Кадр дольше этого (меньше 11 в секунду) — непригодный. Порог мягче, чем у «медленного»: телефон
+ * в режиме энергосбережения рисует 15–30 кадров в секунду, и это всё ещё движение, а не повод замереть.
+ */
+const STUCK_FRAME_S = 0.09
 /** Первые доли секунды кадры не считаем: страница ещё загружается, и тормозит не видеокарта. */
 const WARM_UP_S = 0.6
 /** За сколько секунд металл перекрашивается при смене оформления и сколько длится оборот в её честь. */
@@ -307,6 +312,7 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
   // Доля от этой чёткости: падает, если видеокарта не успевает
   let quality = 1
   let slowFrames = 0
+  let stuckFrames = 0
   // Сколько секунд кольца уже рисуются
   let ran = 0
   // Неподвижный показ: один кадр со сцепленными кольцами, перерисовка только по делу (сменили
@@ -354,7 +360,7 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
           quality -= 0.25
           slowFrames = 0
         }
-      } else if (slowFrames >= GIVE_UP_FRAMES) {
+      } else if ((stuckFrames = step > STUCK_FRAME_S ? stuckFrames + 1 : 0) >= GIVE_UP_FRAMES) {
         // Мельче уже некуда, а видеокарта всё равно не успевает: слабый телефон или WebGL без
         // ускорения. Дёргающаяся картинка хуже неподвижной, и телефон она греет зря. Кольца встают
         // сцепленными и дальше не движутся
@@ -420,6 +426,7 @@ function startRings(canvas: HTMLCanvasElement, stage: boolean): Controls | null 
     if (frame || stopped) return
     last = 0
     slowFrames = 0
+    stuckFrames = 0
     frame = requestAnimationFrame(draw)
   }
   const onMove = (event: PointerEvent) => {

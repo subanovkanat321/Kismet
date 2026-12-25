@@ -270,9 +270,11 @@ test('видеокарта не успевает: сначала падает ч
   for (let i = 0; i < 10; i++) frame(50)
   expect(canvas.width).toBe(200)
 
-  // Мельче уже некуда. Ещё полторы секунды тех же медленных кадров — и анимации больше нет
+  // Мельче уже некуда. 20 кадров в секунду (телефон в энергосбережении) — всё ещё движение: не замираем
+  for (let i = 0; i < 100; i++) expect(frame(50)).toBe(true)
+  // А меньше 11 кадров в секунду три секунды подряд — это уже не анимация, и её больше нет
   let more = 0
-  while (more < 200 && frame(50)) more += 1
+  while (more < 200 && frame(100)) more += 1
   expect(more).toBeGreaterThanOrEqual(30)
   expect(more).toBeLessThan(40)
   expect(pending).toBeUndefined()
